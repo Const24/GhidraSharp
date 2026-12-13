@@ -12,7 +12,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <summary>
 /// One line of a program's journal as a reader sees it, in either format. Lines with no <c>v</c> are
 /// format 1 and stay as they were written; here their <c>tool</c> reads as <c>kind</c> and their address
-/// in the one spelling. A <c>null</c> means nothing there, or not known yet.
+/// in <see cref="AddressForm"/>'s form. A <c>null</c> means nothing there, or not known yet.
 /// </summary>
 public sealed record MarkupEntry
 {
@@ -23,6 +23,7 @@ public sealed record MarkupEntry
     internal const string BookmarkKind = "bookmark";
     internal const string SetTypeKind = "set_type";
     internal const string DefineFunctionKind = "define_function";
+    internal const string DefineStructKind = "define_struct";
     internal const string AnalyzeKind = "analyze";
     internal const string ScriptResultKind = "script_result";
     internal const string ReplayKind = "replay";
@@ -43,26 +44,26 @@ public sealed record MarkupEntry
     /// <summary>UTC ISO-8601 instant.</summary>
     [JsonPropertyName("ts")] public string? Timestamp { get; init; }
 
-    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay; or correction, which this server reads and never writes.</summary>
+    /// <summary>What the line records: an edit (rename, comment, bookmark, set_type, define_function, define_struct), or run_script, script_result, analyze, import, writable_open, save_attempt, save, jvm_death, quarantine, replay. A line of another kind, as a correction a person appended, keeps its kind as written, and a replay names it and applies none.</summary>
     [JsonPropertyName("kind")] public string? Kind { get; init; }
 
     /// <summary><c>agent</c> for what happened through this server; <c>replay</c> for what a replay displaced, and anything else records an old fact. Only <c>agent</c> edits are what a replay folds.</summary>
     [JsonPropertyName("actor")] public string? Actor { get; init; }
 
-    /// <summary>The address an edit applies to, in the one spelling.</summary>
+    /// <summary>
+    /// The address an edit applies to, in <see cref="AddressForm"/>'s form. A line this version writes holds the program's
+    /// own print of it, and a replay reads every line's as that print, so two spellings of one address meet (D-A2-15).
+    /// </summary>
     [JsonPropertyName("address")] public string? Address { get; init; }
 
-    /// <summary>What an edit replaced, as the mutation itself reported it.</summary>
+    /// <summary>
+    /// What an edit replaced, as the mutation itself reported it. A format 1 bookmark wrote null over a bookmark with no
+    /// note as over none, as a later one does.
+    /// </summary>
     [JsonPropertyName("old")] public string? Old { get; init; }
 
     /// <summary>What an edit wrote. On a format 1 script line, the script's text or its path.</summary>
     [JsonPropertyName("new")] public string? New { get; init; }
-
-    /// <summary>
-    /// <c>false</c> on a format 1 edit whose <see cref="Old"/> is null: there that means not captured, not
-    /// that nothing was there. Absent everywhere else.
-    /// </summary>
-    [JsonPropertyName("old_captured")] public bool? OldCaptured => Version == 1 && Old is null && IsEdit ? false : null;
 
     /// <summary>A script's text beside its row, only when the caller asks for it.</summary>
     [JsonPropertyName("script_source")] public string? ScriptSource { get; init; }
@@ -73,7 +74,11 @@ public sealed record MarkupEntry
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
-    internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind;
+    internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind or DefineStructKind;
+
+    /// <summary>Whether the line has a kind-specific field set true.</summary>
+    public bool Flag(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.True;
 
     /// <summary>A kind-specific field as text, or <c>null</c> when the line has none.</summary>
     public string? Detail(string name) =>
@@ -207,8 +212,10 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         });
 
     /// <summary>Record a type applied, after it landed: <paramref name="resolved"/> is its full path,
-    /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.</summary>
-    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new) =>
+    /// <paramref name="displaced"/> what its bytes held, <paramref name="new"/> the name as the caller spelled it.
+    /// <paramref name="length"/> is the bytes the data took: the clear took every unit that started in them, which
+    /// <paramref name="old"/> names only up to a count, so a replay reads from it what the line left at each place.</summary>
+    public Task AppendSetTypeAsync(string key, string address, string resolved, string displaced, string? old, string @new, int length) =>
         AppendLineAsync(key, new
         {
             v = FormatVersion,
@@ -220,19 +227,58 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             displaced,
             old,
             @new,
+            length,
         });
 
-    /// <summary>Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.</summary>
-    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new) =>
+    /// <summary>
+    /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.
+    /// <paramref name="instructionSetBit"/> says it was decoded under the instruction set an address's low bit names;
+    /// the line holds the entry, which is even, so a replay needs it to make the same function.
+    /// </summary>
+    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new, bool instructionSetBit = false) =>
+        instructionSetBit
+            ? AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "define_function",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                old,
+                @new,
+                instruction_set_bit = true,
+            })
+            : AppendLineAsync(key, new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = "define_function",
+                actor = MarkupEntry.Agent,
+                address = AddressForm.Normalize(address),
+                old,
+                @new,
+            });
+
+    /// <summary>
+    /// Record types made or replaced, after they landed: the definition as it was stated, which a replay states again,
+    /// the paths of the types it names, and in <paramref name="old"/> the layout of each one it replaced.
+    /// </summary>
+    internal Task AppendDefineStructAsync(string key, TypeDefinition definition, IReadOnlyList<string> types, string? old, string actor = MarkupEntry.Agent) =>
         AppendLineAsync(key, new
         {
             v = FormatVersion,
             ts = Now(),
-            kind = "define_function",
-            actor = MarkupEntry.Agent,
-            address = AddressForm.Normalize(address),
+            kind = MarkupEntry.DefineStructKind,
+            actor,
+            name = definition.Name,
+            fields = definition.Source is null
+                ? definition.Fields.Select(field => new { offset = field.Offset, type = field.Type, name = field.Name }).ToList()
+                : null,
+            size = definition.Source is null ? definition.Size : (int?)null,
+            source = definition.Source,
+            types,
             old,
-            @new,
+            @new = string.Join(", ", types.Select(TypeDefinition.NameOf)),
         });
 
     /// <summary>

@@ -119,6 +119,10 @@ public sealed partial class NavigationTools
         "block that is not loaded lies outside the running program's address space, and a mapped block is a view " +
         "of bytes another block holds, so an address in one is never a match. Finding nothing " +
         "means only that the pattern is not in what searched covers. A match can run across two adjacent blocks. " +
+        "Starts that overlap are each a match: a fill of one byte matches a pattern of that byte at every address, a row " +
+        "each, and limit counts them. runs gives match starts that follow one another, each one alignment after the last, " +
+        "as one match: address is the first, run_count how many, run_last the last, bytes_hex the first's, and limit " +
+        "counts runs, so a fill is one row however long it is. " +
         "Paginated by next_start: pass it as start, and it is null when no match is left.")]
     public static async Task<object> FindBytes(
         SessionManager sessions,
@@ -136,6 +140,7 @@ public sealed partial class NavigationTools
             "word only where one starts; 0, the default, is the natural alignment of what is searched for: for bytes, " +
             "any address.")] int alignment = 0,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
+        [Description(RunsDescription)] bool runs = false,
         CancellationToken ct = default)
     {
         var (bytes, mask) = Searched(pattern, text, encoding, ignoreCase);
@@ -144,14 +149,19 @@ public sealed partial class NavigationTools
             throw new McpException($"alignment is 0 or more, and for bytes 0 and 1 are any address; got {alignment}");
         }
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
+        return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, alignment, runs, ct).ConfigureAwait(false);
     }
 
+    private const string RunsDescription =
+        "true gives matches that follow one another, each one alignment after the last, as one match with run_count and " +
+        "run_last, and limit then counts runs.";
+
     internal static async Task<object> FindBytesOf(
-        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, int alignment, CancellationToken ct)
+        GhidraClient client, byte[] bytes, byte[] mask, string? start, string? end, int limit, int alignment, bool runs,
+        CancellationToken ct)
     {
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, alignment, ct).ConfigureAwait(false);
+        var found = await client.FindBytesAsync(bytes, mask, start, end, limit, alignment, runs, ct).ConfigureAwait(false);
         var open = mask.Any(b => b != 0xFF);
         return new
         {
@@ -166,6 +176,8 @@ public sealed partial class NavigationTools
                 function_entry = m.FunctionEntry,
                 // Only where the pattern left something open: elsewhere it repeats the pattern, a thousand times a page.
                 bytes_hex = open ? Convert.ToHexString(m.Bytes) : null,
+                run_count = runs ? m.RunCount : (long?)null,
+                run_last = runs ? m.RunLast : null,
             }).ToList(),
             limit,
             next_start = found.NextStart,
@@ -187,10 +199,23 @@ public sealed partial class NavigationTools
         "in the program's byte order, lie from min to max, as one constant does or every pointer into a region. The " +
         "bytes are read whatever the listing holds on them, so a value in a literal pool, in data, or in code no analysis " +
         "decoded is found alike, and code_unit says what holds each match: instruction, data or undefined, with " +
-        "code_unit_start where that unit starts. An immediate an instruction packs into some of its bits is no value in " +
-        "bytes and is not found. A match starts at a multiple of alignment; 0, the default, is the natural alignment of what is searched " +
-        "for, which for a value is size, and 1 finds a value at any address. Each match says its block and the function holding it, and searched says what was walked, as " +
-        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left.")]
+        "code_unit_start where that unit starts. A value is found as the bytes store it. An immediate an instruction " +
+        "packs into some of its bits is no value in bytes and is not found; one the code sign-extends from a shorter word " +
+        "is stored at that size, so ffff8000 loaded from a 16-bit word is found as 0x8000 with size 2; and one the code " +
+        "computes from a base and a displacement is in no bytes. A match starts at a multiple of alignment; 0, the " +
+        "default, is the natural alignment of what is searched " +
+        "for, which for a value is size, and 1 finds a value at any address. Each match says its block, and in_function " +
+        "says whether a function's body holds it. A body is the function's instructions: a literal pool lies between or " +
+        "after them, in no body, so a pool word is in_function false, and it is found through its references. On a " +
+        "match that data or an undefined byte holds, xref_from lists the addresses that refer to it, up to 32, and " +
+        "xref_functions each function those sit in, once, with its entry; xrefs_outside_functions counts the ones no " +
+        "function holds and xrefs_total says how many there are when more than are listed. Both lists are empty until " +
+        "analyze has made the references, which decoding alone (define_function) does not on every processor, SuperH " +
+        "among them, and a match inside an instruction has neither. runs gives matches that follow one another, each one alignment after the last, as one match: address, " +
+        "value and the rest are the first's, run_count is how many and run_last the last, and limit counts runs, so a " +
+        "table of pointers into the range is one row. searched says what was walked, as " +
+        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. An empty " +
+        "reply's absence says in which shorter stored forms the value can be searched.")]
     public static async Task<object> FindValues(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -203,20 +228,45 @@ public sealed partial class NavigationTools
         [Description("Where to start, hex; omit for the lowest address.")] string? start = null,
         [Description("The last address a match may start at, hex; omit for the highest address.")] string? end = null,
         [Description(Paginate.LimitDescription)] int limit = Paginate.DefaultLimit,
+        [Description(RunsDescription)] bool runs = false,
         CancellationToken ct = default)
     {
         var low = HexValue(min, nameof(min));
         var high = max is null ? low : HexValue(max, nameof(max));
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FindValuesOf(lease.Session.Client, low, high, size, alignment, start, end, limit, ct).ConfigureAwait(false);
+        return await FindValuesOf(lease.Session.Client, low, high, size, alignment, start, end, limit, runs, ct).ConfigureAwait(false);
+    }
+
+    private const string StoredForm =
+        "a value is found only as the bytes store it: one the code sign-extends or zero-extends from a shorter word is " +
+        "stored at that size, and one it computes from a base and a displacement is in no bytes";
+
+    // The shorter words a load would widen to the value: its low bytes, where the bytes above them are the sign's.
+    internal static IReadOnlyList<object> ShorterForms(ulong value, int size)
+    {
+        var forms = new List<object>();
+        for (var shorter = size / 2; shorter >= 1; shorter /= 2)
+        {
+            var bits = 8 * shorter;
+            var low = value & ((1UL << bits) - 1);
+            var above = size == 8 ? value >> bits : (value & ((1UL << (8 * size)) - 1)) >> bits;
+            var allOnes = (1UL << (8 * (size - shorter))) - 1;
+            var negative = (low >> (bits - 1)) == 1;
+            // Zero-extended, the word reads back as the value whatever its top bit; sign-extended, only with the sign's bytes above.
+            if (above == 0 || (negative && above == allOnes))
+            {
+                forms.Add(new { min = "0x" + low.ToString("x" + (2 * shorter).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture), size = shorter });
+            }
+        }
+        return forms;
     }
 
     internal static async Task<object> FindValuesOf(
-        GhidraClient client, ulong min, ulong max, int size, int alignment, string? start, string? end, int limit,
+        GhidraClient client, ulong min, ulong max, int size, int alignment, string? start, string? end, int limit, bool runs,
         CancellationToken ct)
     {
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
-        var found = await client.FindValuesAsync(min, max, size, alignment, start, end, limit, ct).ConfigureAwait(false);
+        var found = await client.FindValuesAsync(min, max, size, alignment, start, end, limit, runs, ct).ConfigureAwait(false);
         var digits = "x" + (size * 2).ToString(CultureInfo.InvariantCulture);
         return new
         {
@@ -230,6 +280,18 @@ public sealed partial class NavigationTools
                 function_entry = m.FunctionEntry,
                 code_unit = m.CodeUnit,
                 code_unit_start = m.CodeUnitStart,
+                run_count = runs ? m.RunCount : (long?)null,
+                run_last = runs ? m.RunLast : null,
+                // Said as empty on what a pool can be, so "nothing refers to it yet" does not read like a field left out.
+                xref_from = m.CodeUnit == "instruction" ? null : m.Referrers.Select(r => r.FromAddress).ToList(),
+                xref_functions = m.CodeUnit == "instruction"
+                    ? null
+                    : m.Referrers.Where(r => r.FunctionEntry is not null)
+                        .DistinctBy(r => r.FunctionEntry)
+                        .Select(r => new { name = r.FunctionName, entry = r.FunctionEntry })
+                        .ToList(),
+                xrefs_outside_functions = m.Referrers.Count(r => r.FunctionEntry is null) is > 0 and var outside ? outside : (int?)null,
+                xrefs_total = m.ReferrerCount > m.Referrers.Count ? m.ReferrerCount : (int?)null,
             }).ToList(),
             limit,
             next_start = found.NextStart,
@@ -241,7 +303,15 @@ public sealed partial class NavigationTools
                 skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
                 skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
             },
-            absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
+            absence = found.Matches.Count == 0
+                ? new
+                {
+                    scope = BytesScope,
+                    stored_form = StoredForm,
+                    // Only for one value: a range has no one shorter word.
+                    shorter_forms = min == max && ShorterForms(min, size) is { Count: > 0 } forms ? forms : null,
+                }
+                : null,
         };
     }
 

@@ -23,6 +23,7 @@ class FakeEngine implements GhidraEngine {
 
     /** The alignment the last byte search was given. */
     int findBytesAlignment;
+    boolean findBytesRuns;
 
     @Override
     public String name() {
@@ -46,7 +47,8 @@ class FakeEngine implements GhidraEngine {
         }
         openProgramSha256 = programSha256;
         return new OpenResult(true, "prog.bin", "Toy:LE:32:default", 0x1000L, 7, "", analyze, analyze ? 2 : 7, "toycc", "12.1-toy", null, false, 40L, null,
-                "/older/prog.bin");
+                "/older/prog.bin", List.of(new DisplacedBlock("STM0", "70000000", "f0000000")),
+                List.of(new DisplacedEntryPoint("Reset", "00010000", "00000000")));
     }
 
     /** What an import was asked for, so a service test can pin that it reached the engine. */
@@ -59,8 +61,8 @@ class FakeEngine implements GhidraEngine {
         return new OpenResult(true, "created.bin", "Toy:LE:32:default", 0x2000L, 3, "", analyze, analyze ? 0 : 3, "toycc", "12.1-toy", null, false, 40L,
                 new ImportReport(List.of("a warning"), List.of(new AnalyzerOutcome("Toy Analyzer", false, "set")),
                         List.of(SeedOutcome.failed("function", "2000", "unaligned", "not on a word"),
-                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100"))),
-                "/created.bin");
+                                SeedOutcome.failed("function", "2100", "undecodable", "no instruction").ofPointer("00000004", "00002100", true))),
+                "/created.bin", List.of(), List.of());
     }
 
     @Override
@@ -142,11 +144,30 @@ class FakeEngine implements GhidraEngine {
         return new DecompileResult(true, "int f(void) { return 1; }", "int f(void)", address, "").withoutFunction();
     }
 
+    List<ContextValue> decodeContext = List.of();
+
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context) {
+        decodeContext = context;
         return new DecodeResult(true, "", languageId.isBlank() ? "SuperH:BE:32:SH-2" : languageId,
                 List.of(new DecodedInstruction(address, "mov", "mov #0x1,r0", new byte[] {(byte) 0xE0, 0x01}, "FALL_THROUGH", "undefined")),
                 "00001002", count == 1 ? "count" : "undecodable");
+    }
+
+    int flowBodyMaxInstructions = -1;
+
+    @Override
+    public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
+        flowBodyMaxInstructions = maxInstructions;
+        if ("00001000".equals(address)) {
+            return FlowBodyResult.heldBy("00001000");
+        }
+        return new FlowBodyResult(true, "", "", "00002000",
+                List.of(new BodyRange("00002000", "00002005"), new BodyRange("00002010", "00002011")), 8,
+                List.of(new InstructionInfo("00002000", "bsr", "bsr 0x00003000", new byte[] {(byte) 0xB7, (byte) 0xFE}, 2, "bsr ADDR", List.of(), List.of(),
+                        List.of(new ListingOperand("0x00003000", true, false, true, "", "ADDR")))),
+                1, List.of("helper"), List.of("00003000"), true,
+                List.of(new DecodingStop("00002012", "Unable to resolve constructor")));
     }
 
     @Override
@@ -200,11 +221,14 @@ class FakeEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         return new FindValuesResult(
                 true,
                 "",
-                List.of(new ValueMatch(start, maxValue, end, "w" + valueSize, "a" + alignment, "undefined", Long.toHexString(minValue))),
+                List.of(new ValueMatch(
+                        start, maxValue, end, "w" + valueSize, "a" + alignment, "undefined", Long.toHexString(minValue),
+                        runs ? 3L : 0L, runs ? "00001008" : "",
+                        List.of(new ValueReferrer("00002004", "READ", "loader", "00002000")), 5)),
                 Integer.toString(limit),
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,
@@ -241,16 +265,45 @@ class FakeEngine implements GhidraEngine {
     public DefineFunctionResult defineFunction(String address, String name) {
         return new DefineFunctionResult(
                 true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000",
-                List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")));
+                List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")),
+                address.endsWith("1"));
+    }
+
+    int pointedCount = -1;
+
+    @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        pointedCount = count;
+        return new PointedFunctionsResult(true, "", List.of(
+                new SeedOutcome("pointer", "00001000", "created", "", "", "FUN_00002040", "00002000", "", "00002040", true),
+                SeedOutcome.failed("pointer", "00001004", "null_pointer", "the pointer at 00001004 is 0, an unused slot")
+                        .ofPointer("00001004", "", false)), true);
+    }
+
+    String structAsked;
+
+    @Override
+    public DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly) {
+        structAsked = name + "|" + fields + "|" + size + "|" + cSource + "|" + keepStanding + "|" + replace + "|" + checkOnly;
+        return replace
+                ? new DefineStructResult(true, "", "", "", List.of(
+                        new DefinedType("Rec", "/Rec", "Structure", 6, "replaced", "Structure of 4 bytes: 0 int a"),
+                        new DefinedType("RecT", "/RecT", "TypeDef", 6, "created", "")), true)
+                : new DefineStructResult(true, "", "differs", "a type of that name stands with another layout", List.of(
+                        new DefinedType("Rec", "/Rec", "Structure", 6, "differs", "Structure of 4 bytes: 0 int a")), false);
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         findBytesAlignment = alignment;
+        findBytesRuns = runs;
         return new FindBytesResult(
                 true,
                 "",
-                List.of(new ByteMatch("00001004", ".text", "main", "00001000", new byte[] {1, (byte) 0xAB})),
+                List.of(new ByteMatch("00001004", ".text", "main", "00001000", new byte[] {1, (byte) 0xAB}).inRun(29L, "00001020")),
                 "00001010",
                 List.of(new BlockExtent(".text", "00001000", 4096L)),
                 16L,
@@ -307,12 +360,16 @@ class FakeEngine implements GhidraEngine {
 
     @Override
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
-        return new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
+        return "missing".equals(dataType)
+                ? ApplyDataTypeResult.failure("unknown data type: missing", true)
+                : new ApplyDataTypeResult(true, data().data(), "", "undefined4", "/MyStructs/Header", "instruction");
     }
 
     @Override
     public DataTypePreview previewDataType(String address, String dataType) {
-        return new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
+        return "missing".equals(dataType)
+                ? DataTypePreview.failure("unknown data type: missing", true)
+                : new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
     }
 
     private static DataResult data() {
@@ -403,7 +460,7 @@ class FakeEngine implements GhidraEngine {
     @Override
     public MemoryBlocksResult listMemoryBlocks() {
         return new MemoryBlocksResult(true,
-                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true, true, false)), "");
+                List.of(new MemoryBlockInfo(".text", "00001000", "00001fff", 4096L, true, true, false, true, true, true, false, true)), "");
     }
 
     @Override

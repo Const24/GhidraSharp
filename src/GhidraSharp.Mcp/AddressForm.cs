@@ -2,7 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace Const24.GhidraSharp.Mcp;
 
-/// <summary>One spelling per address, so that two spellings of it compare equal.</summary>
+/// <summary>
+/// One text per address as written: <c>0x00FF</c> and <c>ff</c> compare equal. Whether <c>ram:ff</c> is <c>ff</c> only
+/// the program can say, so the journal's lines meet as one place by the program's own print of each (D-A2-15).
+/// </summary>
 internal static partial class AddressForm
 {
     /// <summary>
@@ -11,11 +14,21 @@ internal static partial class AddressForm
     /// another symbol.
     /// </summary>
     internal static string? NormalizeIfAddress(string? text) =>
-        string.IsNullOrWhiteSpace(text) || AddressShape().IsMatch(text.Trim()) ? Normalize(text) : text;
+        string.IsNullOrWhiteSpace(text) || ReadsAsAddress(text) ? Normalize(text) : text;
+
+    /// <summary>Whether the text reads as an address, rather than as a symbol's name a format 1 line could hold.</summary>
+    internal static bool ReadsAsAddress(string? text) => !string.IsNullOrWhiteSpace(text) && AddressShape().IsMatch(text.Trim());
 
     // An optional space, hex digits with or without 0x, and the word-address suffix some spaces print (code:0002.1).
     [GeneratedRegex(@"^(?:[^:\s]+::?)?(?:0[xX])?[0-9A-Fa-f]+(?:\.[0-9A-Fa-f]+)?$")]
     private static partial Regex AddressShape();
+
+    /// <summary>The address with its low bit set, which under some languages names the instruction set of the code there.</summary>
+    internal static string WithLowBit(string address)
+    {
+        var last = Convert.ToInt32(address[^1..], 16) | 1;
+        return string.Concat(address.AsSpan(0, address.Length - 1), last.ToString("x", System.Globalization.CultureInfo.InvariantCulture));
+    }
 
     /// <summary>
     /// Lowercase hex with no <c>0x</c> and no leading zeros, after any address space: <c>0x00FF</c> is

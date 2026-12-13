@@ -25,6 +25,7 @@ import ghidra.program.model.mem.MemBuffer;
 import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.util.DefaultLanguageService;
+import io.github.const24.ghidrasharp.server.engine.GhidraEngine.ContextValue;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DecodeResult;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.DecodedInstruction;
 import java.math.BigInteger;
@@ -43,7 +44,7 @@ final class InstructionDecoder {
     private InstructionDecoder() {
     }
 
-    static DecodeResult decode(Program program, Address start, int count, String languageId) {
+    static DecodeResult decode(Program program, Address start, int count, String languageId, List<ContextValue> context) {
         if (count < 0 || count > MAX_COUNT) {
             return DecodeResult.failure("count " + count + " is out of range: 0 for " + DEFAULT_COUNT + ", at most " + MAX_COUNT);
         }
@@ -53,7 +54,13 @@ final class InstructionDecoder {
         } catch (IllegalArgumentException e) {
             return DecodeResult.failure(e.getMessage());
         }
-        Under under = under(program, language);
+        StatedContext stated;
+        try {
+            stated = StatedContext.of(language, context, text -> GhidraLibraryEngine.parseAddressIn(program, text));
+        } catch (IllegalArgumentException e) {
+            return DecodeResult.failure(e.getMessage());
+        }
+        Under under = under(program, language, stated);
         Listing listing = program.getListing();
         List<DecodedInstruction> out = new ArrayList<>();
         Address at = start;
@@ -114,7 +121,13 @@ final class InstructionDecoder {
 
     /** How a language reads the program's bytes: its own under the context the program records, another under its defaults. */
     static Under under(Program program, Language language) {
-        return language.getLanguageID().equals(program.getLanguageID()) ? new OwnLanguage(program) : new OtherLanguage(program, language);
+        return under(program, language, StatedContext.of(language, List.of(), text -> null));
+    }
+
+    private static Under under(Program program, Language language, StatedContext stated) {
+        return language.getLanguageID().equals(program.getLanguageID())
+                ? new OwnLanguage(program, stated)
+                : new OtherLanguage(program, language, stated);
     }
 
     /**
@@ -177,29 +190,39 @@ final class InstructionDecoder {
         boolean listedInDelaySlot(Address at);
     }
 
-    // The program's own language reads the context the program records at each address, as its disassembler would.
+    // The program's own language reads the context the program records at each address, as its disassembler would, and
+    // a value the caller states stands over the recorded one, as the low bit of a code address does.
     private static final class OwnLanguage implements Under {
         private final Program program;
         private final PseudoDisassembler decoder;
+        private final StatedContext stated;
 
-        OwnLanguage(Program program) {
+        OwnLanguage(Program program, StatedContext stated) {
             this.program = program;
             this.decoder = new PseudoDisassembler(program);
+            this.stated = stated;
         }
 
         @Override
         public Instruction decode(Address at, boolean inDelaySlot) throws InsufficientBytesException,
                 UnknownInstructionException, UnknownContextException, AddressOverflowException {
             PseudoDisassemblerContext context = new PseudoDisassemblerContext(program.getProgramContext());
-            if (!inDelaySlot) {
+            // Where the instruction is, with the low bit's own value set for the flow that starts there.
+            Address there = PseudoDisassembler.setTargetContextForDisassembly(context, at);
+            List<RegisterValue> held = stated.at(there);
+            if (!inDelaySlot && held.isEmpty()) {
                 return decoder.disassemble(at, context, false);
             }
             // PseudoDisassembler.disassemble takes a delay-slot flag and never reads it, so a slot read through it lost
-            // the mark the listing gives one. The slot is parsed here, with the context that call would have set.
-            Address there = PseudoDisassembler.setTargetContextForDisassembly(context, at);
+            // the mark the listing gives one. And it hands the context on as a seed, which a value the program records
+            // at the address stands over, so a stated value read through it lost to the recorded one. Both are parsed
+            // here, with the context that call would have set and the stated values over it.
+            for (RegisterValue value : held) {
+                context.setValue(value.getRegister(), there, value.getUnsignedValue());
+            }
             context.flowStart(there);
             MemBuffer bytes = new DumbMemBufferImpl(program.getMemory(), there);
-            InstructionPrototype prototype = program.getLanguage().parse(bytes, context, true);
+            InstructionPrototype prototype = program.getLanguage().parse(bytes, context, inDelaySlot);
             return new PseudoInstruction(program, there, prototype, bytes, context);
         }
 
@@ -224,12 +247,14 @@ final class InstructionDecoder {
         private final Language language;
         private final DefaultContext defaults;
         private final Register lowBitCodeMode;
+        private final StatedContext stated;
 
-        OtherLanguage(Program program, Language language) {
+        OtherLanguage(Program program, Language language, StatedContext stated) {
             this.program = program;
             this.language = language;
             this.defaults = new DefaultContext(language);
             this.lowBitCodeMode = language.getRegister(LOW_BIT_CODE_MODE);
+            this.stated = stated;
         }
 
         @Override
@@ -246,6 +271,10 @@ final class InstructionDecoder {
             ProcessorContextImpl context = defaults.at(there);
             if (lowBit) {
                 context.setRegisterValue(new RegisterValue(lowBitCodeMode, BigInteger.ONE));
+            }
+            // A range is stated in the program's addresses, which is where the bytes are read from.
+            for (RegisterValue value : stated.at(at.getNewAddress(offset))) {
+                context.setRegisterValue(value);
             }
             InstructionPrototype prototype = language.parse(bytes, context, inDelaySlot);
             return new PseudoInstruction(language.getAddressFactory(), there, prototype, bytes, context);

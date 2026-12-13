@@ -316,6 +316,9 @@ public sealed partial class GhidraClient
     /// hold more than 16 MiB of bytes, with <see cref="ByteSearchResult.NextStart"/> at the match it left.</param>
     /// <param name="alignment">A match starts only at a byte offset in its address space that is a multiple of this;
     /// 0 is the natural alignment of what is searched for, which for bytes is 1, any address. A page that <paramref name="limit"/> cuts short names the next aligned match.</param>
+    /// <param name="runs">Match starts that follow one another, each one alignment after the last, come back as one
+    /// match with <see cref="FoundBytes.RunCount"/> and <see cref="FoundBytes.RunLast"/>, and <paramref name="limit"/>
+    /// counts those: a fill the pattern matches at every address is one match.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The pattern is empty or all wildcard, or the mask's length is wrong.</exception>
     /// <exception cref="GhidraServerTooOldException">A match came without its bytes, as from a server older than this
@@ -324,7 +327,7 @@ public sealed partial class GhidraClient
     /// <returns>The matches in address order, each with the bytes it covers, and the coverage.</returns>
     public async Task<ByteSearchResult> FindBytesAsync(
         byte[] pattern, byte[]? mask = null, string? start = null, string? end = null, int limit = 0, int alignment = 0,
-        CancellationToken ct = default)
+        bool runs = false, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentOutOfRangeException.ThrowIfNegative(alignment);
@@ -337,6 +340,7 @@ public sealed partial class GhidraClient
                 End = end ?? "",
                 Limit = limit,
                 Alignment = (uint)alignment,
+                Runs = runs,
             },
             cancellationToken: ct);
         if (!reply.Success)
@@ -360,6 +364,8 @@ public sealed partial class GhidraClient
                 FunctionName = m.FunctionName.Length == 0 ? null : m.FunctionName,
                 FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
                 Bytes = m.Bytes.ToByteArray(),
+                RunCount = runs ? checked((long)m.RunCount) : 1,
+                RunLast = runs ? m.RunLast : m.Address,
             })],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
             SearchedBlocks = Extents(reply.SearchedBlocks),
@@ -385,13 +391,16 @@ public sealed partial class GhidraClient
     /// <param name="start">Where to start; <c>null</c> is the lowest address.</param>
     /// <param name="end">The last address a match may start at; <c>null</c> is the highest address.</param>
     /// <param name="limit">Maximum matches; 0 or less takes the server's default.</param>
+    /// <param name="runs">Matches that follow one another, each one alignment after the last, come back as one match
+    /// with <see cref="FoundValue.RunCount"/> and <see cref="FoundValue.RunLast"/>, and <paramref name="limit"/> counts
+    /// those: a table of pointers into the range is one match, as a fill of one value is.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The size is not 1, 2, 4 or 8, <paramref name="minValue"/> is above
     /// <paramref name="maxValue"/>, or <paramref name="maxValue"/> does not fit in the size.</exception>
     /// <returns>The matches in address order, and the coverage.</returns>
     public async Task<ValueSearchResult> FindValuesAsync(
         ulong minValue, ulong maxValue, int valueSize = 4, int alignment = 0, string? start = null, string? end = null,
-        int limit = 0, CancellationToken ct = default)
+        int limit = 0, bool runs = false, CancellationToken ct = default)
     {
         var reply = await _client.FindValuesAsync(
             new FindValuesRequest
@@ -403,6 +412,7 @@ public sealed partial class GhidraClient
                 Start = start ?? "",
                 End = end ?? "",
                 Limit = limit,
+                Runs = runs,
             },
             cancellationToken: ct);
         if (!reply.Success)
@@ -420,6 +430,16 @@ public sealed partial class GhidraClient
                 FunctionEntry = m.FunctionEntry.Length == 0 ? null : m.FunctionEntry,
                 CodeUnit = m.CodeUnit,
                 CodeUnitStart = m.CodeUnitStart.Length == 0 ? null : m.CodeUnitStart,
+                RunCount = runs ? checked((long)m.RunCount) : 1,
+                RunLast = runs ? m.RunLast : m.Address,
+                Referrers = [.. m.Referrers.Select(r => new ValueReferrer
+                {
+                    FromAddress = r.FromAddress,
+                    ReferenceType = r.ReferenceType,
+                    FunctionName = r.FunctionName.Length == 0 ? null : r.FunctionName,
+                    FunctionEntry = r.FunctionEntry.Length == 0 ? null : r.FunctionEntry,
+                })],
+                ReferrerCount = checked((int)m.ReferrerCount),
             })],
             NextStart = reply.NextStart.Length == 0 ? null : reply.NextStart,
             SearchedBlocks = Extents(reply.SearchedBlocks),

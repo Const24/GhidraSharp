@@ -6,7 +6,7 @@ server it sits on have their own pair in [`../bridge/`](../bridge/).
 
 ## What it is
 
-A stdio MCP server. An agent gets 52 tools over one binary at a time, 53 with `run_script` enabled, keeps a `program_id` across
+A stdio MCP server. An agent gets 54 tools over one binary at a time, 55 with `run_script` enabled, keeps a `program_id` across
 the whole conversation, and never sees a JVM, a project directory or a port.
 
     agent  ──stdio(MCP)──▶  GhidraSharp.Mcp
@@ -118,8 +118,9 @@ commit the server that wrote it was built from (D164):
 | `rename`          | `address`, `old`, `new`, and from a transfer `from_program`, `from_address`                     |
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
-| `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`                                                |
-| `define_function` | `address`, `old` (the function it took its body from), `new`                                    |
+| `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`, `length` (the bytes of the data laid)         |
+| `define_function` | `address`, `old` (the function it took its body from), `new`, `instruction_set_bit` when true   |
+| `define_struct`   | `name`, `fields` and `size`, or `source`; `types`, `old` (a replaced layout), `new`             |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
 | `script_result`   | `source`, `outcome`, `changed`, `effects_complete`, `effects`, `stdoutBytes`, `stderr`, `error` |
@@ -130,10 +131,11 @@ commit the server that wrote it was built from (D164):
 | `jvm_death`       | `exitCode`, `killedFor`, `edits`, `scripts`                                                     |
 | `quarantine`      | `path`, `reason`                                                                                |
 | `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`              |
-| `correction`      | `of`, `address`, `slot`                                                                         |
 
 The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55):
 `engineVersion` reaches a caller as `engine_version`, and a range's `fileOffset` in `placement.memory_plan` as `file_offset`.
+`placement.context` holds the context register values an import stated, each `register`, `value` and, for a range, `start`
+and `end`; a line written before the field has none, and states none.
 
 What the lines say beyond their fields:
 
@@ -153,12 +155,11 @@ What the lines say beyond their fields:
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
   `functions_before`, `functions_after`, `instructions_before` and `instructions_after` count the program either side of it.
   The fold keeps no intent from it, and a replay does not run it (D138).
-- `correction`: the slot a format 1 `comment` at that address held, which its own line did not record. Written by whoever
-  learned it, never by this server, and read from any `actor`: the fold puts the comment in that slot, named in the
-  server's spelling whatever the case, and a `slot` that is no `CommentType` name settles nothing.
 
-A null means nothing there, or not known yet. Every address goes through one normalizer (`AddressForm`), and a format 1
-`address` that does not read as one, such as a symbol name a caller passed, is left as it was written.
+A null means nothing there, or not known yet. Every address read from a line goes through one normalizer (`AddressForm`), and
+a format 1 `address` that does not read as one, such as a symbol name a caller passed, is left as it was written. An
+edit's line holds the program's own print of its address, and a replay reads every line's address as that print before
+the fold, so spellings the program reads as one address are one place and one offset in two spaces is two (D-A2-15).
 An import starts a new project, so an edit above it cannot be in the current one. A writable JVM writes
 `writable_open` before any caller can reach it, on a first open or a resume, and a save vouches only for the edits
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
@@ -167,10 +168,15 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 `MarkupSummary`. A script's source sits out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
-what differs (D84). Only `agent` edits are intent. A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
+what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
+`MarkupReplay` replays with the type lines in the journal's order (D-A2-11). A line in a form this version does not write
+folds into no intent: format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates
+documented, or an edit without a field this version writes on every edit of its kind, as a `set_type` line without
+`length`. `MarkupReplay` names each by an `other_form` row and applies none (D-A2-16). Only `agent` edits are intent.
+A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
 
-Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old: null` there
-means not captured, which `markup_history` states on the row. A file under the earlier `<aa>/` folder is still
+Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old` there is what the
+call read as it wrote, as on a new line (D-A2-14). A file under the earlier `<aa>/` folder is still
 read, and this version never writes it, though a session of an earlier version still can. Its lines are read among
 the flat file's by `ts`, each file keeping its own order and a line with no time staying after the line above it, so
 an edit made there after this version's `import` reads as after it. A new file has no byte order mark, and the reader tolerates one.
@@ -224,8 +230,8 @@ The tools, by group:
 - **Read code**: `decompile`, `decompile_all`, `function`, `listing`
 - **Reason over structure**: `call_graph`, `call_arguments`, `field_access`, `anchors`, `function_fingerprint`,
   `function_fingerprints`, `survey_program`, `flow_gaps`, `find_undefined_code`, `instruction_census`
-- **Mark up**: `rename`, `define_function`, `analyze`, `comment`, `bookmark`, `set_type`, `clear_data`, `markup_history`,
-  `replay_markup`, `transfer_markup`
+- **Mark up**: `rename`, `define_function`, `define_pointed_functions`, `define_struct`, `analyze`, `comment`, `bookmark`,
+  `set_type`, `clear_data`, `markup_history`, `replay_markup`, `transfer_markup`
 - **Gated**: `run_script`
 
 Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is

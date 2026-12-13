@@ -94,8 +94,8 @@ internal sealed class ToolBench : IAsyncDisposable
             ProgramId,
             Ct);
 
-    public Task<object> FingerprintAsync(string address) =>
-        GraphTools.FunctionFingerprint(Sessions, ProgramId, address, Ct);
+    public Task<object> FingerprintAsync(string address, bool asEntry = false) =>
+        GraphTools.FunctionFingerprint(Sessions, ProgramId, address, asEntry, Ct);
 
     public Task<object> OpenToolAsync() =>
         ProgramTools.OpenProgram(Sessions, Journal, _imagePath, _writable, _language, _baseAddress, ct: Ct);

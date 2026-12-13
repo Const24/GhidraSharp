@@ -260,16 +260,18 @@ public sealed partial class SessionManager
 
     // Every open of a project goes through here, the first and each resume, as another process can take it in between.
     private static Task<ProgramInfo> OpenProjectAsync(
-        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct) =>
-        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct));
+        GhidraServer server, string programName, string gprPath, bool writable, CancellationToken ct, string? storeEntry = null) =>
+        TakeProjectAsync(
+            server, gprPath, writable, storeEntry, () => server.Client.OpenProgramAsync(programName, projectPath: gprPath, writable: writable, ct: ct));
 
     // For an entry whose name marker went: the server takes the project's lock and only then reads it for the program
     // that records this binary's hash, so a project another process holds is refused unread (D115).
     private static Task<ProgramInfo> OpenProjectBySha256Async(
-        GhidraServer server, string sha, string gprPath, bool writable, CancellationToken ct) =>
-        TakeProjectAsync(server, gprPath, writable, () => server.Client.OpenProgramBySha256Async(gprPath, sha, writable, ct));
+        GhidraServer server, string sha, string gprPath, bool writable, CancellationToken ct, string? storeEntry = null) =>
+        TakeProjectAsync(server, gprPath, writable, storeEntry, () => server.Client.OpenProgramBySha256Async(gprPath, sha, writable, ct));
 
-    private static async Task<ProgramInfo> TakeProjectAsync(GhidraServer server, string gprPath, bool writable, Func<Task<ProgramInfo>> open)
+    private static async Task<ProgramInfo> TakeProjectAsync(
+        GhidraServer server, string gprPath, bool writable, string? storeEntry, Func<Task<ProgramInfo>> open)
     {
         ProgramInfo opened;
         try
@@ -280,9 +282,49 @@ public sealed partial class SessionManager
         {
             throw new ProjectHeldException(ProjectHolder.Refusal(gprPath), e);
         }
+        if (opened.DisplacedBlocks.Count > 0 || opened.DisplacedEntryPoints.Count > 0)
+        {
+            // Not held open for a caller that was refused it: the project's lock would outlast the refusal.
+            await server.Client.CloseProgramAsync(CancellationToken.None).ConfigureAwait(false);
+            throw opened.DisplacedBlocks.Count > 0
+                ? DisplacedBlocksRefusal(opened.DisplacedBlocks, storeEntry ?? Path.GetDirectoryName(gprPath)!)
+                : DisplacedEntryPointsRefusal(opened.DisplacedEntryPoints, storeEntry ?? Path.GetDirectoryName(gprPath)!);
+        }
         ProjectHolder.Write(Path.GetDirectoryName(gprPath)!, server, writable);
         return opened;
     }
+
+    // An import made before a raw image's base stopped moving the processor's blocks (D-A2-2). It keeps its key, and
+    // what the key opens would answer for the processor's addresses with another block's names, so it is not opened.
+    internal static McpException DisplacedBlocksRefusal(IReadOnlyList<DisplacedBlock> displaced, string storeEntry)
+    {
+        var first = displaced[0];
+        var others = displaced.Count == 1 ? "" : $", and {displaced.Count - 1} more likewise";
+        return new McpException(
+            "This import was made by a server that moved the blocks the processor's definition places along with the image's " +
+            $"base, as servers before this fix did, 0.8.0's candidates among them: {first.Name} starts at {first.Address} " +
+            $"and the processor has it at {first.DefinedAddress}{others}. Code that reaches the processor's own addresses " +
+            $"resolves to the wrong block there, or to none, so the import is not opened. {TheWayOut(storeEntry)} with " +
+            "those blocks where the processor has them, and replay_markup puts the journal's edits back.");
+    }
+
+    // The same imports under a language that names entry points and places no blocks (D-A2-2): what the key opens is not
+    // what an import under it makes now, since analysis started at the image's words and not at the processor's.
+    internal static McpException DisplacedEntryPointsRefusal(IReadOnlyList<DisplacedEntryPoint> displaced, string storeEntry)
+    {
+        var first = displaced[0];
+        var others = displaced.Count == 1 ? "" : $", and {displaced.Count - 1} more likewise";
+        return new McpException(
+            "This import was made by a server that moved the entry points the processor's definition names along with the " +
+            $"image's base, as servers before this fix did, 0.8.0's candidates among them: {first.Label} is an entry point at " +
+            $"{first.Address} and the processor has it at {first.DefinedAddress}{others}. Its analysis started at the image's " +
+            $"words there, which an import with this placement no longer does, so the import is not opened. {TheWayOut(storeEntry)} " +
+            "with the entry points where the processor has them, and replay_markup puts the journal's edits back; where the " +
+            "image's own words are where its code starts, state entryPoint, or code or pointers rows in seedFile.");
+    }
+
+    private static string TheWayOut(string storeEntry) =>
+        $"Move its folder {storeEntry} out of the store and open the program again with the same placement: that imports it afresh";
 
     // An open that succeeds says this in prior_markup. One that fails gives its caller no program_id, and so
     // no way to ask, and its own words can read as if nothing was ever saved.

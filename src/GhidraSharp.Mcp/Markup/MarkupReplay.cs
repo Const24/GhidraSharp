@@ -20,14 +20,14 @@ internal sealed record ReplayRow
     /// <summary>Where, or <c>null</c> on a script.</summary>
     [JsonPropertyName("address")] public string? Address { get; init; }
 
-    /// <summary>Why, from a closed set: the refusals of <c>define_function</c> and those in <see cref="ReplayReason"/>.</summary>
+    /// <summary>Why, from a closed set: the refusals of <c>define_function</c>, those in <see cref="ReplayReason"/> and on a line in another form those in <see cref="OtherForm"/>.</summary>
     [JsonPropertyName("reason")] public string? Reason { get; init; }
 
-    /// <summary>A comment's type, when it was recovered or assumed.</summary>
-    [JsonPropertyName("slot")] public string? Slot { get; init; }
+    /// <summary>On a line in another form: where it stands in the journal, counted from 0, its offset in markup_history read unfiltered and oldest first.</summary>
+    [JsonPropertyName("line")] public int? Line { get; init; }
 
-    /// <summary><c>true</c> when a comment went on a slot its line did not name.</summary>
-    [JsonPropertyName("assumed")] public bool? Assumed { get; init; }
+    /// <summary>A comment's type, on a comment's row.</summary>
+    [JsonPropertyName("slot")] public string? Slot { get; init; }
 
     /// <summary>What the program holds there.</summary>
     [JsonPropertyName("current")] public string? Current { get; init; }
@@ -53,7 +53,7 @@ internal sealed record ReplayRow
     /// <summary>How a script ended; absent when no line says.</summary>
     [JsonPropertyName("script_outcome")] public string? ScriptOutcome { get; init; }
 
-    /// <summary><c>false</c> when a script's line holds only a path, so its text is gone.</summary>
+    /// <summary><c>false</c> when the journal holds no text of a script, as for one whose text could not be read.</summary>
     [JsonPropertyName("source_kept")] public bool? SourceKept { get; init; }
 
     /// <summary>Calls that change a program which a script's text names. A hint: an empty list proves nothing.</summary>
@@ -72,9 +72,6 @@ internal static class ReplayReason
     public const string NameDidNotHold = "name_did_not_hold";
     public const string UnresolvedType = "unresolved_type";
     public const string OtherBase = "other_base";
-    public const string SlotRecovered = "slot_recovered";
-    public const string SlotAssumed = "slot_assumed";
-    public const string SlotAmbiguous = "slot_ambiguous";
     public const string UnknownSlot = "unknown_slot";
     public const string EngineRefused = "engine_refused";
 }
@@ -83,7 +80,7 @@ internal static class ReplayReason
 /// One pass of a journal's fold over one program: each place is compared before anything is written, so a place
 /// that already holds what the journal wants takes no write and no line, and a second pass finds nothing to do.
 /// </summary>
-internal sealed class MarkupReplay(
+internal sealed partial class MarkupReplay(
     ProgramSession session,
     MarkupJournal journal,
     JournalFold fold,
@@ -97,6 +94,7 @@ internal sealed class MarkupReplay(
     public const string Failed = "failed";
     public const string Unmapped = "unmapped";
     public const string Refused = "refused";
+    public const string InOtherForm = "other_form";
 
     private const string Source = "USER_DEFINED";
     private const string Placeholder = "DEFAULT";
@@ -110,30 +108,68 @@ internal sealed class MarkupReplay(
         [Failed] = [],
         [Unmapped] = [],
         [Refused] = [],
+        [InOtherForm] = [],
     };
 
     private readonly List<ReplayRow> _rows = [];
-    // Each type the journal places, spelled as the engine names it where it stands, with its turn in the pass.
+    // Each type the journal places, spelled as the engine names it where it stands, with the journal line that placed it last.
     private readonly Dictionary<string, int> _journalTypes = fold.Edits
         .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
-        .Select((edit, turn) => (Place: TypeAt(edit), Turn: turn))
-        .ToDictionary(type => type.Place, type => type.Turn);
+        .GroupBy(TypeAt)
+        .ToDictionary(placed => placed.Key, placed => placed.Max(edit => edit.Line));
     private int _scriptsMentioningChange;
+    // The comments at each address, read before any of them is written.
+    private readonly Dictionary<string, GhidraComments> _comments = new(StringComparer.Ordinal);
+    // Lines a dry run counts by what writing would do, unchecked: each names a type a define_struct line this replay
+    // states before it makes, which a dry run does not write, so the store has no such type to ask about.
+    private int _uncheckedInDryRun;
 
     /// <summary>
-    /// Walk every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
+    /// Walk every type definition, every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
     /// when the journal refused a line holding what a write displaced, after which nothing more is written.
     /// </summary>
     public async Task<bool> RunAsync(CancellationToken caller)
     {
+        // Named before anything is written, so a pass that stops still names each (D-A2-16).
+        foreach (var other in fold.InOtherForm ?? [])
+        {
+            Count(InOtherForm, other.Kind, new ReplayRow
+            {
+                Kind = other.Kind,
+                Outcome = InOtherForm,
+                Address = other.Address,
+                Line = other.Line,
+                Reason = other.Reason,
+                Detail = OtherFormDetail(other),
+            });
+        }
+        // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
+        // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
+        var typesReplayed = !fold.InJournalOrder;
         foreach (var edit in fold.Edits)
         {
             caller.ThrowIfCancellationRequested();
+            if (!typesReplayed && edit.Kind != MarkupEntry.DefineFunctionKind)
+            {
+                typesReplayed = true;
+                if (!await ReplayInJournalOrderAsync(caller).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            if (fold.InJournalOrder && edit.Kind == MarkupEntry.SetTypeKind)
+            {
+                continue;
+            }
             await PlaceAsync(edit).ConfigureAwait(false);
             if (Unrecorded is not null)
             {
                 return false;
             }
+        }
+        if (!typesReplayed && !await ReplayInJournalOrderAsync(caller).ConfigureAwait(false))
+        {
+            return false;
         }
         foreach (var script in fold.Scripts)
         {
@@ -179,6 +215,7 @@ internal sealed class MarkupReplay(
             failed = _counts[Failed],
             unmapped = _counts[Unmapped],
             refused = _counts[Refused],
+            other_form = _counts[InOtherForm],
         };
         var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, rows = _rows })));
         return (new
@@ -197,6 +234,7 @@ internal sealed class MarkupReplay(
             body.failed,
             body.unmapped,
             body.refused,
+            body.other_form,
             baseline,
             report_sha256 = digest,
             rows = Paginate.Of(_rows, offset, limit),
@@ -210,10 +248,20 @@ internal sealed class MarkupReplay(
         var note = new StringBuilder(dryRun
             ? "Nothing was written: the buckets say what writing would do, except that a define_function may still be refused when tried."
             : "Written to this JVM: save_program keeps it.");
+        if (_uncheckedInDryRun > 0)
+        {
+            note.Append(FormattableString.Invariant(
+                $" Counted as applied unchecked: {_uncheckedInDryRun}, the lines that name a type a define_struct line of this replay makes, which a dry run does not write."));
+        }
         if (fold.Scripts.Count > 0)
         {
             note.Append(FormattableString.Invariant(
                 $" {fold.Scripts.Count} script runs are on record and none was run, so what they did is not replayed; {_scriptsMentioningChange} name a call that changes a program, which is a hint from their text and not proof either way."));
+        }
+        if (fold.InOtherForm is { Count: > 0 } other)
+        {
+            note.Append(FormattableString.Invariant(
+                $" {other.Count} lines are in a form this version does not write, 0.7.0's or a shape no tool of it writes, and none was applied: each has a row of outcome other_form whose line is its offset in markup_history."));
         }
         if (fold.Analyses > 0)
         {
@@ -225,9 +273,9 @@ internal sealed class MarkupReplay(
 
     private async Task PlaceAsync(FoldedEdit edit)
     {
-        if (edit.ImportBase is { } recorded && AddressForm.Normalize(session.ImageBase) is { } now && recorded != now)
+        if (UnderOtherBase(edit) is { } now)
         {
-            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.OtherBase, Current = now, Wanted = recorded });
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.OtherBase, Current = now, Wanted = edit.ImportBase });
             return;
         }
         AddressDescription where;
@@ -267,6 +315,23 @@ internal sealed class MarkupReplay(
         }
     }
 
+    // As RecordDisplacedAsync: the layout a replace took is on record nowhere else.
+    private async Task RecordReplacedTypesAsync(FoldedType type, string stood)
+    {
+        try
+        {
+            await journal.AppendDefineStructAsync(session.StoreKey, type.Definition, type.Types, stood, MarkupEntry.ReplayActor).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Unrecorded =
+                $"The journal did not take the line holding what this pass displaced ({e.Message}): the define_struct replaced {stood}, " +
+                "and this reply is the only record of that. The pass stopped there, so nothing after it " +
+                "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
+                "takes lines finds that existing and goes on from there.";
+        }
+    }
+
     private async Task DefineAsync(FoldedEdit edit, string place)
     {
         var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
@@ -288,7 +353,7 @@ internal sealed class MarkupReplay(
             Count(Applied, edit);
             return;
         }
-        var outcome = await _client.DefineFunctionAsync(place, edit.Wanted, ct).ConfigureAwait(false);
+        var outcome = await _client.DefineFunctionAsync(edit.InstructionSetBit ? AddressForm.WithLowBit(place) : place, edit.Wanted, ct).ConfigureAwait(false);
         if (outcome.Refusal is null)
         {
             NoteWrite();
@@ -313,9 +378,10 @@ internal sealed class MarkupReplay(
         var spelled = edit.Wanted!;
         var wanted = TypeName(edit.ResolvedType ?? spelled);
         var data = await _client.GetDataAtAsync(place, ct).ConfigureAwait(false);
-        // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds.
-        var current = data.Defined && !data.DataType.StartsWith("undefined", StringComparison.Ordinal) ? data.DataType : null;
-        var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)]);
+        // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds:
+        // the line that laid it finds it, and any other line writes over it.
+        var current = data.Defined ? data.DataType : null;
+        var standing = ReplayRule.Of(current, wanted, [.. edit.HeldEarlier.Select(TypeName)], ClaimsNothing(current));
         if (standing == Standing.Existing)
         {
             Count(Existing, edit);
@@ -328,7 +394,7 @@ internal sealed class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
             return;
         }
         // The type that defines nothing is a clear (D181), and bytes that hold nothing already are what it wants: without
@@ -345,7 +411,7 @@ internal sealed class MarkupReplay(
         var ownCode = clears && edit.TookCode && AddressForm.Normalize(taking.FirstInstruction) == edit.Address;
         var onCode = taking.FirstInstruction is not null && !ownCode;
         // Unless it is the journal's own other line, as of two types that overlap the later line is the one that stood.
-        var turnOfTaken = taking.Replaced is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
+        var turnOfTaken = TakenTypeAt(taking.Replaced, edit.Address) is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
         {
             Count(Existing, edit);
@@ -377,7 +443,7 @@ internal sealed class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnresolvedType, Wanted = spelled, Detail = e.Message });
+            Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
             return;
         }
         NoteWrite();
@@ -483,20 +549,13 @@ internal sealed class MarkupReplay(
 
     private async Task CommentAsync(FoldedEdit edit, string place)
     {
-        var present = await _client.GetCommentsAsync(place, ct).ConfigureAwait(false);
-        var wanted = edit.Wanted ?? "";
-        var assumed = edit.Slot is null;
-        var slot = CommentType.Eol;
-        if (assumed && FormatOneSettled(edit, present, wanted))
-        {
-            return;
-        }
-        if (!assumed && !Enum.TryParse(edit.Slot, ignoreCase: true, out slot))
+        if (StatedSlot(edit) is not { } slot)
         {
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.UnknownSlot, Slot = edit.Slot });
             return;
         }
-        var current = TextOf(present, slot);
+        var wanted = edit.Wanted ?? "";
+        var current = TextOf(await CommentsAtAsync(edit.Address, place).ConfigureAwait(false), slot);
         var standing = ReplayRule.Of(current, wanted, edit.HeldEarlier);
         if (standing == Standing.Existing)
         {
@@ -511,14 +570,11 @@ internal sealed class MarkupReplay(
                 Address = edit.Address,
                 Reason = ReplayReason.ValueDiffers,
                 Slot = slot.ToString(),
-                Assumed = assumed ? true : null,
                 Current = current,
                 Wanted = wanted,
                 Kept = keepJournal ? "journal" : "program",
             }
-            : assumed
-                ? new ReplayRow { Kind = edit.Kind, Outcome = Applied, Address = edit.Address, Reason = ReplayReason.SlotAssumed, Slot = slot.ToString(), Assumed = true }
-                : null;
+            : null;
         if (!dryRun && (standing != Standing.Conflict || keepJournal))
         {
             await _client.SetCommentAsync(place, slot, wanted, ct).ConfigureAwait(false);
@@ -531,42 +587,21 @@ internal sealed class MarkupReplay(
         Count(standing == Standing.Conflict ? Conflict : Applied, edit, row);
     }
 
-    // A format 1 comment names no slot. Finding its text says which it was, and that is the only way left to learn it.
-    // Not finding it beside a later comment that named a slot leaves a guess that could bring back replaced words.
-    private bool FormatOneSettled(FoldedEdit edit, GhidraComments present, string wanted)
+    // The comments at one address are read once, before any of them is written, so a dry run decides as a wet one does
+    // where two lines name one slot in two spellings.
+    private async Task<GhidraComments> CommentsAtAsync(string address, string place)
     {
-        var holder = Enum.GetValues<CommentType>().Where(slot => TextOf(present, slot) == wanted).Select(slot => (CommentType?)slot).FirstOrDefault();
-        if (wanted.Length == 0)
+        if (!_comments.TryGetValue(address, out var present))
         {
-            Count(Existing, edit);
+            _comments[address] = present = await _client.GetCommentsAsync(place, ct).ConfigureAwait(false);
         }
-        else if (holder is { } found)
-        {
-            Count(Existing, edit, new ReplayRow { Kind = edit.Kind, Outcome = Existing, Address = edit.Address, Reason = ReplayReason.SlotRecovered, Slot = found.ToString() });
-        }
-        else if (edit.SlotContested)
-        {
-            Count(Failed, edit, new ReplayRow
-            {
-                Kind = edit.Kind,
-                Outcome = Failed,
-                Address = edit.Address,
-                Reason = ReplayReason.SlotAmbiguous,
-                Wanted = wanted,
-                Detail = "a later comment here names a slot and does not say it replaced these words, so they were not written; a comment call that states them in a slot settles it",
-            });
-        }
-        else
-        {
-            return false;
-        }
-        return true;
+        return present;
     }
 
     private async Task BookmarkAsync(FoldedEdit edit, string place)
     {
         var present = await _client.GetBookmarksAsync(place, ct).ConfigureAwait(false);
-        var match = present.FirstOrDefault(b => b.Type == edit.BookmarkType && b.Category == edit.Category);
+        var match = present.FirstOrDefault(mark => mark.Type == edit.BookmarkType && mark.Category == edit.Category);
         var wanted = edit.Wanted ?? "";
         var standing = match is null ? Standing.Apply : ReplayRule.Of(match.Comment, wanted, edit.HeldEarlier);
         if (standing == Standing.Existing)
@@ -593,7 +628,7 @@ internal sealed class MarkupReplay(
                 Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.EngineRefused, Detail = $"unknown bookmark type '{edit.BookmarkType}'" });
                 return;
             }
-            await _client.SetBookmarkAsync(place, wanted, edit.Category ?? "", type, ct).ConfigureAwait(false);
+            await _client.SetBookmarkAsync(place, wanted, edit.Category!, type, ct).ConfigureAwait(false);
             NoteWrite();
             if (row is not null)
             {
@@ -605,9 +640,7 @@ internal sealed class MarkupReplay(
 
     private async Task RefuseAsync(RecordedScript script)
     {
-        var text = script.Source is { } source
-            ? await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false)
-            : script.FormatOneText;
+        var text = script.Source is { } source ? await journal.ReadScriptSourceAsync(source, ct).ConfigureAwait(false) : null;
         var bytes = Encoding.UTF8.GetBytes(text ?? "");
         var mentions = ScriptMentions.Of(text);
         if (mentions.Count > 0)
@@ -622,15 +655,10 @@ internal sealed class MarkupReplay(
             Timestamp = script.Timestamp,
             ScriptSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
             ScriptOutcome = script.Outcome,
-            SourceKept = HoldsOnlyAPath(script, text) ? false : null,
+            SourceKept = text is null ? false : null,
             Mentions = mentions,
         });
     }
-
-    // Format 1 wrote the path of a script that came from a file, and the file is not this journal's to keep.
-    private static bool HoldsOnlyAPath(RecordedScript script, string? text) =>
-        text is null
-        || (script.Source is null && !text.Contains('\n', StringComparison.Ordinal) && (text.EndsWith(".java", StringComparison.OrdinalIgnoreCase) || text.EndsWith(".py", StringComparison.OrdinalIgnoreCase)));
 
     private void NoteWrite()
     {
@@ -661,21 +689,84 @@ internal sealed class MarkupReplay(
         }
     }
 
-    private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null)
+    private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null) => Count(bucket, edit.Kind, row);
+
+    private void Count(string bucket, string kind, ReplayRow? row = null)
     {
-        _counts[bucket][edit.Kind] = _counts[bucket].GetValueOrDefault(edit.Kind) + 1;
+        _counts[bucket][kind] = _counts[bucket].GetValueOrDefault(kind) + 1;
         if (row is not null)
         {
             _rows.Add(row);
         }
     }
 
+    // Only a type no name or spelling resolves is unresolved, as one a script made is on a rebuilt program; the engine's
+    // refusal of a type it found, data held short (D-A2-12) or bytes past the memory, is its own.
+    private static string TypeRefusal(GhidraException refused) =>
+        refused is UnknownDataTypeException ? ReplayReason.UnresolvedType : ReplayReason.EngineRefused;
+
     // A line keeps a type's full path or its name as the caller spelled it, and the listing prints the bare name.
     private static string TypeName(string type) => type[(type.LastIndexOf('/') + 1)..];
 
     private const string Undefined = "undefined";
 
+    private static bool ClaimsNothing(string? type) => type?.StartsWith(Undefined, StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// The journal with each address a line carries made the program's own print of it, in <see cref="AddressForm"/>'s
+    /// form, asked once per address before anything is written: two spellings the program reads as one address are one
+    /// place, and one offset in two spaces stays two (D-A2-15). An address the engine refuses keeps its text, and so
+    /// does a format 1 line's symbol name.
+    /// </summary>
+    internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
+    {
+        var printed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resolved = new List<MarkupEntry>(entries.Count);
+        foreach (var entry in entries)
+        {
+            if (entry.Address is not { } address || !AddressForm.ReadsAsAddress(address))
+            {
+                resolved.Add(entry);
+                continue;
+            }
+            if (!printed.TryGetValue(address, out var print))
+            {
+                try
+                {
+                    print = AddressForm.Normalize((await session.Client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address) ?? address;
+                }
+                catch (GhidraException e) when (e is not GhidraServerDiedException)
+                {
+                    print = address;
+                }
+                printed[address] = print;
+            }
+            resolved.Add(print == address ? entry : entry with { Address = print });
+        }
+        return resolved;
+    }
+
     private static string TypeAt(FoldedEdit edit) => $"{TypeName(edit.ResolvedType ?? edit.Wanted!)} at {edit.Address}";
+
+    // What the engine says a type's bytes would take, as TypeAt spells a journal line's type: the engine prints the
+    // place without its space, which is the line's own.
+    private static string? TakenTypeAt(string? replaced, string address) =>
+        MarkupFold.TakenAt(replaced, address).ToList() is [(var name, { } at)] ? $"{name} at {at}" : null;
+
+    // The image base the program stands at, where the edit was written under another.
+    private string? UnderOtherBase(FoldedEdit edit) =>
+        edit.ImportBase is { } recorded && AddressForm.Normalize(session.ImageBase) is { } now && recorded != now ? now : null;
+
+    private static CommentType? StatedSlot(FoldedEdit edit) =>
+        Enum.TryParse<CommentType>(edit.Slot, ignoreCase: true, out var slot) ? slot : null;
+
+    private static string OtherFormDetail(OtherFormLine line) => line.Reason switch
+    {
+        OtherForm.FormatOne => "a line with no v, in the form 0.7.0 wrote, which this version does not replay: nothing was written for it",
+        OtherForm.OtherFormat => "a line of a format this version does not write, which it does not replay: nothing was written for it",
+        OtherForm.OtherKind => $"a line of kind {line.Kind}, which no tool of this version writes, so it does not replay it: nothing was written for it",
+        _ => $"a {line.Kind} line with no {line.Field}, which this version writes on every {line.Kind} line, so it does not replay it: nothing was written for it",
+    };
 
     private static string TextOf(GhidraComments comments, CommentType slot) => slot switch
     {

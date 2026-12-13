@@ -29,6 +29,19 @@ public sealed class WireRevisionTests
         Assert.Contains("version 0.7.0", refused.Message, StringComparison.Ordinal);
     }
 
+    // A server one revision behind names one, and still drops what it does not know of the request.
+    [Fact]
+    public async Task A_server_of_the_revision_before_is_refused_before_an_import_plan_reaches_it()
+    {
+        var old = new CountingFake(GhidraClient.WireRevision - 1);
+        await using var fake = await FakeServer.StartAsync(old);
+
+        await Assert.ThrowsAsync<GhidraServerTooOldException>(() => fake.Client.CreateProjectAsync(
+            "image.bin", "projects", "project", plan: new ImportPlan { CodeSeeds = ["0x1000"] }, ct: Ct));
+
+        Assert.Equal(0, old.Calls);
+    }
+
     [Fact]
     public async Task A_sweep_is_held_back_from_that_server_as_a_call_is()
     {

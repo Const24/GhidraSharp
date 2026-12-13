@@ -22,15 +22,76 @@ public sealed partial class GraphTools
         "equal. UNEQUAL MEANS NOTHING about whether it is the same function: a compiler can fold an address " +
         "into an immediate, and a processor can print a relative value as a plain number, which is not " +
         "masked. To carry an analysis to the same function in another release, compare the shape too: " +
-        "instruction_count, callee_count, named_callees and size. Record both beside a finding.")]
+        "instruction_count, callee_count, named_callees and size. Record both beside a finding. " +
+        "instruction_bytes_hash is the stricter one: it hashes the bytes of the same instructions, in address " +
+        "order, with nothing masked. Equal means the same instruction bytes, so code that moved hashes equal " +
+        "only where no instruction encodes a distance that changed or an absolute address; the bytes of the body " +
+        "that are no instruction, a literal pool among them, are not in it. " +
+        "With asEntry, an address no function holds is fingerprinted as if a function started there, writing " +
+        "nothing, so on a program opened read-only too: over the instructions flow reaches from it but through " +
+        "calls, the listing's where they stand and decoded from the bytes where they do not. The reply says " +
+        "no_function, decoded_instructions counts the ones decoded for it, and decoding_stopped lists where the " +
+        "flow went on and decoding could not. The values are the ones define_function there and this tool then " +
+        "give, but for the name, with one exception: code that only jumps away is followed through its jump " +
+        "here, where define_function makes of it a thunk, the stub alone. A body of more than 16384 " +
+        "instructions is refused, not hashed in part.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description("A function entry address, or any address inside it. One no function holds is refused with what is there.")] string address,
+        [Description("A function entry address, or any address inside it. One no function holds is refused with what is there, unless asEntry is set.")] string address,
+        [Description("Where no function holds the address, fingerprint the code from it as an entry instead of refusing.")] bool asEntry = false,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
-        return await FingerprintOf(lease.Session.Client, address, ct).ConfigureAwait(false);
+        return asEntry
+            ? await FingerprintFromAddressOf(lease.Session.Client, address, ct).ConfigureAwait(false)
+            : await FingerprintOf(lease.Session.Client, address, ct).ConfigureAwait(false);
+    }
+
+    internal const string NoFunctionNote =
+        "No function holds this address: the code was followed from it as if one started there, and nothing was "
+        + "written. define_function makes the function, on a program opened writable.";
+
+    internal static async Task<object> FingerprintFromAddressOf(GhidraClient client, string address, CancellationToken ct)
+    {
+        var body = await client.GetFlowBodyAsync(address, ct: ct).ConfigureAwait(false);
+        if (body.HeldBy is not null)
+        {
+            return await FingerprintOf(client, body.HeldBy, ct).ConfigureAwait(false);
+        }
+        if (body.Truncated)
+        {
+            // A hash of part of a body compares to nothing, and reads like any other hash.
+            throw new McpException(
+                $"the code from {body.Entry} goes on past {body.Instructions.Count} instructions, the most this tool follows from an "
+                + "address no function holds; define_function makes the function, on a program opened writable, and its fingerprint has no such limit");
+        }
+        CodeFingerprint print;
+        try
+        {
+            print = CodeFingerprint.Of(body);
+        }
+        catch (GhidraServerTooOldException old)
+        {
+            throw new McpException(old.Message, old);
+        }
+        return new
+        {
+            entry = body.Entry,
+            no_function = true,
+            size = body.Size,
+            instruction_count = print.InstructionCount,
+            code_hash = print.CodeHash,
+            instruction_bytes_hash = print.InstructionBytesHash,
+            masked_operands = print.MaskedOperands,
+            callee_count = print.CalleeCount,
+            named_callees = print.NamedCallees,
+            decoded_instructions = body.DecodedInstructions,
+            decoding_stopped = body.DecodingStopped.Count == 0
+                ? null
+                : body.DecodingStopped.Select(s => new { at = s.Address, reason = s.Reason }).ToArray(),
+            note = NoFunctionNote + " " + FingerprintNote,
+        };
     }
 
     internal static async Task<object> FingerprintOf(GhidraClient client, string address, CancellationToken ct)
@@ -58,6 +119,7 @@ public sealed partial class GraphTools
             size = detail.Size,
             instruction_count = print.InstructionCount,
             code_hash = print.CodeHash,
+            instruction_bytes_hash = print.InstructionBytesHash,
             masked_operands = print.MaskedOperands,
             callee_count = print.CalleeCount,
             named_callees = print.NamedCallees,
@@ -71,7 +133,7 @@ public sealed partial class GraphTools
         "each, or with toFile all of them in one tab-separated file, whose path the reply gives with written_at, the time " +
         "in its name. For matching the " +
         "functions of two releases, which is left to the caller: compare code_hash first, and the shape where it " +
-        "differs, as function_fingerprint says. A function with no instructions disassembled has no code_hash. One " +
+        "differs, as function_fingerprint says. A function with no instructions disassembled has neither hash. One " +
         "listing read per function, so a whole large program takes minutes.")]
     public static async Task<object> FunctionFingerprints(
         SessionManager sessions,
@@ -104,6 +166,7 @@ public sealed partial class GraphTools
                 size = function.Size,
                 instruction_count = print.InstructionCount,
                 code_hash = print.CodeHash,
+                instruction_bytes_hash = print.InstructionBytesHash,
                 masked_operands = print.MaskedOperands,
                 callee_count = print.CalleeCount,
                 named_callees = print.NamedCallees,
@@ -149,7 +212,7 @@ public sealed partial class GraphTools
         + "a processor prints as a plain number is not masked. Across releases compare "
         + "instruction_count + callee_count + named_callees too. The hash's version prefix "
         + "marks how it was computed — prefixes that differ were produced by different algorithms and "
-        + "are not comparable at all.";
+        + "are not comparable at all. equal instruction_bytes_hash = the same instruction bytes, nothing masked.";
 
     // One function's two signatures, from its row of the list with calls and its instructions: the library's, which the
     // batch extractor writes too, so a hash from either is one measurement (D155).

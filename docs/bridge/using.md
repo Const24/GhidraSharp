@@ -50,6 +50,57 @@ started this way loads Ghidra under its first `Ping`, so on a machine where the 
 GhidraScript — plus file and memory access. It is a local tool for a client on the same host. Do not
 expose it.
 
+## Describing a headerless image
+
+A raw image has no container to say where it runs or what its memory is, so `CreateProjectAsync` takes an `ImportPlan`
+beside the base and the entry. Everything in it is applied before analysis and cannot be changed by reopening.
+
+```csharp
+var plan = new ImportPlan
+{
+    MemoryPlan =
+    [
+        new MemoryRange { Name = "code", Start = "0x2000", Size = 0x8000, Permissions = "rx" },
+        new MemoryRange { Name = "io", Start = "0xffffe000", Size = 0x200, Permissions = "rw", Volatile = true },
+    ],
+};
+await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2", baseAddress: "0x2000", plan: plan, ct: ct);
+```
+
+- **The base moves the image and nothing else.** Blocks and labels the language's definition places, such as a
+  microcontroller's peripheral registers, stay at the processor's addresses, and one the image lies over is not made:
+  `ImportReport.Warnings` names it. So do its entry points, ARM's vectors among them: analysis starts at the base, or at
+  `entryPoint` where one is stated, and at the seeds, and not at the image's vector slots. A program imported by a server
+  before this fix, 0.8.0's candidates among them, has them moved with the base, and `ProgramInfo.DisplacedBlocks` and
+  `ProgramInfo.DisplacedEntryPoints` list them on every open; import such a program again.
+- **Read-only code** lets the decompiler read a literal pool or a jump table as constants; a raw import's one block is
+  writable, where it will not.
+- **`Volatile`** marks bytes that change without the program writing them, as a peripheral register's do. Without it
+  the decompiler folds two reads of a register into one, so a loop that waits for a register to change reads as one
+  that never ends, and a register write from a function that never returns is dropped. `GhidraMemoryBlock.Volatile`
+  says which blocks carry the mark.
+- **A table of code pointers** is stated as `ImportPlan.PointerTables`, and nothing reads one the plan does not state. One
+  found after the import, such as a vector table the reset code installs, is read on the open program with
+  `DefinePointedFunctionsAsync(address, count)`: the same rule, a `SeedOutcome` for each pointer in the order they stand,
+  and the change in memory until `SaveProgramAsync`. Under a language that keeps its instruction set in an address's low
+  bit (ARM's Thumb) a pointer with the bit set leads to code decoded under that set, and `DefineFunctionAsync` takes
+  such an odd address too; `InstructionSetBit` on the outcome says the function's code stands under that set, which its
+  even entry does not.
+- **A context register value** is stated as `ImportPlan.Context`, each a `ContextValue` with the field's `Register` name
+  and `Value`, and `Start` and `End` for a range or neither for everywhere the program has memory. It is set after the
+  memory plan and before the first instruction is decoded, which is the one moment Ghidra takes it: a change where an
+  instruction stands is refused. It is for an instruction set that a bit of the context names and no language starts
+  in, as PowerPC's `vle` under a VLE language. `DecodeInstructionsAsync(address, context: ...)` reads the bytes under
+  the same values and writes nothing, on the program's language or another. A name the language's context register has
+  no field of fails either call, and the message lists the fields; a value past the field's width fails it naming the width.
+- **A struct the program does not have** is made with `DefineStructAsync(name, fields)`, each field a
+  `StructField(offset, type, name)`, or with `DefineTypesFromSourceAsync(cSource)`, which makes every type C declarations
+  declare; `ApplyDataTypeAsync` then takes the name, and `Name[16]` for an array of it. A definition that cannot be made
+  is no exception: `DefineStructOutcome.Refusal` says why, and nothing was written. A name that stands with another
+  layout is refused as `differs` unless `replace` is set, and `checkOnly` answers what a call would do without writing.
+  Data a replace grew whose new bytes were taken keeps its old length, and `ApplyDataTypeAsync` over those bytes throws,
+  naming that data and changing nothing: apply its type again first to give it its new length.
+
 ## A corpus, in parallel
 
 One server holds one program at a time. To work through a whole corpus, run a pool of independent
@@ -141,11 +192,14 @@ batch from the store. A project another process has open is not waited for: the 
 `BinaryExtractSummary.CacheNote` says so. Left `null`, nothing is kept.
 
 **`<stem>.functions.tsv` is the MCP server's `function_fingerprints` file:** `entry`, `name`, `size`,
-`instruction_count`, `code_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal `code_hash` values are
-the same instruction text once what moves with the code is masked. Where a masked operand points is not compared, so
-two functions reading different globals or branching differently can hash equal. Unequal values do not mean different
-functions: a compiler can fold an address into an immediate, and a relative value printed as a plain number is not
-masked.
+`instruction_count`, `code_hash`, `instruction_bytes_hash`, `masked_operands`, `callee_count` and `named_callees`. Equal
+`code_hash` values are the same instruction text once what moves with the code is masked. Where a masked operand points
+is not compared, so two functions reading different globals or branching differently can hash equal. Unequal values do
+not mean different functions: a compiler can fold an address into an immediate, and a relative value printed as a plain
+number is not masked. `instruction_bytes_hash` is `b1:` and the first 16 hex digits of the SHA-256 of the instructions'
+bytes, one after another in address order, with nothing masked: equal means the same instruction bytes, and bytes of the
+body that are no instruction are not in it. `CodeFingerprint.Of` gives both for a function and its instructions, and for
+the `FlowBody` that `GetFlowBodyAsync` follows from an address no function holds, which writes nothing.
 
 **`<stem>.listing.tsv`** has what the hash was made of: `function`, `address`, `bytes`, `mnemonic`, `operands`,
 `masked`, `operand_kinds` and `operand_texts`. A function's `code_hash` is `v2:` and the first 16 hex digits of the

@@ -93,7 +93,7 @@ public sealed class FunctionRepliesTests
         var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
 
         var refused = await Assert.ThrowsAsync<McpException>(() => GraphTools.FunctionFingerprint(
-            bench.Sessions, bench.ProgramId, Assert.Single(imports).ExternalAddress, Ct));
+            bench.Sessions, bench.ProgramId, Assert.Single(imports).ExternalAddress, ct: Ct));
 
         Assert.Contains("imported_fn", refused.Message, StringComparison.Ordinal);
     }
@@ -124,7 +124,7 @@ public sealed class FunctionRepliesTests
             var function = await Assert.ThrowsAsync<McpException>(
                 () => CodeTools.Function(bench.Sessions, bench.ProgramId, address, ct: Ct));
             var fingerprint = await Assert.ThrowsAsync<McpException>(
-                () => GraphTools.FunctionFingerprint(bench.Sessions, bench.ProgramId, address, Ct));
+                () => GraphTools.FunctionFingerprint(bench.Sessions, bench.ProgramId, address, ct: Ct));
 
             Assert.Contains(says, function.Message, StringComparison.Ordinal);
             Assert.Equal(function.Message, fingerprint.Message);

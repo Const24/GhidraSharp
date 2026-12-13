@@ -114,6 +114,41 @@ internal static class Sh2Image
     }
 
     /// <summary>The same image, except that it opens with words that decode to nothing, as a vector table can.</summary>
+    /// <summary>
+    /// Code to fingerprint, of which analysis from the entry reaches only the entry: pairs alike in everything, alike but
+    /// for a constant and alike but for where they sit, a stub that jumps away, one falling into the next, one cut short
+    /// and a body in two ranges.
+    /// </summary>
+    public static byte[] FingerprintCases()
+    {
+        var image = new byte[0x100];
+        void Words(int at, params ushort[] words)
+        {
+            foreach (var word in words)
+            {
+                image[at++] = (byte)(word >> 8);
+                image[at++] = (byte)word;
+            }
+        }
+
+        Words(0x00, 0x000B, 0x0009);                    // the entry, which the two callers call: rts; nop
+        Words(0x08, 0xE001, 0x000B, 0x0009);            // mov #1,r0; rts; nop
+        Words(0x10, 0xE001, 0x000B, 0x0009);            // the same bytes elsewhere
+        Words(0x18, 0xE002, 0x000B, 0x0009);            // another constant
+        Words(0x20, 0xBFEE, 0x0009, 0x000B, 0x0009);    // bsr 0x2000; nop; rts; nop
+        Words(0x28, 0xBFEA, 0x0009, 0x000B, 0x0009);    // the same call from eight bytes on: another displacement
+        Words(0x30, 0xA006, 0x0009);                    // bra 0x2040; nop
+        Words(0x34, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF);
+        Words(0x40, 0xE003, 0x000B, 0x0009);            // where the bra lands: mov #3,r0; rts; nop
+        Words(0x48, 0xE007);                            // mov #7,r0, falling into
+        Words(0x4A, 0xE005, 0x000B, 0x0009);            // mov #5,r0; rts; nop
+        Words(0x50, 0xE009, 0xFFFF);                    // mov #9,r0, then a word no instruction encodes
+        Words(0x60, 0x8B06, 0x000B, 0x0009);            // bf 0x2070; rts; nop
+        Words(0x66, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF);
+        Words(0x70, 0xE006, 0x000B, 0x0009);            // where the bf lands: mov #6,r0; rts; nop
+        return image;
+    }
+
     public static byte[] OpeningWithNoCode()
     {
         var image = Build();

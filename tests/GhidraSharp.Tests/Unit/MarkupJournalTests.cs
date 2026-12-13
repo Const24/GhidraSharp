@@ -135,16 +135,18 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal("older note", line.GetProperty("old").GetString());
     }
 
+    // The old names what the clear took only up to a count, and the bytes the data took cover every place it took.
     [Fact]
-    public async Task A_type_says_what_the_name_resolved_to_and_what_it_displaced()
+    public async Task A_type_says_what_the_name_resolved_to_what_it_displaced_and_how_many_bytes_its_data_took()
     {
         using var journal = NewJournal();
-        await journal.AppendSetTypeAsync(Sha, "1000", "/MyStructs/Header", "data", "undefined4", "Header");
+        await journal.AppendSetTypeAsync(Sha, "1000", "/MyStructs/Header", "data", "undefined4", "Header", 24);
 
         var line = OnlyLine();
-        AssertFields(line, "v", "ts", "kind", "actor", "address", "resolved", "displaced", "old", "new");
+        AssertFields(line, "v", "ts", "kind", "actor", "address", "resolved", "displaced", "old", "new", "length");
         Assert.Equal("/MyStructs/Header", line.GetProperty("resolved").GetString());
         Assert.Equal("data", line.GetProperty("displaced").GetString());
+        Assert.Equal(24, line.GetProperty("length").GetInt32());
     }
 
     [Fact]
@@ -210,6 +212,28 @@ public sealed class MarkupJournalTests : IDisposable
 
         Assert.NotNull(placement);
         Assert.Equal(("SuperH:BE:32:SH-2", "0xabcd0000", "0xabcd0100"), (placement.Language, placement.Base, placement.Entry));
+    }
+
+    [Fact]
+    public async Task A_placement_line_keeps_the_context_and_one_written_before_the_field_states_none()
+    {
+        using var journal = NewJournal();
+        const string Before = """{"v":2,"ts":"2026-01-01T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"PowerPC:BE:64:VLE-32addr","base":"0"}}""";
+        await File.WriteAllLinesAsync(journal.PathFor(Sha), [Before], TestContext.Current.CancellationToken);
+
+        var before = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken))!.ToSpec();
+
+        Assert.Null(before.Context);
+        Assert.Equal(PersistStore.ImportTagFor(new PersistStore.ImportSpec("PowerPC:BE:64:VLE-32addr", "0", null), null), PersistStore.ImportTagFor(before, null));
+
+        const string With = """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"PowerPC:BE:64:VLE-32addr","base":"0","context":[{"register":"vle","value":1,"start":"0","end":"ff"},{"register":"vle","value":0}]}}""";
+        await File.AppendAllLinesAsync(journal.PathFor(Sha), [With], TestContext.Current.CancellationToken);
+
+        var stated = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken))!;
+
+        Assert.Equal([new ContextEntry("vle", 1, "0", "ff"), new ContextEntry("vle", 0)], stated.ToSpec().Context);
+        // What a line written from that placement holds, so that the next reader gets the same.
+        Assert.Equal(stated.Context, ImportPlacement.Of(stated.ToSpec())!.Context);
     }
 
     [Fact]
@@ -326,21 +350,6 @@ public sealed class MarkupJournalTests : IDisposable
         var entry = Assert.Single(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
 
         Assert.Equal(read, entry.Address);
-    }
-
-    [Fact]
-    public async Task A_null_old_in_the_earlier_format_means_not_captured_and_says_so()
-    {
-        await File.WriteAllLinesAsync(FlatFile, [Format1Comment, Format1Rename, Format1Script], TestContext.Current.CancellationToken);
-
-        using var journal = NewJournal();
-        await journal.AppendCommentAsync(Sha, "2000", "Plate", null, "a slot that held nothing");
-        var entries = await journal.ReadAsync(Sha, TestContext.Current.CancellationToken);
-
-        Assert.False(entries[0].OldCaptured);    // format 1, null: not known
-        Assert.Null(entries[1].OldCaptured);     // format 1, recorded: it says what it says
-        Assert.Null(entries[2].OldCaptured);     // a script replaces nothing, and is not an edit
-        Assert.Null(entries[3].OldCaptured);     // format 2, null: there was nothing there
     }
 
     [Fact]
@@ -633,8 +642,10 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.False(rows[0].TryGetProperty("details", out _));
         Assert.False(rows[0].TryGetProperty("old_captured", out _));
 
+        // 0.7.0's null old is a read, of an empty slot here, as a later line's is.
         Assert.Equal(1, rows[1].GetProperty("v").GetInt32());
         Assert.Equal("comment", rows[1].GetProperty("kind").GetString());
-        Assert.False(rows[1].GetProperty("old_captured").GetBoolean());
+        Assert.False(rows[1].TryGetProperty("old", out _));
+        Assert.False(rows[1].TryGetProperty("old_captured", out _));
     }
 }

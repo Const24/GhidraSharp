@@ -87,6 +87,10 @@ final class ImportPlanSteps {
         }
         boolean[] rwx = permissions(stated);
         block.setPermissions(rwx[0], rwx[1], rwx[2]);
+        // Only ever set: a carved range starts out not volatile, and a plan cannot name a block it did not make.
+        if (stated.isVolatile()) {
+            block.setVolatile(true);
+        }
     }
 
     // A range the file already backs: splitting is what lets a permission hold exactly there and nowhere else.

@@ -106,8 +106,8 @@ public sealed partial class SessionManager
             try
             {
                 opened = marked is null
-                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), store.GprPathFor(key), writable, ct).ConfigureAwait(false)
-                    : await OpenProjectAsync(server, marked, store.GprPathFor(key), writable, ct).ConfigureAwait(false);
+                    ? await OpenProjectBySha256Async(server, PersistStore.Sha256OfKey(key), store.GprPathFor(key), writable, ct, store.DirectoryFor(key)).ConfigureAwait(false)
+                    : await OpenProjectAsync(server, marked, store.GprPathFor(key), writable, ct, store.DirectoryFor(key)).ConfigureAwait(false);
             }
             catch (GhidraException ex) when (imported is null && CouldBeTheCachedProject(ex))
             {
@@ -186,6 +186,7 @@ public sealed partial class SessionManager
                         CodeSeeds = seeds?.Code ?? [],
                         FunctionSeeds = seeds?.Functions ?? [],
                         PointerTables = seeds?.Pointers ?? [],
+                        Context = ContextEntry.ToValues(spec.Context),
                     },
                     ct: ct)
                 .ConfigureAwait(false);
@@ -282,7 +283,7 @@ public sealed partial class SessionManager
         throw new McpException(
             $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's import goes, as the " +
             $"two placements' tags are the same. The processor, the base address, the entry point, the memory plan, the " +
-            $"analyzer options and the seeds are all fixed by the import, so reopening cannot change any of them. Whether the " +
+            $"analyzer options, the seeds and the context are all fixed by the import, so reopening cannot change any of them. Whether the " +
             $"program in {store.DirectoryFor(key)} may leave the store is for whoever owns it to decide: it may hold saved markup.");
     }
 
@@ -295,7 +296,8 @@ public sealed partial class SessionManager
             ?? Conflict("entryPoint", wanted.EntryPoint, imported.EntryPoint, "taken from the image base", SameAddress)
             ?? Conflict("memoryPlan", MemoryPlanEntry.Canonical(wanted.MemoryPlan), MemoryPlanEntry.Canonical(imported.MemoryPlan), "absent", SameLiteral)
             ?? Conflict("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(wanted.AnalyzerOptions), MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions), "absent", SameLiteral)
-            ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral);
+            ?? Conflict("seedFile", wantedSeeds, imported.SeedsSha256, "absent", SameLiteral)
+            ?? Conflict("context", ContextEntry.Canonical(wanted.Context), ContextEntry.Canonical(imported.Context), "absent", SameCase);
     }
 
     // Where the import at key stands: as its caller stated, and where it left the language, base or entry to the container
@@ -325,6 +327,7 @@ public sealed partial class SessionManager
             ("memoryPlan", MemoryPlanEntry.Canonical(imported.MemoryPlan)),
             ("analyzerOptions", MemoryPlanEntry.CanonicalAnalyzers(imported.AnalyzerOptions)),
             ("seeds", imported.SeedsSha256),
+            ("context", ContextEntry.Canonical(imported.Context)),
         };
         return string.Join(", ", fields.Where(f => f.Value is not null).Select(f => $"{f.Name} '{f.Value}'"));
     }
@@ -339,6 +342,11 @@ public sealed partial class SessionManager
     // named an import whose own record then disagreed with it, and every open of it was refused.
     private static bool SameLiteral(string? imported, string wanted) =>
         string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    // A context names its fields in the language's own case, which the import takes and no other, so a field in another
+    // case is another request: matched without case, it was answered with the import of the field it is not.
+    private static bool SameCase(string? imported, string wanted) =>
+        string.Equals(imported?.Trim(), wanted.Trim(), StringComparison.Ordinal);
 
     // Addresses compare by the number they denote, so "0xABCD0000" and "abcd0000" are the same request. An entry
     // can be in any space, and only the program knows which one a bare address means, so the spaces compare too.

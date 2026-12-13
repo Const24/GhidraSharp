@@ -41,6 +41,10 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.False(p.Analyzed);
         Assert.Equal(7, p.FunctionsBeforeAnalysis);
         Assert.Null(p.PathInProject);
+        var displaced = Assert.Single(p.DisplacedBlocks);
+        Assert.Equal(("STM0", "70000000", "f0000000"), (displaced.Name, displaced.Address, displaced.DefinedAddress));
+        var moved = Assert.Single(p.DisplacedEntryPoints);
+        Assert.Equal(("Reset", "00010000", "00000000"), (moved.Label, moved.Address, moved.DefinedAddress));
     }
 
     [Fact]
@@ -67,6 +71,25 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
 
         Assert.Contains("'first.bin'", refused.Message, StringComparison.Ordinal);
         Assert.Contains("older than this client", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CreateProject_sends_the_plans_context_each_value_with_its_range_or_with_none()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var plan = new ImportPlan
+        {
+            Context = [new ContextValue { Register = "vle", Value = 1 }, new ContextValue { Register = "TMode", Value = 0, Start = "1000", End = "100f" }],
+        };
+
+        await server.Client.CreateProjectAsync("b", "loc", "name", plan: plan, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [("vle", 1UL, "", ""), ("TMode", 0UL, "1000", "100f")],
+            fake.Created!.Context.Select(value => (value.Register, value.Value, value.Start, value.End)));
+        await server.Client.CreateProjectAsync("b", "loc", "name", ct: TestContext.Current.CancellationToken);
+        Assert.Empty(fake.Created.Context);
     }
 
     [Fact]
@@ -322,7 +345,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     public async Task FindValues_sends_the_search_and_maps_matches_and_coverage()
     {
         var r = await Client.FindValuesAsync(
-            0x2000, 0xFFFF_FFFF_0000_2fff, 8, 2, "00001000", ".data", 9, TestContext.Current.CancellationToken);
+            0x2000, 0xFFFF_FFFF_0000_2fff, 8, 2, "00001000", ".data", 9, ct: TestContext.Current.CancellationToken);
         Assert.Equal(2, r.Matches.Count);
         var m = r.Matches[0];
         Assert.Equal("00001000", m.Address);
@@ -332,10 +355,19 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("align2", m.FunctionEntry);
         Assert.Equal("undefined", m.CodeUnit);
         Assert.Equal("00002000", m.CodeUnitStart);
+        // Not asked for runs, a match stands for itself.
+        Assert.Equal((1L, "00001000"), (m.RunCount, m.RunLast));
+        Assert.Equal(40, m.ReferrerCount);
+        Assert.Equal(
+            [("00002004", "READ", "loader", "00002000"), ("00003000", "DATA", null, null)],
+            m.Referrers.Select(f => (f.FromAddress, f.ReferenceType, f.FunctionName, f.FunctionEntry)));
         var second = r.Matches[1];
         Assert.Null(second.FunctionName);
         Assert.Null(second.FunctionEntry);
         Assert.Equal("instruction", second.CodeUnit);
+        Assert.Empty(second.Referrers);
+        var run = (await Client.FindValuesAsync(0x2000, 0x2fff, runs: true, ct: TestContext.Current.CancellationToken)).Matches[0];
+        Assert.Equal((3L, "00001008"), (run.RunCount, run.RunLast));
         Assert.Equal("limit:9", r.NextStart);
         Assert.Equal(16UL, r.SearchedBytes);
         Assert.Equal(".text", Assert.Single(r.SearchedBlocks).Name);
@@ -399,6 +431,12 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
 
         var preview = await Client.PreviewDataTypeAsync("0x3000", "float", ct);
         Assert.Equal(("undefined4", "instruction", "00003002"), (preview.Replaced, preview.Displaced, preview.FirstInstruction));
+
+        // A type no name resolves is told apart from the engine's other refusals, which stay a plain GhidraException.
+        var notApplied = await Assert.ThrowsAsync<UnknownDataTypeException>(() => Client.ApplyDataTypeAsync("0x3000", "missing", ct));
+        var notPreviewed = await Assert.ThrowsAsync<UnknownDataTypeException>(() => Client.PreviewDataTypeAsync("0x3000", "missing", ct));
+        Assert.Equal(("missing", "missing"), (notApplied.DataType, notPreviewed.DataType));
+        Assert.Contains("unknown data type: missing", notApplied.Message, StringComparison.Ordinal);
 
         var t = Assert.Single(await Client.ListDataTypesAsync(ct: ct));
         Assert.Equal("int", t.Name);
@@ -573,6 +611,64 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("Unable to resolve constructor at 00002046 (flow from 00002044)", stop.Reason);
     }
 
+    // The entry a Thumb function reports is even, so the bit is all that says how it was decoded.
+    [Fact]
+    public async Task DefineFunction_maps_whether_the_code_stands_under_the_low_bits_instruction_set()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.True((await Client.DefineFunctionAsync("0x2041", ct: ct)).InstructionSetBit);
+        Assert.False((await Client.DefineFunctionAsync("0x2040", ct: ct)).InstructionSetBit);
+    }
+
+    [Fact]
+    public async Task DefineStruct_sends_either_form_and_maps_the_refusal_and_a_row_for_each_type()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var ct = TestContext.Current.CancellationToken;
+
+        var refused = await server.Client.DefineStructAsync(
+            "Rec", [new StructField(4, "short", "c"), new StructField(0, "int")], size: 8, checkOnly: true, ct: ct);
+
+        var asked = fake.StructAsked!;
+        Assert.Equal(("Rec", 8u, "", false, true), (asked.Name, asked.Size, asked.CSource, asked.Replace, asked.CheckOnly));
+        Assert.Equal([(4u, "short", "c"), (0u, "int", "")], asked.Fields.Select(field => (field.Offset, field.Type, field.Name)));
+        Assert.Equal(("differs", "a type of that name stands with another layout", false), (refused.Refusal, refused.Reason, refused.Changed));
+        Assert.Equal("differs", Assert.Single(refused.Types).Outcome);
+
+        var made = await server.Client.DefineTypesFromSourceAsync("struct Rec { short a; };", replace: true, keepStanding: ["/Rec"], ct: ct);
+
+        asked = fake.StructAsked!;
+        Assert.Equal(("", 0, 0u, "struct Rec { short a; };", true, false),
+            (asked.Name, asked.Fields.Count, asked.Size, asked.CSource, asked.Replace, asked.CheckOnly));
+        Assert.Equal(["/Rec"], asked.KeepStanding);
+        Assert.Equal((null, null, true), (made.Refusal, made.Reason, made.Changed));
+        Assert.Equal(
+            [("Rec", "/Rec", "Structure", 6, "replaced", "Structure of 4 bytes: 0 int a"), ("RecT", "/RecT", "TypeDef", 6, "created", null)],
+            made.Types.Select(type => (type.Name, type.Path, type.Kind, type.Size, type.Outcome, type.Stood)));
+    }
+
+    [Fact]
+    public async Task DefinePointedFunctions_sends_the_table_and_maps_a_row_for_each_pointer()
+    {
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+        var ct = TestContext.Current.CancellationToken;
+
+        var made = await server.Client.DefinePointedFunctionsAsync("0x1000", 3, ct);
+
+        Assert.Equal(("0x1000", 3u), (fake.PointedAsked!.Address, fake.PointedAsked.Count));
+        Assert.True(made.Changed);
+        Assert.Equal(
+            [("00001000", "created", "00002040", true), ("00001004", "failed", null, false), ("00001008", "existing", "00003000", false)],
+            made.Pointers.Select(row => (row.Address, row.Outcome, row.Target, row.InstructionSetBit)));
+        Assert.All(made.Pointers, row => Assert.Equal("pointer", row.Kind));
+        Assert.Equal(("FUN_00002040", "00002000"), (made.Pointers[0].Name, made.Pointers[0].CarvedFrom));
+        Assert.Equal(("null_pointer", "the pointer at 00001004 is 0, an unused slot"), (made.Pointers[1].Reason, made.Pointers[1].Detail));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => server.Client.DefinePointedFunctionsAsync("0x1000", 0, ct));
+    }
+
     [Fact]
     public async Task Analyze_maps_the_analyzers_and_the_counts_either_side()
     {
@@ -618,6 +714,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         var match = Assert.Single(found.Matches);
         Assert.Equal("main", match.FunctionName);
         Assert.Equal([1, 0xAB], match.Bytes);
+        Assert.Equal((1L, "00001004"), (match.RunCount, match.RunLast));
+        var run = Assert.Single((await server.Client.FindBytesAsync([1, 2], runs: true, ct: TestContext.Current.CancellationToken)).Matches);
+        Assert.Equal((29L, "00001020"), (run.RunCount, run.RunLast));
         Assert.Equal("00001010", found.NextStart);
         Assert.Equal(16UL, found.SearchedBytes);
         Assert.Equal(".text", Assert.Single(found.SearchedBlocks).Name);
@@ -638,6 +737,7 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.True(b.Read);
         Assert.False(b.Write);
         Assert.True(b.Execute);
+        Assert.True(b.Volatile);
     }
 
     [Fact]

@@ -58,7 +58,8 @@ public sealed partial class AnnotationTools
         var address = await ResolveTargetAsync(s.Client, addressOrCurrentName, ct).ConfigureAwait(false);
         var replaced = await s.Client.RenameSymbolAtAsync(address, name, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, address, replaced, name), EditUnrecorded).ConfigureAwait(false);
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
+        var unrecorded = await RecordAsync(() => journal.AppendRenameAsync(s.StoreKey, at, replaced, name), EditUnrecorded).ConfigureAwait(false);
         return WithNotice($"renamed (was {replaced ?? "unnamed"})", unrecorded);
     }
 
@@ -75,14 +76,16 @@ public sealed partial class AnnotationTools
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program, where list_bookmarks " +
         "reads it. decoding_stopped is empty when the flow ended in code. An address or name that cannot take a function is a normal reply with " +
         "defined false: refusal is one of not_in_memory, no_bytes, unaligned, already_a_function, defined_data, " +
-        "inside_instruction, undecodable, conflict, name_refused, not_a_function, and the program stays as it was, " +
+        "inside_instruction, undecodable, conflict, name_refused, not_a_function, other_instruction_set, and the program stays as it was, " +
         "except after not_a_function: Ghidra refused the function once the code was decoded, and that code stays, " +
         "counted as an unsaved change, with no journal line, so replay_markup does not put it back; notice says so. " +
         "conflict means the bytes decode, and the instruction or its delay slot would run over code or data already " +
         "there, which is a question about the layout and not about whether they are code. Inside " +
         "another function's body it takes what it reaches out of that function, and carved_from names it. unaligned " +
-        "goes by what the processor's language declares, and SH-2's declares no alignment. " +
-        "Journaled; needs a writable program.")]
+        "goes by what the processor's language declares, and SH-2's declares no alignment. Under a language that keeps " +
+        "its instruction set in an address's low bit (ARM's Thumb), an odd address is the even one decoded under the set " +
+        "the bit names, entry is the even address, and other_instruction_set refuses it where code already stands there " +
+        "under the other set, a function's first instruction among it. Journaled, with the bit, so replay_markup makes the same function; needs a writable program.")]
     public static async Task<object> DefineFunction(
         SessionManager sessions,
         MarkupJournal journal,
@@ -97,6 +100,91 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
         return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
+    }
+
+    /// <summary>The most rows one reply lists; the counts are of every pointer.</summary>
+    internal const int MostPointerRows = 256;
+
+    [McpServerTool(Name = "define_pointed_functions", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Read count code pointers at an address, a vector or handler table, and make a function where each leads: what a " +
+        "pointers row of open_program's seedFile does at an import, for a table found once the program is open. A pointer " +
+        "is the program's pointer size in its byte order. A slot that holds 0 is unused and not a pointer to address 0 " +
+        "(null_pointer), one with no bytes is no_bytes, and under a language that keeps its instruction set in an " +
+        "address's low bit (ARM's Thumb) the bit sets it for the code the pointer leads to. Code that already stands is " +
+        "not decoded again, and a function already there is existing. Decoding follows the flow from each target and " +
+        "nothing is re-analyzed: analyze follows what the new functions call. The reply counts created, existing and " +
+        "failed, and pointers has a row for each in table order, the first 256 of them, with pointers_total when there are " +
+        "more: pointer is where it is, target " +
+        "the code it leads to with the bit taken off, and a failed row's reason is null_pointer, no_bytes, bad_address " +
+        "or one of define_function's refusals. Each function made is journaled as a define_function line, so " +
+        "replay_markup puts it back without the table being read again; code decoded where no function could be made " +
+        "(not_a_function) stays with no line, and notice says so. Needs a writable program.")]
+    public static async Task<object> DefinePointedFunctions(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to edit.")] string programId,
+        [Description("Where the first pointer is, hex.")] string address,
+        [Description("How many pointers stand there, one after another: 1 to 4096.")] int count,
+        CancellationToken ct = default)
+    {
+        if (count is < 1 or > 4096)
+        {
+            throw new McpException($"count is {count}; it takes 1 to 4096");
+        }
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var made = await s.Client.DefinePointedFunctionsAsync(address, count, turn.Closing).ConfigureAwait(false);
+        if (made.Changed)
+        {
+            s.NoteEdit();
+        }
+        // Every line is tried, a refused one does not keep the next from its try, and the notice names each function left
+        // without one, since those are what a replay would not put back.
+        var unrecorded = new List<string>();
+        string? refusal = null;
+        foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
+        {
+            try
+            {
+                await journal.AppendDefineFunctionAsync(s.StoreKey, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                unrecorded.Add(row.Target!);
+                refusal ??= e.Message;
+            }
+        }
+        var notice = unrecorded.Count == 0
+            ? null
+            : $"The journal did not take the lines of {unrecorded.Count} of the functions made ({refusal}): those at "
+                + string.Join(", ", unrecorded.Take(16)) + (unrecorded.Count > 16 ? $" and {unrecorded.Count - 16} more" : "")
+                + ". They are in the program, but markup_history will not list them and replay_markup will not put them back.";
+        if (made.Pointers.Any(row => row.Reason == "not_a_function"))
+        {
+            notice = notice is null ? DecodedUnrecorded : notice + " " + DecodedUnrecorded;
+        }
+        return new
+        {
+            created = made.Pointers.Count(row => row.Outcome == "created"),
+            existing = made.Pointers.Count(row => row.Outcome == "existing"),
+            failed = made.Pointers.Count(row => row.Outcome == "failed"),
+            pointers = made.Pointers.Take(MostPointerRows).Select(row => new
+            {
+                pointer = row.Address,
+                target = row.Target,
+                outcome = row.Outcome,
+                name = row.Name,
+                reason = row.Reason,
+                detail = row.Detail,
+                carved_from = row.CarvedFrom,
+            }).ToList(),
+            pointers_total = made.Pointers.Count > MostPointerRows ? made.Pointers.Count : (int?)null,
+            notice,
+        };
     }
 
     [McpServerTool(Name = "analyze", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false)]
@@ -162,7 +250,8 @@ public sealed partial class AnnotationTools
         {
             s.NoteEdit();
             notice = await RecordAsync(
-                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!), EditUnrecorded).ConfigureAwait(false);
+                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit),
+                EditUnrecorded).ConfigureAwait(false);
             notice = Joined(AbsorbedByJump(outcome), notice);
         }
         else if (DecodedBeforeRefusing(outcome))
@@ -244,6 +333,21 @@ public sealed partial class AnnotationTools
             $"'{target}' names no symbol, and no symbol sits at that address — check list_symbols");
     }
 
+    // An edit's line holds the address as the program prints it, so that two spellings of one address journal one place
+    // (D-A2-15). The edit has landed by then: a print the engine does not give leaves the caller's spelling, and the line
+    // still follows.
+    private static async Task<string> PrintedAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        try
+        {
+            return AddressForm.Normalize((await client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address) ?? address;
+        }
+        catch (Exception e) when (e is GhidraException or OperationCanceledException)
+        {
+            return address;
+        }
+    }
+
     // An argument that is not an address at all is a name, not an error: the caller is told so by
     // ResolveTargetAsync in the caller's own terms.
     private static async Task<IReadOnlyList<GhidraSymbol>> SymbolsAtAsync(
@@ -277,13 +381,14 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var replaced = await s.Client.SetCommentAsync(address, type, text, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
-        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.StoreKey, address, type.ToString(), replaced, text), EditUnrecorded)
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
+        var unrecorded = await RecordAsync(() => journal.AppendCommentAsync(s.StoreKey, at, type.ToString(), replaced, text), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "comment set" : "comment replaced", unrecorded);
     }
 
     [McpServerTool(Name = "bookmark", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Add a Note bookmark at an address, with an optional category and note. Journaled; needs a writable program.")]
+    [Description("Set a Note bookmark at an address in an optional category, with an optional note: one already in that category there is replaced, and one in another stays. Journaled; needs a writable program.")]
     public static async Task<string> Bookmark(
         SessionManager sessions,
         MarkupJournal journal,
@@ -300,8 +405,9 @@ public sealed partial class AnnotationTools
         var replaced = await s.Client
             .SetBookmarkAsync(address, note ?? "", category ?? "", BookmarkType.Note, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
         var unrecorded = await RecordAsync(
-            () => journal.AppendBookmarkAsync(s.StoreKey, address, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
+            () => journal.AppendBookmarkAsync(s.StoreKey, at, nameof(BookmarkType.Note), category ?? "", replaced, note), EditUnrecorded)
             .ConfigureAwait(false);
         return WithNotice(replaced is null ? "bookmarked" : "bookmark replaced", unrecorded);
     }
@@ -309,8 +415,10 @@ public sealed partial class AnnotationTools
     [McpServerTool(Name = "set_type", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Apply a named data type at an address (by name or path). The type takes its whole length there and clears what stood on " +
-        "those bytes, data or an instruction; the reply says what that was. To take a type off without placing one, clear_data, " +
-        "which refuses an instruction. Journaled; needs a writable program.")]
+        "those bytes, data or an instruction; the reply says what that was. Refused, with nothing changed, where data just " +
+        "before them is held short of its type's length by what stands there, as after a define_struct replace grew that type: " +
+        "the clear would let it grow over the place, and the refusal names it. To take a type off without placing one, " +
+        "clear_data, which refuses an instruction. Journaled; needs a writable program.")]
     public static async Task<string> SetType(
         SessionManager sessions,
         MarkupJournal journal,
@@ -325,8 +433,9 @@ public sealed partial class AnnotationTools
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var applied = await s.Client.ApplyDataTypeAsync(address, type, turn.Closing).ConfigureAwait(false);
         s.NoteEdit();
+        var at = await PrintedAsync(s.Client, address, turn.Closing).ConfigureAwait(false);
         var unrecorded = await RecordAsync(
-            () => journal.AppendSetTypeAsync(s.StoreKey, address, applied.ResolvedPath, applied.Displaced, applied.Replaced, type), EditUnrecorded)
+            () => journal.AppendSetTypeAsync(s.StoreKey, at, applied.ResolvedPath, applied.Displaced, applied.Replaced, type, applied.Data.Length), EditUnrecorded)
             .ConfigureAwait(false);
         // Replaced names data only, and the clear that took it can have taken code too.
         return WithNotice(
@@ -338,6 +447,104 @@ public sealed partial class AnnotationTools
                 _ => "type applied",
             },
             unrecorded);
+    }
+
+    /// <summary>The most characters of C source one definition takes: its journal line holds the text.</summary>
+    internal const int MostSourceCharacters = 65536;
+
+    [McpServerTool(Name = "define_struct", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Make a struct in the program's data types, so that set_type can name it: set_type takes a type by name and " +
+        "refuses a struct written out in its place. State it one of two ways. By name and fields, each an offset in " +
+        "bytes, a type as set_type spells one and a name: the fields stand where stated, in any order, none overlapping " +
+        "another, the bytes between them stay undefined, and size is the struct's length where it is more than the last " +
+        "field's end. Or by cSource, C declarations read by Ghidra's C parser against the program's own types, with no " +
+        "preprocessor: every struct, union, enum and typedef they declare is made, laid out and padded as the " +
+        "program's compiler would. A name that stands with the same layout is unchanged and nothing is written. One that " +
+        "stands with another layout is refused as differs, its reason naming what differs, sizes, fields or an enum's " +
+        "constants, and stood giving the layout that stands, unless replace is " +
+        "true: then the type takes the stated layout and data already of that type follows it, but data that cannot " +
+        "grow, the bytes after it being taken, keeps its old length, as data_at shows. A replace that changes the " +
+        "length of a type a struct or union holds by value, or the alignment of one a packed one holds, is refused as " +
+        "holder_not_stated, naming each holder and field, unless the same cSource states every such holder too: state " +
+        "the type and its holders together. A replace that keeps the type's length and alignment goes on, as does one " +
+        "of a type nothing holds by value. In cSource, struct, union or enum with a " +
+        "name and no body names the program's type of that name as it stands. One the program lacks is refused as " +
+        "unsized_type where it is held by value or in an array, or is an enum a typedef names; through a pointer, or as " +
+        "the struct or union a typedef names, it is made empty, as C's incomplete type. A later definition of that " +
+        "tag completes it without replace, as C completes a forward declaration, its outcome completed. Completing " +
+        "changes its length as a replace would, so a struct or union holding it by value is refused as " +
+        "holder_not_stated in the same way, and data already of it is refused as differs unless replace is true, " +
+        "which lays that data out again. An empty type made any other way, or one with fields or constants, still " +
+        "takes replace. Every type a call names " +
+        "is made or none is. The reply has defined, types with a row for each, {name, path, kind, size, outcome}, " +
+        "outcome being created, unchanged, completed, replaced or differs, and where nothing was written a refusal, one of " +
+        "name_refused, unknown_type, unsized_type, bad_size, bad_offset, bad_field, fields_overlap, past_size, empty, " +
+        "parse_failed, nothing_defined, differs, holder_not_stated, with reason in words. Journaled as a line of its own, which replay_markup states again where the " +
+        "journal wrote it among the set_type lines, so a rebuilt store makes each type as this call made it, before the " +
+        "data that names it. Needs a writable program.")]
+    public static async Task<object> DefineStruct(
+        SessionManager sessions,
+        MarkupJournal journal,
+        [Description("The program_id to edit.")] string programId,
+        [Description("The struct's name, with fields; omit with cSource.")] string? name = null,
+        [Description("The struct's fields, with name; omit with cSource.")] IReadOnlyList<StructFieldEntry>? fields = null,
+        [Description("The struct's length in bytes, with name; omit for where the last field ends.")] int size = 0,
+        [Description("C declarations, e.g. 'struct Rec { short a; short b; };'; omit with name.")] string? cSource = null,
+        [Description("Give a type that stands with another layout the stated one. Default false refuses it as differs.")] bool replace = false,
+        CancellationToken ct = default)
+    {
+        var bySource = !string.IsNullOrWhiteSpace(cSource);
+        if (bySource == !string.IsNullOrWhiteSpace(name))
+        {
+            throw new McpException("state the struct by name with fields, or by cSource: one of the two");
+        }
+        if (bySource && (fields is { Count: > 0 } || size != 0))
+        {
+            throw new McpException("fields and size go with name; cSource states its own");
+        }
+        if (bySource && cSource!.Length > MostSourceCharacters)
+        {
+            throw new McpException($"cSource is {cSource.Length} characters; it takes {MostSourceCharacters}");
+        }
+        if (size < 0 || fields?.Any(field => field.Offset < 0) == true)
+        {
+            throw new McpException("size and each offset are 0 or more, in bytes");
+        }
+        var definition = bySource
+            ? new TypeDefinition(null, [], 0, cSource)
+            : new TypeDefinition(name!.Trim(), [.. (fields ?? []).Select(field => new StructField(field.Offset, field.Type, field.Name))], size, null);
+        using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
+        var s = lease.Session;
+        RequireWritable(s);
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        var made = await definition.DefineAsync(s.Client, replace, checkOnly: false, turn.Closing).ConfigureAwait(false);
+        string? notice = null;
+        if (made.Changed)
+        {
+            s.NoteEdit();
+            var replaced = made.Types.Where(type => type.Outcome == "replaced").Select(type => $"{type.Name}: {type.Stood}").ToList();
+            notice = await RecordAsync(
+                () => journal.AppendDefineStructAsync(
+                    s.StoreKey, definition, [.. made.Types.Select(type => type.Path)], replaced.Count == 0 ? null : string.Join("; ", replaced)),
+                EditUnrecorded).ConfigureAwait(false);
+        }
+        return new
+        {
+            defined = made.Refusal is null,
+            refusal = made.Refusal,
+            reason = made.Reason,
+            types = made.Types.Select(type => new
+            {
+                name = type.Name,
+                path = type.Path,
+                kind = type.Kind,
+                size = type.Size,
+                outcome = type.Outcome,
+                stood = type.Stood,
+            }).ToList(),
+            notice,
+        };
     }
 
     [McpServerTool(Name = "save_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -410,11 +617,23 @@ public sealed partial class AnnotationTools
     [McpServerTool(Name = "replay_markup", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
-        "the difference, in the order define_function, set_type, rename, comment, bookmark. For a project rebuilt " +
+        "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
+        "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
+        "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
+        "line whose data a later set_type took is superseded. Only lines in this version's own form are replayed: a " +
+        "line of v:1, as 0.7.0 wrote, or of another v, a line of a kind no tool of this version writes, a correction among them, and an " +
+        "edit without a field this version writes on every edit of its kind, as a set_type line without length that a " +
+        "release candidate wrote, are never applied: each has a row of outcome other_form giving its line, its offset in " +
+        "markup_history read unfiltered, and a reason: format_1, other_format, other_kind or missing_field. " +
+        "transfer_markup, not a replay, carries names and comments from a program such lines marked to another build. " +
+        "Lines at one address are one place in every spelling the program reads as that address. " +
+        "A set_type row's reason is unresolved_type only where no " +
+        "type has the name, engine_refused where the engine refused a type it found. For a project rebuilt " +
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
-        "find everything existing. A pass with completed true counts every line under applied, existing, conflict, failed, unmapped or " +
-        "refused, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
-        "clean has a row. conflict means the place holds a value the journal never recorded, or that a type's bytes " +
+        "find everything existing but the lines in another form. A pass with completed true counts every line under applied, existing, conflict, " +
+        "failed, unmapped, refused or other_form, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
+        "clean has a row. conflict means the place holds another value than the journal's line wants there, on a " +
+        "journal these tools wrote, one it never recorded, or that a type's bytes " +
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
@@ -426,7 +645,7 @@ public sealed partial class AnnotationTools
         MarkupJournal journal,
         [Description("The program_id to compare with its journal.")] string programId,
         [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
-        [Description("Who wins where the program holds a value the journal never recorded: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
+        [Description("Who wins where the program holds another value than the journal's line: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
@@ -443,7 +662,7 @@ public sealed partial class AnnotationTools
         }
         // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
         using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
-        var history = await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false);
+        var history = await MarkupReplay.ResolvedAsync(s, await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         var fold = MarkupFold.Of(history);
         var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
@@ -484,8 +703,8 @@ public sealed partial class AnnotationTools
         "taking the project from disk. An edit above the last import is not in this project, an edit with no " +
         "save between it and the next writable_open is lost, and one below the last save may be. A save_attempt " +
         "with no save after it was sent and may have landed, so the edits above it are unknown. A row with " +
-        "v:1 comes from an earlier format: " +
-        "old_captured:false there means the replaced value was not recorded, not that nothing was there. " +
+        "v:1 comes from an earlier format: a comment there names no slot and a bookmark no type or category, " +
+        "and a bookmark with no old replaced no bookmark, or one with no note, as a v:2 one with no old does. " +
         "kinds, since, until and fromProgram each keep only the rows they match, and together only the rows all of them " +
         "match; total then counts the rows kept and unfiltered_total the whole journal. A filtered view is not the " +
         "journal: whether an edit reached the project is said by the import, writable_open, save_attempt and save rows " +

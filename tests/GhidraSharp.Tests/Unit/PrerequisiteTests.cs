@@ -60,6 +60,19 @@ public sealed partial class PrerequisiteTests
         }
     }
 
+    // An opt-in that failed in strict mode would turn every strict run of the suite red without the sweep it guards.
+    [Theory]
+    [InlineData(null, typeof(SkipException))]
+    [InlineData("0", typeof(SkipException))]
+    [InlineData("1", null)]
+    public void An_opt_in_skips_in_strict_mode_too_until_its_own_variable_is_on(string? value, Type? thrown)
+    {
+        using var strict = new EnvVarScope(DocumentedVariable, "1");
+        using var scope = new EnvVarScope("GHIDRASHARP_TEST_OPT_IN", value);
+
+        Assert.Equal(thrown, Thrown(() => Prerequisite.OptIn("GHIDRASHARP_TEST_OPT_IN", "a sweep"))?.GetType());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

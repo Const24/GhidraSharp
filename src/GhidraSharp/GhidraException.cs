@@ -116,3 +116,15 @@ public sealed class AmbiguousFunctionNameException(string name, IReadOnlyList<st
     /// <summary>The entry point of every function with that name. Any of them identifies one.</summary>
     public IReadOnlyList<string> Entries { get; } = entries;
 }
+
+/// <summary>
+/// No type has the name or spelling a call asked for, which a caller tells apart from a refusal of a type the program
+/// has: a type a script made, say, is missing from a program rebuilt without that script.
+/// </summary>
+/// <param name="dataType">The type as it was asked for.</param>
+/// <param name="message">The server's message.</param>
+public sealed class UnknownDataTypeException(string dataType, string message) : GhidraException(message)
+{
+    /// <summary>The type as it was asked for.</summary>
+    public string DataType { get; } = dataType;
+}

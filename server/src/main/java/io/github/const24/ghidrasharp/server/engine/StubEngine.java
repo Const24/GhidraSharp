@@ -37,8 +37,25 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, java.util.List<ContextValue> context) {
         return DecodeResult.failure("DecodeInstructions not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        return PointedFunctionsResult.failure("DefinePointedFunctions not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public DefineStructResult defineStruct(
+            String name, java.util.List<StructFieldSpec> fields, int size, String cSource, java.util.List<String> keepStanding,
+            boolean replace, boolean checkOnly) {
+        return DefineStructResult.failure("DefineStruct not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
+        return FlowBodyResult.failure("GetFlowBody not implemented yet (StubEngine)");
     }
 
     @Override
@@ -85,7 +102,7 @@ public final class StubEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         return FindValuesResult.failure("FindValues not implemented yet (StubEngine)");
     }
 
@@ -110,7 +127,8 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         return FindBytesResult.failure("FindBytes not implemented yet (StubEngine)");
     }
 

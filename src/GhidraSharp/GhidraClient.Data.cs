@@ -161,6 +161,88 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
+    /// Make the struct <paramref name="name"/> in the program's data types, each field where it is stated; the bytes no
+    /// field covers stay undefined. The change is made in memory, as <see cref="ApplyDataTypeAsync"/>'s is.
+    /// </summary>
+    /// <param name="name">The struct's name; it is made in the root category.</param>
+    /// <param name="fields">The fields, in any order; none may overlap another.</param>
+    /// <param name="size">The struct's length in bytes; 0 is where the last field ends.</param>
+    /// <param name="replace">
+    /// Give a type of that name that stands with another layout the stated one, so that data already of that type
+    /// follows. Unset, such a definition is refused as <c>differs</c>.
+    /// </param>
+    /// <param name="checkOnly">Answer what the call would do, and write nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The call itself failed. A definition that cannot be made is not an
+    /// exception: <see cref="DefineStructOutcome.Refusal"/> says why.</exception>
+    /// <returns>The type and what was done with it, or the refusal.</returns>
+    public Task<DefineStructOutcome> DefineStructAsync(
+        string name, IReadOnlyList<StructField> fields, int size = 0, bool replace = false, bool checkOnly = false,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentOutOfRangeException.ThrowIfNegative(size);
+        var request = new DefineStructRequest { Name = name, Size = (uint)size, Replace = replace, CheckOnly = checkOnly };
+        foreach (var field in fields)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(field.Offset);
+            request.Fields.Add(new StructFieldSpec { Offset = (uint)field.Offset, Type = field.Type, Name = field.Name ?? "" });
+        }
+        return DefineStructAsync(request, ct);
+    }
+
+    /// <summary>
+    /// Make every struct, union, enum and typedef that C declarations declare, read by Ghidra's C parser against the
+    /// program's own types and data organization. All of them are made or none is.
+    /// </summary>
+    /// <param name="cSource">The declarations, e.g. <c>struct Rec { short a; short b; };</c>. No preprocessor runs.</param>
+    /// <param name="replace">As on <see cref="DefineStructAsync(string, IReadOnlyList{StructField}, int, bool, bool, CancellationToken)"/>.</param>
+    /// <param name="checkOnly">Answer what the call would do, and write nothing.</param>
+    /// <param name="keepStanding">
+    /// Paths of types the source declares, as <see cref="DefinedType.Path"/> gives them, that keep the layout they stand
+    /// with in the program; the source's own is used only where the program has none, and a type declared with one of
+    /// them inside is laid out around the standing one. For stating again a source whose type was since replaced.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The call itself failed. Source the parser refuses is not an exception:
+    /// <see cref="DefineStructOutcome.Refusal"/> is <c>parse_failed</c>.</exception>
+    /// <returns>A row for each type the source declares, or the refusal.</returns>
+    public Task<DefineStructOutcome> DefineTypesFromSourceAsync(
+        string cSource, bool replace = false, bool checkOnly = false, IReadOnlyCollection<string>? keepStanding = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cSource);
+        var request = new DefineStructRequest { CSource = cSource, Replace = replace, CheckOnly = checkOnly };
+        request.KeepStanding.AddRange(keepStanding ?? []);
+        return DefineStructAsync(request, ct);
+    }
+
+    private async Task<DefineStructOutcome> DefineStructAsync(DefineStructRequest request, CancellationToken ct)
+    {
+        var reply = await _client.DefineStructAsync(request, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"DefineStruct failed: {reply.Error}");
+        }
+        return new DefineStructOutcome
+        {
+            Refusal = NullIfEmpty(reply.Refusal),
+            Reason = NullIfEmpty(reply.Reason),
+            Changed = reply.Changed,
+            Types = [.. reply.DefinedTypes.Select(type => new DefinedType
+            {
+                Name = type.Name,
+                Path = type.Path,
+                Kind = type.Kind,
+                Size = (int)type.Size,
+                Outcome = type.Outcome,
+                Stood = NullIfEmpty(type.Stood),
+            })],
+        };
+    }
+
+    /// <summary>
     /// Apply data type <paramref name="dataType"/> at <paramref name="address"/> (by name or path).
     /// The change is made in memory, on any open program,
     /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
@@ -168,7 +250,11 @@ public sealed partial class GhidraClient
     /// <param name="address">Where to apply the type (hex).</param>
     /// <param name="dataType">Name or path of the type, e.g. <c>"float"</c> or <c>"/MyStructs/Header"</c>.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="GhidraException">Unknown type, or it cannot be applied there.</exception>
+    /// <exception cref="GhidraException">
+    /// It cannot be applied there: among the reasons, data just before it held short of its type's length by what stands
+    /// there, which the clear would let grow into it. Nothing is changed by such a refusal.
+    /// </exception>
+    /// <exception cref="UnknownDataTypeException">No type has that name or spelling, and nothing is changed.</exception>
     public async Task<AppliedDataType> ApplyDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -177,7 +263,8 @@ public sealed partial class GhidraClient
             new ApplyDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
         if (!reply.Success || reply.Data is null)
         {
-            throw new GhidraException($"ApplyDataType failed: {reply.Error}");
+            var message = $"ApplyDataType failed: {reply.Error}";
+            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message) : new GhidraException(message);
         }
         return new AppliedDataType
         {
@@ -193,6 +280,7 @@ public sealed partial class GhidraClient
     /// <param name="dataType">The type, spelled as for <see cref="ApplyDataTypeAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Whatever <see cref="ApplyDataTypeAsync"/> would refuse before it cleared anything.</exception>
+    /// <exception cref="UnknownDataTypeException">No type has that name or spelling.</exception>
     public async Task<DataTypePreview> PreviewDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -201,7 +289,8 @@ public sealed partial class GhidraClient
             new PreviewDataTypeRequest { Address = address, DataType = dataType }, cancellationToken: ct);
         if (!reply.Success)
         {
-            throw new GhidraException($"PreviewDataType failed: {reply.Error}");
+            var message = $"PreviewDataType failed: {reply.Error}";
+            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message) : new GhidraException(message);
         }
         return new DataTypePreview
         {

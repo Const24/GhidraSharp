@@ -67,11 +67,40 @@ public sealed partial class GhidraClient
     }
 
     /// <summary>
+    /// Read <paramref name="count"/> code pointers at <paramref name="address"/>, a vector or handler table, and make a
+    /// function where each leads, by the rule an import's pointer table is read by: a 0 is an unused slot, and under a
+    /// language that keeps its instruction set in an address's low bit the bit sets it for the code the pointer leads
+    /// to. Code that already stands is not decoded again. The change is made in memory, as
+    /// <see cref="DefineFunctionAsync"/>'s is.
+    /// </summary>
+    /// <param name="address">Where the first pointer is.</param>
+    /// <param name="count">How many pointers, each of the program's pointer size, one after another: 1 to 4096.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">The call itself failed. A pointer that leads to no function is not an
+    /// exception: its row says why.</exception>
+    /// <returns>A row for each pointer, in the order they stand.</returns>
+    public async Task<PointedFunctions> DefinePointedFunctionsAsync(string address, int count, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        var reply = await _client.DefinePointedFunctionsAsync(
+            new DefinePointedFunctionsRequest { Address = address, Count = (uint)count }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"DefinePointedFunctions failed: {reply.Error}");
+        }
+        return new PointedFunctions { Pointers = [.. reply.Pointers.Select(ToSeed)], Changed = reply.Changed };
+    }
+
+    /// <summary>
     /// Decode at <paramref name="address"/> and make a function there, with no re-analysis, so what it calls is
     /// decoded but not made a function. The change is made in memory, on any open program,
     /// whether or not that program can be saved: <see cref="SaveProgramAsync"/> says which can.
     /// </summary>
-    /// <param name="address">Where the function starts.</param>
+    /// <param name="address">
+    /// Where the function starts. Under a language that keeps its instruction set in an address's low bit (ARM's Thumb),
+    /// an odd address is the even one decoded under the set the bit names.
+    /// </param>
     /// <param name="name">Its name; <c>null</c> takes Ghidra's default.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The call itself failed. An address that cannot take a function is not
@@ -96,6 +125,7 @@ public sealed partial class GhidraClient
             InstructionCount = reply.InstructionCount,
             CarvedFrom = reply.CarvedFrom.Length == 0 ? null : reply.CarvedFrom,
             DecodingStopped = [.. reply.DecodingStopped.Select(s => new DecodingStop { Address = s.Address, Reason = s.Reason })],
+            InstructionSetBit = reply.InstructionSetBit,
         };
     }
 

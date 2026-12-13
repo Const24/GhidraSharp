@@ -81,7 +81,8 @@ public interface GhidraEngine {
      * Search what {@link #findBytes} walks for unsigned values of {@code valueSize} bytes, in the program's byte order,
      * between {@code minValue} and {@code maxValue} as unsigned numbers, at offsets that are multiples of {@code alignment}.
      */
-    FindValuesResult findValues(long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit);
+    FindValuesResult findValues(
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs);
 
     /** List symbols, optionally only those named {@code name}; {@code includeDynamic} adds auto-generated ones. */
     SymbolsResult listSymbols(boolean includeDynamic, String name);
@@ -102,7 +103,7 @@ public interface GhidraEngine {
      * Search initialized, loaded memory for {@code pattern} under {@code mask}; {@code end} bounds where a match starts, and
      * a match starts only at a byte offset that is a multiple of {@code alignment} (0 or 1: anywhere).
      */
-    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment);
+    FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs);
 
     /** Rename the symbol at {@code address} (or named {@code oldName}) to {@code newName}; in memory, on any open program. */
     RenameResult renameSymbol(String address, String oldName, String newName);
@@ -120,7 +121,62 @@ public interface GhidraEngine {
      * Decode up to {@code count} instructions in address order from {@code address}, writing nothing. An empty
      * {@code languageId} is the program's language with its context; another reads the bytes at the same offsets.
      */
-    DecodeResult decodeInstructions(String address, int count, String languageId);
+    DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context);
+
+    /**
+     * Reads {@code count} code pointers at {@code address} and makes a function where each leads, by the rule an
+     * import's pointer table is read by.
+     */
+    PointedFunctionsResult definePointedFunctions(String address, int count);
+
+    /** One row for each pointer, in the order they stand, and whether the program changed. */
+    record PointedFunctionsResult(boolean success, String error, List<SeedOutcome> pointers, boolean changed) {
+
+        public static PointedFunctionsResult failure(String error) {
+            return new PointedFunctionsResult(false, error, List.of(), false);
+        }
+    }
+
+    /**
+     * Makes the struct {@code name} of {@code fields}, or the types {@code cSource} declares. {@code replace} gives a
+     * type that stands with another layout the stated one; {@code checkOnly} answers and writes nothing;
+     * {@code keepStanding} names types of the source that keep the layout they stand with.
+     */
+    DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly);
+
+    /** A field stated at a byte offset; an empty name is Ghidra's default. */
+    record StructFieldSpec(long offset, String type, String name) {}
+
+    /**
+     * One type a definition names: {@code outcome} is created, unchanged, replaced or differs, and {@code stood} the
+     * layout another one had under the name, empty where none did.
+     */
+    record DefinedType(String name, String path, String kind, int size, String outcome, String stood) {}
+
+    /** {@code refusal} is empty when every type stands as stated; a refusal wrote nothing. */
+    record DefineStructResult(
+            boolean success, String error, String refusal, String reason, List<DefinedType> types, boolean changed) {
+
+        public DefineStructResult(boolean success, String error, String refusal, String reason, List<DefinedType> types) {
+            this(success, error, refusal, reason, types, false);
+        }
+
+        public static DefineStructResult failure(String error) {
+            return new DefineStructResult(false, error, "", "", List.of(), false);
+        }
+
+        public DefineStructResult changedIs(boolean now) {
+            return new DefineStructResult(success, error, refusal, reason, types, now);
+        }
+    }
+
+    /**
+     * The body a function made at {@code address} would have, where none holds it: the instructions flow reaches,
+     * the listing's where they stand and decoded from the bytes where they do not, writing nothing.
+     */
+    FlowBodyResult flowBodyAt(String address, int maxInstructions);
 
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
@@ -289,16 +345,28 @@ public interface GhidraEngine {
             boolean rawImage,
             long instructionCount,
             ImportReport importReport,
-            String pathInProject) {
+            String pathInProject,
+            List<DisplacedBlock> displacedBlocks,
+            List<DisplacedEntryPoint> displacedEntryPoints) {
 
         public static OpenResult failure(String error) {
-            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null, "");
+            return new OpenResult(false, "", "", 0L, 0, error, false, 0, "", "", null, false, 0L, null, "", List.of(), List.of());
         }
 
         /** An open that ran no analysis — reopening an already-analyzed project. */
         public static OpenResult opened(String programName, String languageId, long imageBase, int functionCount) {
-            return new OpenResult(true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null, "");
+            return new OpenResult(
+                    true, programName, languageId, imageBase, functionCount, "", false, functionCount, "", "", null, false, 0L, null, "",
+                    List.of(), List.of());
         }
+    }
+
+    /** A block of the processor's definition that starts at address where the definition starts it at definedAddress. */
+    record DisplacedBlock(String name, String address, String definedAddress) {
+    }
+
+    /** An entry point of the processor's definition, labeled label there, that sits at address and not at definedAddress. */
+    record DisplacedEntryPoint(String label, String address, String definedAddress) {
     }
 
     /**
@@ -316,15 +384,26 @@ public interface GhidraEngine {
             Map<String, Boolean> analyzerOptions,
             List<String> codeSeeds,
             List<FunctionSeed> functionSeeds,
-            List<PointerTable> pointerTables) {
+            List<PointerTable> pointerTables,
+            List<ContextValue> context) {
+    }
+
+    /**
+     * A value for one field of the context register, over start to end, end included, or everywhere the program has
+     * memory when both are blank. The value is unsigned.
+     */
+    record ContextValue(String register, long value, String start, String end) {
     }
 
     /** Consecutive code pointers of the program's pointer size and byte order, from address on. */
     record PointerTable(String address, int count) {
     }
 
-    /** One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none. */
-    record MemoryRange(String name, String start, long size, Long fileOffset, String permissions) {
+    /**
+     * One range of a memory plan. A null fileOffset leaves the bytes to what the address already holds, or to none.
+     * isVolatile marks bytes that change without the program writing them.
+     */
+    record MemoryRange(String name, String start, long size, Long fileOffset, String permissions, boolean isVolatile) {
     }
 
     /** A function to make; a blank name leaves it to Ghidra. */
@@ -358,20 +437,20 @@ public interface GhidraEngine {
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
     record SeedOutcome(
             String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName,
-            String target) {
+            String target, boolean instructionSetBit) {
 
         public SeedOutcome(
                 String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
-            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "");
+            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "", false);
         }
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
             return new SeedOutcome(kind, address, "failed", reason, detail, "", "", "");
         }
 
-        /** The same outcome, told of the pointer at slot that leads to target. */
-        public SeedOutcome ofPointer(String slot, String to) {
-            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to);
+        /** The same outcome, told of the pointer at slot that leads to target, and whether that code stands under the low bit's instruction set. */
+        public SeedOutcome ofPointer(String slot, String to, boolean underTheBit) {
+            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to, underTheBit);
         }
     }
 
@@ -515,14 +594,15 @@ public interface GhidraEngine {
             List<BodyRange> body,
             int instructionCount,
             String carvedFrom,
-            List<DecodingStop> decodingStopped) {
+            List<DecodingStop> decodingStopped,
+            boolean instructionSetBit) {
 
         public static DefineFunctionResult failure(String error) {
-            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of());
+            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of(), false);
         }
 
         public static DefineFunctionResult refused(String refusal, String reason) {
-            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of());
+            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of(), false);
         }
     }
 
@@ -531,7 +611,18 @@ public interface GhidraEngine {
     }
 
     /** One place a byte pattern matched, with what memory holds there, so each wildcard's byte can be read. */
-    record ByteMatch(String address, String block, String functionName, String functionEntry, byte[] bytes) {
+    record ByteMatch(
+            String address, String block, String functionName, String functionEntry, byte[] bytes, long runCount, String runLast) {
+
+        /** One match start, as a search that was not asked for runs gives each. */
+        public ByteMatch(String address, String block, String functionName, String functionEntry, byte[] bytes) {
+            this(address, block, functionName, functionEntry, bytes, 0L, "");
+        }
+
+        /** This match as the first of {@code count} starts that follow one another, the last at {@code last}. */
+        public ByteMatch inRun(long count, String last) {
+            return new ByteMatch(address, block, functionName, functionEntry, bytes, count, last);
+        }
     }
 
     /** Which block, and how much of memory it is. */
@@ -563,7 +654,21 @@ public interface GhidraEngine {
             String functionName,
             String functionEntry,
             String codeUnit,
-            String codeUnitStart) {
+            String codeUnitStart,
+            long runCount,
+            String runLast,
+            List<ValueReferrer> referrers,
+            int referrerCount) {
+
+        /** This match as the first of {@code count} matches that follow one another, the last at {@code last}. */
+        public ValueMatch inRun(long count, String last) {
+            return new ValueMatch(
+                    address, value, block, functionName, functionEntry, codeUnit, codeUnitStart, count, last, referrers, referrerCount);
+        }
+    }
+
+    /** A place that refers to what holds a value match, with the function whose body holds that place. */
+    record ValueReferrer(String fromAddress, String referenceType, String functionName, String functionEntry) {
     }
 
     /** Result of a value search, with what it covered as a byte search reports it. */
@@ -637,6 +742,30 @@ public interface GhidraEngine {
      * Result of a disassembly-listing query. skippedBytes is how many bytes an address-order read passed before its
      * first instruction, and negative where it does not apply: nothing read, or a whole function's body.
      */
+    /** {@code heldBy} is the entry of the function that holds the address, and then nothing else is filled. */
+    record FlowBodyResult(
+            boolean success,
+            String error,
+            String heldBy,
+            String entry,
+            List<BodyRange> body,
+            long size,
+            List<InstructionInfo> instructions,
+            int decodedInstructions,
+            List<String> calls,
+            List<String> callEntries,
+            boolean truncated,
+            List<DecodingStop> stops) {
+
+        public static FlowBodyResult failure(String error) {
+            return new FlowBodyResult(false, error, "", "", List.of(), 0, List.of(), 0, List.of(), List.of(), false, List.of());
+        }
+
+        public static FlowBodyResult heldBy(String functionEntry) {
+            return new FlowBodyResult(true, "", functionEntry, "", List.of(), 0, List.of(), 0, List.of(), List.of(), false, List.of());
+        }
+    }
+
     record InstructionsResult(boolean success, List<InstructionInfo> instructions, long skippedBytes, String error) {
 
         public InstructionsResult(boolean success, List<InstructionInfo> instructions, String error) {
@@ -777,7 +906,8 @@ public interface GhidraEngine {
             boolean execute,
             boolean fileBacked,
             boolean loaded,
-            boolean overlay) {
+            boolean overlay,
+            boolean isVolatile) {
     }
 
     /** Result of listing memory blocks. */
@@ -1018,18 +1148,38 @@ public interface GhidraEngine {
      * bytes held: "instruction", "data" or "none".
      */
     record ApplyDataTypeResult(
-            boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced) {
+            boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced,
+            boolean unknownType) {
+
+        public ApplyDataTypeResult(
+                boolean success, DataItemInfo data, String error, String replaced, String resolved, String displaced) {
+            this(success, data, error, replaced, resolved, displaced, false);
+        }
 
         public static ApplyDataTypeResult failure(String error) {
-            return new ApplyDataTypeResult(false, null, error, "", "", "");
+            return failure(error, false);
+        }
+
+        /** {@code unknownType}: the refusal is that no type has the name or spelling asked for. */
+        public static ApplyDataTypeResult failure(String error, boolean unknownType) {
+            return new ApplyDataTypeResult(false, null, error, "", "", "", unknownType);
         }
     }
 
-    /** See {@link ApplyDataTypeResult} for {@code replaced} and {@code displaced}; {@code firstInstruction} is the lowest one it would clear. */
-    record DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
+    /** See {@link ApplyDataTypeResult} for {@code replaced}, {@code displaced} and {@code unknownType}; {@code firstInstruction} is the lowest one it would clear. */
+    record DataTypePreview(
+            boolean success, String error, String replaced, String displaced, String firstInstruction, boolean unknownType) {
+
+        public DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
+            this(success, error, replaced, displaced, firstInstruction, false);
+        }
 
         public static DataTypePreview failure(String error) {
-            return new DataTypePreview(false, error, "", "", "");
+            return failure(error, false);
+        }
+
+        public static DataTypePreview failure(String error, boolean unknownType) {
+            return new DataTypePreview(false, error, "", "", "", unknownType);
         }
     }
 

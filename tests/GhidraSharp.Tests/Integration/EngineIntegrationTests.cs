@@ -194,7 +194,7 @@ public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassF
         await Client.SetCommentAsync(entry, CommentType.Plate, "before the failure", ct);
 
         // A failure of the ordinary kind: a type name that does not exist.
-        await Assert.ThrowsAsync<GhidraException>(
+        await Assert.ThrowsAsync<UnknownDataTypeException>(
             () => Client.ApplyDataTypeAsync(entry, "NoSuchTypeExists_zzz", ct));
 
         await Client.SetCommentAsync(entry, CommentType.Pre, "after the failure", ct);

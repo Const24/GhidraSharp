@@ -130,6 +130,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
 - **A failed script throws `GhidraScriptFailedException`,** a `GhidraException`, from `RunScriptAsync`, where it threw
   `GhidraException` itself. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has
   to change.
+- **A type no name or spelling resolves throws `UnknownDataTypeException`** from `ApplyDataTypeAsync` and
+  `PreviewDataTypeAsync`, a `GhidraException` carrying `DataType`, where they threw `GhidraException` itself; their other
+  refusals still do. A catch of `GhidraException` still takes it; code that asks for exactly `GhidraException` there has to
+  change. ([B-A2-7](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named. The
   signature of 0.7.0 is gone, so code compiled against 0.7.0 that calls it has to be rebuilt.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
@@ -358,6 +362,25 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   writable it returns the program as it is, `writable` true, where 0.7.x swapped it to read-only under whoever was editing, or
   refused with advice to `save_program` when it held unsaved edits. To take a program read-only, `close_program` and open it
   again; to read it as saved beside its editor, `separateCopy`. ([D166](docs/mcp/decisions.md))
+- **Re-import a raw image that was opened with a `baseAddress` under a language whose definition places memory blocks or
+  names entry points.** Until this release the base moved those blocks, the labels in them and the processor's entry points
+  with the image (Fixed, below), and the store keeps the programs imported that way. `open_program` now refuses such an
+  import, naming a block or an entry point, where it is and where the processor has it, and the folder to move out of the
+  store; the next open with the same placement imports it afresh under the same `program_id`, and `replay_markup` puts the
+  journal's edits back. Entry points are named by ARM's languages (Cortex-M's vectors and the classic ones), AArch64, AVR,
+  the 68HC05, 68HC08, HCS08 and HCS12 families, M16C, MSP430, PIC, SPARC V9, V850, Z80, the 6502, 8048, 8085 and MCS-96
+  among others, so their raw imports with a base are refused too. Only an import that has a displaced block or entry point
+  is refused: one under a language that places and names neither, SuperH and PowerPC among them, opens as before. A library
+  reads the same from `ProgramInfo.DisplacedBlocks` and `ProgramInfo.DisplacedEntryPoints`, and is not refused.
+  ([D-A2-2](docs/mcp/decisions.md), [B-A2-1](docs/bridge/decisions.md))
+- **Under those languages a raw image at a base is no longer analyzed from the processor's entry points moved onto it.**
+  The processor's entry points now stay where the processor has them, as Ghidra's own raw import at that base leaves them,
+  so a Cortex-M image at `0x08000000` is no longer analyzed from its vector slots, which the old move put its entry points
+  on. The base itself is still decoded as code, as before, unless `entryPoint` names another start. Where the image's own
+  words say where code starts, say so: `entryPoint`, `code` rows in `seedFile` for code, one for each slot of a classic
+  ARM vector table of branches, and a `pointers` row for a table of addresses, or `define_pointed_functions` on the open
+  program.
+  ([B-A2-1](docs/bridge/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -366,18 +389,24 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **New lines go to `<journal-dir>/<sha>.jsonl`,** with no `<aa>/` folder and no byte order mark. A file under the old folder is
   still read, its lines among the flat file's lines by `ts`. ([D117](docs/mcp/decisions.md))
 - **Every new line opens with `v`, `ts`, `kind` and `actor`.** `tool`, `action` and the `sha256` on each edit are gone: read
-  `kind ?? tool`. A line with no `v` is format 1, where `old: null` means not captured. `comment` records its `slot`, `bookmark`
-  its `type` and `category`, and addresses have one spelling.
+  `kind ?? tool`. A line with no `v` is format 1, whose `old` is what the call read as it wrote, as on a new line; a format 1
+  bookmark's `null` there is no bookmark or one with no note, as a new one's is. `comment` records its `slot`, `bookmark`
+  its `type` and `category`, and an edit's `address` is the program's own print of it, lowercase, with no `0x` or leading
+  zeros and with its space where the program prints one, so each address has one spelling.
+  ([D-A2-14, D-A2-15](docs/mcp/decisions.md))
 - **Every new line ends with `source_revision`,** the commit the server that wrote it was built from, 40 hexadecimal digits, or
   null where its build read none. A `markup_history` row has it too; a line from 0.7.x has none.
   ([D164](docs/mcp/decisions.md))
-- **New kinds:** `set_type` and `define_function` edits, `script_result`, `import`, `writable_open`, `save_attempt`, `save`,
-  `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`. [`docs/mcp/architecture.md`](docs/mcp/architecture.md)
-  lists each kind's fields.
+- **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
+  `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
+  [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
+  `instruction_set_bit` when the address's low bit named the instruction set, an `import` line's `placement` carries
+  `context` when the import stated context register values, and a `set_type` line carries `length`, the bytes of the data
+  it laid.
 - **A script's source is not in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal, and `markup_history` with
   `includeScriptSource` returns the text.
-- **`markup_history` rows have `kind`, not `tool` and `action`,** with a kind's own fields beside the common ones; a format 1 edit
-  with no recorded prior value says `old_captured: false`.
+- **`markup_history` rows have `kind`, not `tool` and `action`,** with a kind's own fields beside the common ones; a format 1 row
+  has `v: 1`.
 - **`prior_markup` on `open_program` counts edits as `edits`, not `entries`,** and script runs apart as `scripts`. It adds
   `unsaved`, `lost`, `save_unknown`, `before_last_import`, `freshly_imported`, `damaged_lines`, `quarantined` and `replayed`, each
   absent at zero. ([D49](docs/mcp/decisions.md))
@@ -386,9 +415,6 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   whom; `quarantined` lists the folders in the store's quarantine that no line names and that hold anything, with a reason
   saying so. The `import` line carries `imported_at` for it, the time the store's record of the same import gives.
   ([D158](docs/mcp/decisions.md))
-- **A line of kind `correction` can stand in a journal,** appended by whoever read a format 1 comment's slot off a store that
-  still showed it: `{"kind":"correction","of":"comment","address":…,"slot":…}`, from any `actor`. The server writes none.
-  ([D109](docs/mcp/decisions.md))
 - **`run_script` on a program opened read-only writes no line and no copy of the script,** as on a snapshot, so `scripts` in
   `prior_markup` counts runs on a writable program alone. ([D129](docs/mcp/decisions.md))
 - **A line of kind `analyze` records a run of `analyze`:** `start` and `end`, null for the whole program, `analyzers`,
@@ -428,6 +454,29 @@ below says what an older server answers, it is one that reports this client's wi
   and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
   journal line. `DecodingStopped` lists each place the new function's flow ran into what decoding could not follow, which the
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
+- **`DefinePointedFunctionsAsync`** reads a table of code pointers at an address of the open program and makes a function
+  where each leads, by the rule a pointer table of an `ImportPlan` is read by: a slot that holds 0 is unused, one with no
+  bytes is a row, and code that already stands is not decoded again. It returns a `SeedOutcome` for each pointer, in the
+  order they stand. ([B-A2-3](docs/bridge/decisions.md))
+- **`DefineFunctionAsync` takes an odd address as Thumb** under a language that keeps its instruction set in an address's
+  low bit: the function is made at the even address, decoded under the set the bit names, and refused with
+  `other_instruction_set` where code decoded under the other set already stands there. `DefineFunctionOutcome` and a
+  pointer's `SeedOutcome` carry `InstructionSetBit`, which says the code stands under that set. ([B-A2-3](docs/bridge/decisions.md))
+- **`ImportPlan.Context` states context register values for an import, and `DecodeInstructionsAsync` takes `context`.**
+  A `ContextValue` names a field of the language's context register, its value, and a range or none for everywhere the
+  program has memory. An import sets them after the memory plan and before the first instruction is decoded; a decode
+  reads the bytes under them, over what the program records or the named language starts with, and writes nothing. No
+  language Ghidra ships starts with PowerPC's `vle` bit set, so a VLE image decoded as plain PowerPC under every one of
+  them, and only a script could set the bit. A name the context register has no field of fails the call and lists the
+  fields, and a value past the field's width fails it naming the width. `DecodeInstructionsAsync` gained the parameter before `ct`, so a call
+  that passes the token by position names it now. ([B-A2-5](docs/bridge/decisions.md))
+- **`DefineStructAsync` and `DefineTypesFromSourceAsync`** make data types on the open program: a struct from fields at
+  stated offsets, or every struct, union, enum and typedef that C declarations declare, read by Ghidra's C parser.
+  `ApplyDataTypeAsync` took a type by name only, so a struct the program lacked could be made only by a script. A
+  definition that cannot be made is a `Refusal` on the outcome and writes nothing; a name standing with another layout
+  is `differs` unless `replace` is set, which gives it the stated layout with its data following; `checkOnly` writes
+  nothing; `keepStanding` names the types of a source stated again that keep the layout they stand with, as after one
+  was replaced. ([B-A2-4](docs/bridge/decisions.md))
 - **`FindBytesAsync`** searches initialized, loaded, unmapped memory for a pattern with wildcards, and says which blocks and how many
   bytes it covered and which it could not. ([D69](docs/mcp/decisions.md))
 - **`FindBytesAsync` takes `alignment`, and each match carries its `Bytes`.** A match starts only at an address whose offset in
@@ -435,6 +484,14 @@ below says what an older server answers, it is one that reports this client's wi
   the natural alignment of what is searched for: any address here, and the size of the value in `FindValuesAsync`. `Bytes` is
   what memory holds where the pattern matched, one byte per pattern byte. A page also ends before its matches hold 16 MiB of
   bytes, and a match that comes without its bytes throws `GhidraServerTooOldException`. ([B41, B42](docs/bridge/decisions.md))
+- **`FindBytesAsync` and `FindValuesAsync` take `runs`.** Starts that overlap are each a match, so a fill matched at every
+  address is a match per byte. With `runs`, matches that follow one another, each one `alignment` after the last, come back
+  as one: `RunCount` says how many and `RunLast` where the last starts, the rest is the first's, and `limit` counts runs.
+  Without it `RunCount` is 1 and `RunLast` the match's own address. ([D-A2-3](docs/mcp/decisions.md))
+- **A `FoundValue` names what refers to it.** `Referrers` lists up to 32 references to the data item or undefined byte
+  holding the match, each with the function whose body holds the referring address, and `ReferrerCount` says how many there
+  are. A literal pool lies in no function's body, so this is where the code loading a pool word is named. It is empty for a
+  match inside an instruction, and until analysis has made the references. ([D-A2-4](docs/mcp/decisions.md))
 - **`FunctionIndex.Holding(start, end)`** gives the functions whose body holds an address between two bounds, both included,
   from an index already read, for bounds in the form the server prints. ([D135](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
@@ -507,6 +564,14 @@ below says what an older server answers, it is one that reports this client's wi
   columns of the index, the listing and the strings, for a reader of the files.
 - **`CodeFingerprint.Of`** computes a function's code hash and shape from its instructions, the values the MCP server's
   `function_fingerprint` gives, and `CodeFingerprint.MaskedText` is the line the hash is of. ([D155](docs/mcp/decisions.md))
+- **`CodeFingerprint.InstructionBytesHash`** is the hash of a body's instruction bytes with nothing masked, `b1:` and 16
+  hex digits, and the `instruction_bytes_hash` column of `<stem>.functions.tsv`: equal means the same bytes, where an equal
+  `CodeHash` means the same text once addresses are masked. ([D-A2-5](docs/mcp/decisions.md))
+- **`GetFlowBodyAsync`** follows the code from an address no function holds by the rule Ghidra makes a function's body with,
+  and writes nothing: the body's ranges and size, its instructions, the functions it calls, how many instructions it decoded
+  because the listing had none there, and where decoding stopped. `CodeFingerprint.Of` takes that `FlowBody`, and refuses
+  one cut at `maxInstructions`. Code that only jumps away is followed through its jump, where `DefineFunctionAsync` makes
+  a thunk of it. ([B-A2-2](docs/bridge/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
   counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
   masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
@@ -600,22 +665,74 @@ below says what an older server answers, it is one that reports this client's wi
   run made is in memory until a save. The call limit does not count it. ([B40](docs/bridge/decisions.md))
 - **`GhidraClient.WireRevision`** is the wire this client speaks, which `PingReply.wire_revision` gives for a server and the
   `wire-revision` resource in the server jar holds. ([B52](docs/bridge/decisions.md))
+- **`MemoryRange.Volatile`** marks a range of an `ImportPlan` as changing without the program writing it, as peripheral
+  registers do, and `GhidraMemoryBlock.Volatile` says which blocks carry the mark. The decompiler then keeps every read of the
+  range and every write to it. ([D-A2-1](docs/mcp/decisions.md))
 
 #### New in the MCP server
 
-- **`replay_markup`** compares the journal's last word on each place with the program and, with `dryRun` false, writes the
-  difference. It defaults to a dry run, reports every line under a count, leaves script runs unexecuted, and answers `baseline`,
-  comparing the functions and instructions of the last two imports. A dry run on a program carrying its journal is the check to run
-  before deleting a store. A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal
-  lacks, and a refused line holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped,
-  which counts no line after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
-  `replayed` count conflicts kept for the journal. ([D84, D86, D87, D119, D120](docs/mcp/decisions.md))
+- **`replay_markup`** compares the journal with the program and, with `dryRun` false, writes the difference: each place's last
+  line, and each `define_struct` and `set_type` line as a step in the order written where the journal has a `define_struct`
+  line. It replays only lines in this version's own form, the form its tools write. A line 0.7.0 wrote, with no `v`, is
+  never applied: a row of outcome `other_form` with reason `format_1` names it by its kind, its address and `line`, its
+  offset in `markup_history`, and the report counts it by kind, so a journal 0.7.0 wrote changes nothing in the program,
+  dry or wet. A line of another `v`, of a kind no tool of this version writes, or an edit without a field its kind
+  always carries is named the same way, with reason `other_format`, `other_kind` or `missing_field`. The markup a 0.7.x
+  session made stays in the program it made it on, and `transfer_markup` carries names and comments from that program
+  to another build. It defaults to a dry run,
+  reports every line under a count, leaves script runs unexecuted, and answers `baseline`, comparing the functions and
+  instructions of the last two imports. A dry run on a program carrying its journal is the check to run before deleting a store.
+  A journal that refuses its lines leaves the report as the reply, with a `notice` of what the journal lacks, and a refused line
+  holding a displaced value stops the pass. The reply's `completed` is false for a pass that stopped, which counts no line
+  after the stop. After a pass cut off, `prior_markup` keeps `before_last_import`, and `unsaved` and
+  `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
+  as it was live. A `set_type` row
+  that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt
+  without it, and `engine_refused` where the engine refused a type it has.
+  ([D84, D86, D87, D119, D120, D-A2-11, D-A2-16](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
 - **`define_function`, `find_bytes`, `verify_image` and `list_store` are new tools:** make a function with no re-analysis and journal
   it, search memory without a script, check that a raw import still holds its image where it was recorded going, and list every
   binary in the cache. ([D68, D69, D71, D78](docs/mcp/decisions.md))
+- **`define_pointed_functions` is a new tool:** it reads a table of code pointers on an open writable program and makes a
+  function where each leads, as a `pointers` row of the seed file does at an import. A table the code installs at run
+  time is learned from the open program, and stating it in the seed file meant another import with its own journal.
+  Each function made is journaled as a `define_function` line. `open_program`'s `seedFile` description now says that no
+  table is read unless a row states it. ([D-A2-7](docs/mcp/decisions.md))
+- **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
+  Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
+  entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D-A2-7](docs/mcp/decisions.md))
+- **`open_program` and `decode` take `context`,** values for fields of the language's context register: each entry a
+  `register`, a `value`, and `start` and `end` or neither for everywhere the program has memory. An image in an
+  instruction set that a context bit names, and no language variant starts in, can now be imported and read: PowerPC VLE
+  under a VLE language is `[{register: "vle", value: 1}]`, where the import decoded one plain branch and stopped. At an
+  import it is set before anything is decoded and is part of the import's identity, so stating it opens another import
+  beside the first, and an import made without it keeps its id and its folder. `open_program`, `list_programs` and
+  `list_store` give it back, the journal's import line keeps it, and a wiped store is imported again under it. On
+  `decode` it holds for that call and writes nothing. A register the context has no field of is refused, and the
+  refusal lists the fields; a value past the field's width is refused naming the width, and one below zero or past 64
+  bits names its entry before a server starts. ([D-A2-9](docs/mcp/decisions.md))
+- **`define_struct` is a new tool:** it makes a struct in the program's data types, from `name` and `fields` at stated
+  offsets or from `cSource`, so that `set_type` can name it; `set_type` refuses a struct written out in place of a name,
+  and a table of records could be typed only one field at a time. A name that stands with another layout is refused as
+  `differs` unless `replace` is true, and the reason names what differs: the sizes, a field or an enum's constant. A
+  replace that changes the length of a type a struct or union holds by value, or the alignment of one a packed one
+  holds, is refused as `holder_not_stated`, naming each holder, unless the same `cSource` states the holders too: state
+  the type and its holders together. In `cSource`, a tag with no body, such as `enum Mode` as a field's type, names the
+  program's type as it stands, and one the program lacks is refused as `unsized_type` where a field holds it by value,
+  or a typedef names it as an enum or an array of it. Through a pointer, or as the struct a typedef names, it is made
+  empty, as C's incomplete type, and a later definition of that tag completes it without `replace`, as C completes a
+  forward declaration: the outcome is `completed`. A struct holding it by value takes `holder_not_stated`, as a replace
+  does, and data already of it takes `replace`. The definition is journaled as a `define_struct` line, a new kind, and
+  `replay_markup` states the type lines among the `set_type` lines in the journal's order, so a rebuilt store makes each
+  type as it was made, before the data that names it; the replay report counts `define_struct` in its buckets. Data of
+  a type a replace grows keeps its old length where a unit stands right after it, and a `set_type` over that unit is
+  refused, naming the data, until it is typed again. In a journal with a `define_struct` line, each `define_struct` and
+  `set_type` line replays as a step of its own in the journal's order, so the data stands as it stood when each type
+  changed.
+  ([D-A2-8, D-A2-10, D-A2-11, D-A2-12](docs/mcp/decisions.md))
 - **`list_store` lists each placement and who made it:** a row per first import and per import after it, with its `program_id` and
   `import_tag`, the `language`, `base_address` and `entry_point` the import came to, what its caller stated of the rest,
   `imported_at`, and `imported_by` with the MCP client named in the handshake, the server process and machine, and
@@ -734,8 +851,8 @@ below says what an older server answers, it is one that reports this client's wi
   ([D195](docs/mcp/decisions.md))
 - **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
   in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
-- **`tools/list` lists 53 tools, 52 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 105 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+- **`tools/list` lists 55 tools, 54 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
+  from about 20 KB of JSON to about 120 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
   `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
@@ -785,10 +902,6 @@ below says what an older server answers, it is one that reports this client's wi
 - **`data_at` takes `asType`,** which reads the bytes as that type with nothing written, as `ReadDataAsAsync` does. Its notice says
   what the program holds on every byte the type covers: a data item that starts below the address or further in, or code. On
   undefined bytes `data_at` points at `asType`. ([D106](docs/mcp/decisions.md))
-- **A `correction` line names the slot a format 1 comment held,** which its own line did not record. Appended to the journal by
-  whoever read the slot off a store that still showed it, from any `actor`, it makes `replay_markup` put the comment in that slot
-  as stated, where it used to guess `Eol` or, with a later comment there, refuse it as `slot_ambiguous`. `slot` is a comment
-  type's name in any case. ([D109](docs/mcp/decisions.md))
 - **A journal older than the `placement` field gets it back by an appended line.** Only an import line's `placement` is read
   when a wiped store is opened, from any `actor`; `docs/mcp/using.md` shows the line to append.
 - **`call_graph` with `direction` `path` has `functions_not_disassembled`:** the start, or the functions the search reached with
@@ -815,6 +928,15 @@ below says what an older server answers, it is one that reports this client's wi
   memory `find_bytes` walks, whatever the listing holds on those bytes. An `alignment` of 0, the default, is the size of the
   value. Each match gives its `value`, its function, and in `code_unit` whether an instruction, defined data or undefined
   bytes hold it, and `searched` says what was covered. ([D134, D145](docs/mcp/decisions.md))
+- **A `find_values` match names the functions that refer to it.** `in_function` is about the body, and a literal pool lies in
+  no body, so a pool word came back with no function at all. A match that data or an undefined byte holds now carries
+  `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does; both are
+  empty until `analyze` has made the references. The description also says what a value search cannot find: a value is
+  searched as the bytes store it, so one the code sign-extends from a shorter word is found at that size, and an empty
+  reply's `absence.shorter_forms` names those forms. ([D-A2-4](docs/mcp/decisions.md))
+- **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
+  last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
+  it was a row per address and a call per thousand of them. ([D-A2-3](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.
@@ -827,6 +949,13 @@ below says what an older server answers, it is one that reports this client's wi
   instructions disassembled has a row and no `code_hash`. The tool is not declared read-only, since it writes that file.
   Each call writes a file of its own, named by kind and time, and the reply gives the time as `written_at`.
   ([D136, D146, D169](docs/mcp/decisions.md))
+- **`function_fingerprint` and `function_fingerprints` give `instruction_bytes_hash`**, a hash of the body's instruction
+  bytes with nothing masked, and a column of the `toFile` file beside `code_hash`: equal means the same bytes, so it tells
+  apart two functions `code_hash` holds equal because only an address in them differs. ([D-A2-5](docs/mcp/decisions.md))
+- **`function_fingerprint` takes `asEntry`:** where no function holds the address, it fingerprints the code followed from
+  it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function`, and its
+  values are the ones `define_function` there would lead to, except for code that only jumps away, which Ghidra makes a
+  thunk of and `asEntry` follows through the jump. ([D-A2-6](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions. Functions that share a hash, or are shorter than that, are matched
@@ -912,11 +1041,21 @@ below says what an older server answers, it is one that reports this client's wi
   ([D181, D187, D188](docs/mcp/decisions.md))
 - **A type that another type took does not come back on a replay.** A `set_type` line names each type its own took, and
   the journal's fold now drops the line of a type taken that way: an array placed over a word and cleared later leaves
-  neither on a project built again, where a replay put the word back. A line names the first 8 types it took, and
-  only those are dropped. ([D186](docs/mcp/decisions.md))
+  neither on a project built again, where a replay put the word back. A line names at most 8 of the types it took, the
+  one at its own place among them. A line `set_type` or `clear_data` writes now also holds `length`, the bytes of the
+  data it laid, so no place the journal typed inside them comes back either.
+  ([D186, D-A2-11](docs/mcp/decisions.md))
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
-  ([D187](docs/mcp/decisions.md))
+  In a journal with a `define_struct` line, whose lines replay in order, the code such a line took where it starts at
+  its place now clears again with no `conflict` too. ([D187, D-A2-11](docs/mcp/decisions.md))
+- **A replay finds `undefined4` a line laid.** Data that gives only a size claims nothing about its bytes: a line that
+  laid it counts `existing`, where it was counted `applied` and written again at every pass, and a line wanting another
+  type still writes over it with no `conflict`. ([D-A2-11](docs/mcp/decisions.md))
+- **Lines at one address in two spellings are one place.** 0.7.0 kept each call's spelling, so `0x1000` and `ram:1000`
+  read as two places. An edit's line now holds the program's own print of its address, and a replay reads each address as
+  the program prints it, so lines the program reads as one address meet, and the same offset in two spaces stays two.
+  ([D-A2-15](docs/mcp/decisions.md))
 - **`define_function` says when a jump took another routine into the body.** Ghidra follows a jump into code no function
   holds, so a routine the new function ends by jumping to, a tail call, becomes part of it. The reply shows that as a
   second range in `body`, and `notice` names where each further range starts and how to take it out,
@@ -976,6 +1115,11 @@ below says what an older server answers, it is one that reports this client's wi
   hand open. The reply's `placement_taken` names what was taken, with a note when the base came from another image's
   import, since a wrong base imports and analyzes to almost nothing rather than failing.
   ([D171, D177](docs/mcp/decisions.md))
+- **A `memoryPlan` entry takes `volatile: true`,** for a range whose bytes change without the program writing them, such as
+  peripheral registers. Without it a loop that waits on a register decompiles to "Do nothing block with infinite loop" and the
+  code after it is dropped, and a register write from a function that never returns is lost once the code is marked `rx`. It is
+  part of the import's identity: a plan that differs only in it is another import, and a plan stated without it, or with
+  `false`, opens the import it always did. `memory_map` gives `volatile` for each block. ([D-A2-1](docs/mcp/decisions.md))
 
 ### Fixed
 
@@ -985,6 +1129,10 @@ below says what an older server answers, it is one that reports this client's wi
   ([B17](docs/bridge/decisions.md))
 - `ApplyDataType` cleared the listing before refusing a type that ran past memory or had no length, and a type whose length the
   bytes decide cleared one byte and failed. It refuses before clearing, and clears all of that length.
+- `ApplyDataType` over a unit that held the data before it short of its type's length, as after that type grew, cleared
+  the unit and then failed with the data grown over the place, or applied with the data left short where an earlier
+  read of it had come first. It refuses before clearing, naming that data, and `PreviewDataType` alike.
+  ([D-A2-12](docs/mcp/decisions.md))
 - A `LinkageError` from any call reached the client as a bare `UNKNOWN`; it carries its cause, and one a script throws is that
   script's failure.
 - One caller's timeout stopped an import or a resume another caller was waiting on. ([D82](docs/mcp/decisions.md))
@@ -1079,7 +1227,7 @@ below says what an older server answers, it is one that reports this client's wi
 - Lines a session of an earlier version still wrote under the old `<aa>/` layout were all read before the flat file's, so the fold
   and the counts took them out of order. They are read among the flat file's by `ts`. ([D117](docs/mcp/decisions.md))
 - A format 1 line whose `address` held a symbol name, such as `Loop_Start`, read back lowercased, as if it were an address. Only an
-  address is put in the one spelling.
+  address is lowercased and stripped of `0x` and leading zeros.
 - `open_program` with a base named with its space, such as `ram:1000`, refused the store a bare `1000` had imported. It opens that
   store now, and an entry point still compares with its space. Why: the comment on `SameBase` in
   [`SessionManager.Importing.cs`](src/GhidraSharp.Mcp/Session/SessionManager.Importing.cs).
@@ -1116,6 +1264,13 @@ below says what an older server answers, it is one that reports this client's wi
   once `RunScriptAsync` has returned.
 - The XML doc of `CreateProjectAsync`'s `entryPoint` and the proto comment said an import with no entry point finds no code; a
   headerless import with none stated is decoded from its base.
+- **A raw import with a base keeps the processor's own blocks where the processor has them.** `CreateProjectAsync` with a
+  `baseAddress`, and `open_program` with one, moved every block of the default address space by the base, the blocks a
+  language's definition places among them: under `tricore:LE:32:tc29x` at base `0x80000000` the timer registers the processor
+  has at `f0000000` sat at `70000000` with their labels, so a peripheral access resolved to another block's names or to no
+  block. The image's block now goes to the base and the processor's blocks, labels and entry points stay; one the image lies
+  over is not made, and the import's warnings say so. The reported base is still the stated one. A program imported before
+  the fix is not repaired: import it again (What you have to change, above). ([B-A2-1](docs/bridge/decisions.md))
 
 ### Under the hood
 

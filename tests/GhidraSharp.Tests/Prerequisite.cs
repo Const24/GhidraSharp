@@ -26,5 +26,19 @@ internal static class Prerequisite
         Assert.Skip(reason);
     }
 
-    public static bool IsStrict(string? value) => !string.IsNullOrEmpty(value) && value != "0";
+    public static bool IsStrict(string? value) => IsOn(value);
+
+    /// <summary>
+    /// A run a person asks for by a variable of its own, as a sweep too long for every run is: off, the test skips in strict
+    /// mode too, since nothing it needs is missing. A variable reads as <see cref="StrictVariable"/> does.
+    /// </summary>
+    public static void OptIn(string variable, string what)
+    {
+        if (!IsOn(Environment.GetEnvironmentVariable(variable)))
+        {
+            Assert.Skip($"{what} runs only with {variable}=1");
+        }
+    }
+
+    private static bool IsOn(string? value) => !string.IsNullOrEmpty(value) && value != "0";
 }

@@ -16,7 +16,7 @@ back — from C#, with no Python in the chain.
   Ghidra.
 - **Any processor Ghidra knows.** Pass a language id — x86, ARM, MIPS, PowerPC, SuperH and the rest — and
   the same code drives it.
-- **Built for agents too.** A stdio MCP server with 52 tools, 53 with scripts allowed: several programs
+- **Built for agents too.** A stdio MCP server with 54 tools, 55 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
 - **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
@@ -107,12 +107,12 @@ unless its line names the client's methods in parentheses after the RPC.
 - `OpenProgram` — open an analyzed project's program by its name, its path, or the SHA-256 of the file it was
   imported from (looked for only once the project's lock is taken); or import a binary transiently
 - `CreateProject` — import into a persistent project (`.gpr`/`.rep`), analyzed and saved; takes
-  `baseAddress`/`entryPoint` for a headerless image, and a plan of memory ranges with permissions, analyzer
-  switches and code, function and pointer-table seeds, reporting what became of each
+  `baseAddress`/`entryPoint` for a headerless image, a plan of memory ranges with permissions and a volatile mark,
+  context register values, analyzer switches and code, function and pointer-table seeds, reporting what became of each
 - `SaveProgram` / `CloseProgram` — persist edits; release the on-disk lock
 - `ListLanguages` — the processor languages Ghidra supports, i.e. where a `languageId` comes from; asked to
   compare, it says for each what the other languages of its processor decode that it does not
-- `ListMemoryBlocks` — the program's sections: name, range, size, permissions
+- `ListMemoryBlocks` — the program's sections: name, range, size, permissions, and whether it is marked volatile
 - `ListProjectPrograms` — every program a project holds, by its path in the project's folders, read under the
   project's lock; a project another process holds is refused, as an open of it is, with the holder its lock file
   names; `OpenProgram` opens one in a folder by that path
@@ -140,7 +140,11 @@ unless its line names the client's methods in parentheses after the RPC.
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language
-  or another, writing nothing, each row saying what the listing holds there
+  or another, and under context register values the call states, writing nothing, each row saying what the listing holds
+  there
+- `GetFlowBody` — the code a function starting at an address no function holds would have: its ranges, its instructions, the
+  functions it calls and where decoding stopped, followed from the address by the rule a function's body is made by, writing
+  nothing
 - `ReadBytes` — raw program memory, for a pure-C# byte/table layer
 
 ### Symbols, references, data
@@ -158,13 +162,18 @@ unless its line names the client's methods in parentheses after the RPC.
   how many defined strings it read and which loaded blocks hold none
 - `FindBytes` — a byte pattern with wildcards, over initialized, loaded, unmapped memory, saying what it covered; each
   match carries the bytes it matched, and `alignment` keeps the ones that start where a word does (0, the default, is any
-  address)
+  address); with `runs`, starts that follow one another are one match, so a fill is one row
 - `FindValues` — integers of 1, 2, 4 or 8 bytes in a value range over the same memory, whatever the listing holds on
-  them, each saying the instruction or data it lies in
+  them, each saying the instruction or data it lies in and, for a literal pool word or other data, the places and
+  functions that refer to it; `runs` gives a table of them as one match
 - `GetDataAt` / `ListDataTypes` / `ApplyDataType` / `PreviewDataType` — defined data and data types; `ReadDataAs`
   reads the bytes at an address as a type with nothing written
 - `ListDataItems` — the defined data in an address range, or its bytes read one after another as a type
 - `GetDataType` — a named struct/union/enum's full member layout
+- `DefineStruct` (`DefineStructAsync`, `DefineTypesFromSourceAsync`) — make a struct from fields at stated offsets, or
+  every type C declarations declare, so that `ApplyDataType` can name it, in memory until `SaveProgram` as the writes
+  below are; a name that stands with another layout is refused unless replacing is asked for, and the reply has a row
+  for each type or why none was made
 
 ### Writing findings back
 
@@ -172,12 +181,16 @@ The writes run on any open program and stay in memory until `SaveProgram`, which
 that `CreateProject` left open or that was opened with `writable: true`. On a program opened read-only, or imported
 with no project, a write still succeeds and shows in later reads; the save is what fails, and the writes are gone
 when the program closes. `RenameSymbol`, `SetComment` and `SetBookmark` return the value they replaced,
-`CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, and `Analyze` the counts.
+`CreateLabel` returns nothing, `DefineFunction` the function or why it was refused, `DefinePointedFunctions` a row for
+each pointer, and `Analyze` the counts.
 `GetComments`, `ListComments` and `GetBookmarks` only read.
 
 - `RenameSymbol` (`RenameSymbolAtAsync`, `RenameSymbolByNameAsync`) — name a function, label or global
 - `CreateLabel` — name an address no symbol stands on
-- `DefineFunction` — decode at an address and make a function there, with no re-analysis
+- `DefineFunction` — decode at an address and make a function there, with no re-analysis; an odd address under a
+  language that keeps its instruction set in the low bit (ARM's Thumb) is the even one decoded under that set
+- `DefinePointedFunctions` — read a table of code pointers at an address and make a function where each leads, by the
+  rule an import's pointer-table seed is read by
 - `Analyze` — run auto-analysis again over the program or one range, with analyzers switched for that run alone,
   counting functions and instructions before and after
 - `SetComment` / `GetComments` — comments, all five Ghidra types
@@ -225,11 +238,11 @@ Links are absolute so they work from nuget.org as well as from the repository.
 
 ## For agents
 
-A stdio MCP server that exposes the same surface as 52 tools an agent calls directly. It keeps several
+A stdio MCP server that exposes the same surface as 54 tools an agent calls directly. It keeps several
 programs open at once and caches analyzed programs by content hash. Every rename, comment, type,
 bookmark and defined function goes to a journal kept outside that cache, so after the cache is wiped
 `replay_markup` writes them back into the program re-imported in its place. What a script changed is
-recorded, not replayed. `run_script`, a 53rd tool, is off by default and not even listed until
+recorded, not replayed. `run_script`, a 55th tool, is off by default and not even listed until
 `--dangerously-allow-scripts` turns it on.
 
 ```sh

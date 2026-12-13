@@ -202,7 +202,11 @@ open_program(program: "<path>", languageId: "SuperH:BE:32:SH-2", baseAddress: "0
 `list_languages` gives the exact spelling of an id — they are precise (`SuperH:BE:32:SH-2`, not
 `sh2`). The base matters as much as the processor: at the loader's default of 0 the image's own
 pointers and jump tables resolve to nothing and analysis finds almost no code. Disassembly starts at
-the base unless `entryPoint` says otherwise, and a raw block is marked executable.
+the base unless `entryPoint` says otherwise, and a raw block is marked executable. Blocks, labels and entry points the processor's
+definition places, such as a microcontroller's peripheral registers or ARM's vectors, stay at the processor's addresses whatever
+the base; a block the image lies over is not made, and `import.warnings` says so. A vector table the image holds is read where
+`seedFile` names it, a `code` row for each slot of a table of branches such as classic ARM's and a `pointers` row for a table
+of addresses, or `define_pointed_functions` reads a table of addresses after the import.
 
 The language variant matters too. Under a language that lacks an instruction the image uses, decoding stops at the first one, and the
 code behind it is never reached. `list_languages` with a `filter` says, for each language it matches, what each other language
@@ -211,9 +215,10 @@ to that it has none of. `SuperH:BE:32:SH-2` lacks the FPU instructions `SuperH:B
 row. The first call with a filter decodes those encodings under every language involved, about half a second for each SuperH
 language and seconds for ARM's.
 
-Three more things only you can know, all part of the import's identity, so one that differs opens another import:
+Four more things only you can know, all part of the import's identity, so one that differs opens another import:
 
-- **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset}`. A raw import's one block is otherwise
+- **`memoryPlan`** lays the image out in ranges, each `{name, start, size, permissions, fileOffset, volatile}`. A raw import's one block
+  is otherwise
   writable, and the decompiler will not read a literal pool or a jump table in bytes that could change. Mark code `rx` and it will.
   Read-only is your
   claim: bytes that differ between builds of the same code, marked read-only, become constants in the decompiled text. Leave those `rw`.
@@ -221,6 +226,15 @@ Three more things only you can know, all part of the import's identity, so one t
   block: `memory_map` then names the range, and a word of the image that holds an address in it is read as a pointer, with a reference
   from it. With no block there, only an instruction whose operand names the address refers to it, and a table of such addresses stays
   plain bytes.
+  - **Peripheral registers take `volatile: true`,** on a window over them (`{name: "io", start: "0xffffe000", size: "0x200",
+    permissions: "rw", volatile: true}`). A register changes without the program writing it, and the decompiler assumes memory does
+    not: two reads of one address become one value, so a loop that waits for a register to change comes out as
+    `do { } while( true )` under "Do nothing block with infinite loop", with the code after it removed as unreachable. Marked
+    volatile, every read of the range and every write to it stays in the C.
+  - **Marking code `rx` is what exposes a second loss, and `volatile` cures that one too.** Once the pool that holds a register's
+    address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
+    routine that feeds a register forever decompiles to an empty loop. With the register's range volatile the write is kept.
+  - `memory_map` says `volatile` on each block.
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
@@ -239,6 +253,27 @@ Three more things only you can know, all part of the import's identity, so one t
   names. A pointer with bit 0 set is Thumb code on ARM and is decoded as Thumb even under a language that starts in ARM.
   `import.seeds.pointer` counts them, and a failed row gives the `target` the pointer led to. A slot that holds 0, as an
   unused one does, is a failed row with `reason` `null_pointer` and is not decoded as a pointer to address 0.
+  - **No table is read unless a row states it.** The import follows no register that holds a table's address, so a
+    table the code installs at run time, an application's vector table set from the reset code among them, needs a row of
+    its own. Its address is usually learned from the open program, and a seed file is part of the import's identity:
+    stating the table there is another import. `define_pointed_functions` reads the same table on the program that is
+    open, by the same rule, and journals each function it makes.
+- **`context`** gives fields of the language's context register a value before anything is decoded, each entry
+  `{register, value, start, end}`, `end` included, or `{register, value}` for everywhere the program has memory. The context
+  register decides how bytes decode, and some instruction sets are a bit of it that no language variant starts with set:
+  a PowerPC VLE image under `PowerPC:BE:64:VLE-32addr` imports as plain PowerPC and finds almost no code, until
+  `context: [{register: "vle", value: 1}]` says it is VLE.
+  - **Try it with `decode` first.** `decode` takes the same `context` and writes nothing, so a bit is checked against the
+    bytes before an import is made with it. A stated value stands over what the program records, for that call.
+  - **Where a language variant says it, name the variant.** ARM's Thumb is `ARM:LE:32:Cortex`, and a pointer's low bit says
+    it for a table; `survey_program`'s `decoded_by_variants` names variants to try. State `context` where none does.
+  - **A register is a field of the context register in the language's own spelling,** `vle` and not `VLE`. Any other name,
+    a register that is no part of the context among them, refuses the import, and the refusal lists the fields the language
+    has. A value past the field's width refuses it too, and that refusal names the width; so do a range with no memory in it
+    and two entries for one register that overlap. An entry for a range stands over one for everywhere.
+  - **It works on a container too:** an ELF the loader left in one set imports in the other with the bit stated.
+  - `open_program`, `list_programs` and `list_store` give the `context` an import was made with, and a wiped store is
+    imported again under the one on the journal's import line.
 - **A plan found wrong after import is a new import with the corrected plan.** Open the binary again stating the corrected
   `memoryPlan`, and it opens as another import beside the first (D123). Editing blocks by script and analyzing again keeps
   what the first analysis decoded under the old permissions, so the program differs from the one the plan builds (D128).
@@ -280,7 +315,8 @@ as Thumb most of all. The settings are tried at the lowest 1024 places that are 
 `context_tried_targets` says at how many: the counts are among those. `decoded_by_variants` counts the places each other language
 of the processor decodes, and each language you name in `survey_program`'s `languageIds`, of any processor, which has its row
 even at 0. A language there that decodes most of them is the first suspect for a wrong variant; bytes that are data decode under
-some language too, so a count is a lead and not a verdict.
+some language too, so a count is a lead and not a verdict. An instruction set that a context bit names decodes under no variant
+as it comes, so an empty `decoded_by_variants` does not clear the language: `decode` with a `context` asks.
 
 `survey_program` answers two more counts of code that was read wrong. `flows_into_instructions` counts the places a flow lands
 inside an instruction: one of the two readings is wrong. `misaligned_instructions` counts the instructions that start off the
@@ -342,7 +378,7 @@ holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project and
 reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
-`analyzerOptions` or `seedFile`, opens another import beside the first: a program of its own, with its
+`analyzerOptions`, `seedFile` or `context`, opens another import beside the first: a program of its own, with its
 own `program_id` (the first import's, a dash and the `import_tag`), markup and journal. Stating the same
 placement again reopens it, and stating nothing opens the first import. A language, base or entry the import
 left to the container or the loader counts as what it came to, the value `list_store` gives, so stating that
@@ -358,8 +394,8 @@ back reopens the program rather than importing a copy.
 - **read code**: `decompile` `decompile_all` `function` `listing` `decode`
 - **structure**: `survey_program` `call_graph` `flow_gaps` `find_undefined_code` `instruction_census` `call_arguments`
   `field_access` `anchors` `function_fingerprint` `function_fingerprints`
-- **mark up**: `rename` `comment` `bookmark` `set_type` `clear_data` `define_function` `analyze` `markup_history`
-  `replay_markup` `transfer_markup`
+- **mark up**: `rename` `comment` `bookmark` `set_type` `clear_data` `define_struct` `define_function`
+  `define_pointed_functions` `analyze` `markup_history` `replay_markup` `transfer_markup`
 - **gated**: `run_script`
 
 A few are worth knowing about before you need them:
@@ -391,7 +427,14 @@ A few are worth knowing about before you need them:
 - **`function_fingerprint`** — `code_hash` compares the instruction text of the whole body with what moves with the code
   masked, so the same code at another address hashes equal. Equal means that text matches, and not that a masked operand
   points at the same thing. The shape it returns alongside (instruction and callee counts, named callees) is for finding
-  the same function in another release, where a recompile changes the text anyway.
+  the same function in another release, where a recompile changes the text anyway. `instruction_bytes_hash` is the
+  stricter one: the bytes of the same instructions with nothing masked, so equal means the same bytes, and two callers of
+  one function that sit at different distances from it differ here and match in `code_hash`. Bytes of the body that are no
+  instruction, a literal pool among them, are in neither. With `asEntry`, an address no function holds is fingerprinted as
+  if a function started there, on a read-only program too: nothing is written, the reply says `no_function`, and
+  `decoding_stopped` lists where the flow went on and decoding could not. The values are the ones `define_function` there
+  and this tool then give, except for code that only jumps away: `define_function` makes of it a thunk, the stub alone, and
+  `asEntry` follows the jump.
 - **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
   pass through one. `read_bytes` gives the `sha256` of the bytes it returns and, asked for more than a reply holds,
   `range_sha256`, the hash of the whole range asked for, with `range_length`, the bytes that hash covers, fewer where
@@ -432,6 +475,18 @@ A few are worth knowing about before you need them:
   no analysis decoded. `code_unit` says whether an instruction, defined data or undefined bytes hold each match. A match
   starts at a multiple of `alignment`. 0, the default in `find_values` and `find_bytes` alike, is the natural alignment of
   what is searched for: the size of a value, and any address for bytes.
+  - **A literal pool is in no function.** `in_function` is about the body, and a body is the function's instructions: a
+    pool lies between or after them, so a pool word is `in_function` false. A match that data or an undefined byte holds
+    names what refers to it instead: `xref_from` the addresses, up to 32, and `xref_functions` each function they sit
+    in, as `find_strings` gives them, with `xrefs_total` when there are more. Both are empty until `analyze` has made
+    the references, which decoding alone does not on every processor.
+  - **A value is found as the bytes store it.** One the code sign-extends from a shorter word is stored at that size:
+    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2, and an empty reply's `absence.shorter_forms` names
+    those forms for one value. One the code computes from a base and a displacement is in no bytes.
+- **`runs`**, on `find_bytes` and `find_values` — starts that overlap are each a match, so a fill of one byte matches a
+  pattern of that byte at every address and `limit` counts each. With `runs` true, matches that follow one another, each
+  one `alignment` after the last, are one row: `address` the first, `run_count` how many, `run_last` the last, the
+  rest the first's. `limit` then counts runs, so an erased region or a table of pointers is one row however long.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
   `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
@@ -524,6 +579,52 @@ A few are worth knowing about before you need them:
   tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
   `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
   defining the target first keeps it out, and `analyze` splits it off too (D182).
+  - **An odd address on ARM is Thumb.** Under a language that keeps its instruction set in an address's low bit, `0x8001`
+    makes the function at `0x8000` decoded as Thumb, `entry` is the even address, and the journal line carries
+    `instruction_set_bit` so that `replay_markup` decodes it the same way. Code is not decoded twice: where ARM code
+    already stands at `0x8000` the call is refused with `other_instruction_set`.
+- **`define_pointed_functions`** — reads `count` code pointers at an address, a vector or handler table, and makes a
+  function where each leads: what a `pointers` row of the seed file does at an import, for a table found once the program
+  is open. `pointers` has a row for each slot in table order, `{pointer, target, outcome, name, reason}`, the first 256 of
+  them, with `pointers_total` when there are more; `created`, `existing` and `failed` count every slot. A slot that holds 0
+  is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
+  ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
+  table again. Call `analyze` afterwards for what the new functions call.
+- **`define_struct`** — makes a struct in the program's data types, which `set_type` then names: `set_type` takes a type by
+  name and refuses a struct written out in its place, so a table of records could be typed only field by field. State the
+  struct by `name` and `fields`, each `{offset, type, name}` with the type spelled as `set_type` spells one, or by
+  `cSource`, C declarations read by Ghidra's C parser against the program's own types. Fields stand where stated and the
+  bytes between them stay undefined; C source is laid out and padded as the program's compiler would, and makes every
+  struct, union, enum and typedef it declares, or none of them. A tag with no body, `struct Rec6` or `enum Mode` as a
+  field's type, names the program's type of that name and kind as it stands, and is not declared. One the program lacks
+  is refused as `unsized_type` where a field holds it by value, or a typedef names it as an enum or an array of it, and
+  made empty, as C's incomplete type, where only a pointer, or a typedef of the struct or union itself, does.
+  - **A later definition of that tag completes it** without `replace`, as C completes a forward declaration: `struct Node
+    { struct Leaf *leaf; };` makes `Leaf` empty, and `struct Leaf { int a; };` after it is `completed`. Completing gives
+    the type a length, as a replace does, so a struct or union holding it by value takes `holder_not_stated` below, and
+    data already of it, through a typedef or an array too, is refused as `differs`, naming that data, unless `replace:
+    true` lays it out again. One reached only through pointers completes. An empty type made any other way, by an import
+    or a script, or one with fields or constants, still takes `replace`.
+  - **A name that stands** with the same layout is `unchanged`, and nothing is written or journaled. With another layout
+    the call is refused as `differs`, its `reason` naming what differs, the sizes, the first field or the first of an
+    enum's constants, and `stood` gives the layout that stands; `replace: true` gives the type the stated
+    layout, and data already of that type follows it. Data that cannot grow, the bytes after it being taken, keeps its old
+    length, as `data_at` shows, and a `set_type` over those bytes is refused, naming that data, with nothing changed:
+    clearing them would let it take its new length over the place. `set_type` the data again to give it that length, or
+    give it a type no longer than it stands first.
+  - **A struct or union that holds the type** by value is stated with it. A replace that changes the type's length, or
+    its alignment where a packed struct or union holds it, is refused as `holder_not_stated` unless the same `cSource` states
+    every such holder too, and the refusal names each holder and field, and the holders of those in turn. Ghidra would
+    otherwise lay the holder out again by itself, cutting a field or growing past a stated size, and no line of the
+    journal would state that layout. So state the type and its holders together:
+    `struct Inner { int x; int z; }; struct Outer { struct Inner inner; int y; };` with `replace: true`. A replace that
+    keeps the type's length and alignment goes on, as does one of a type held only through a pointer.
+  - **A refusal is an answer:** `defined` is false, and `refusal` is `unknown_type`, `fields_overlap`, `past_size`,
+    `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
+  - **The journal line holds the definition,** so `replay_markup` states it again where the journal wrote it among the
+    `set_type` lines: a rebuilt store gets each type back as the call made it, before the data that names it, and a
+    `set_type` of `Rec6[16]` then lands as it did. A dry run counts a line that names a type the
+    replay makes as `applied` unchecked, as the type is not there to check it against, and its note says how many.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
@@ -584,35 +685,61 @@ since the reply is then that value's only record: what it wrote up to there is c
 goes on from there (D119).
 
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
-`applied`, `existing`, `conflict`, `failed`, `unmapped` and `refused`, each counted by kind, with a row only for what was not clean. Run it
-before deleting a store as well: on a program that already carries its journal, everything should come back `existing`, and anything else is
-what the store holds that the journal does not. With `dryRun` false it writes, and `save_program` keeps that. A second replay writes nothing.
-The reply's `completed` is false for a pass that stopped part way, and it counts no line after the stop. After such a pass, the next
-`open_program` still counts `before_last_import`, and its note says a replay has to complete.
+`applied`, `existing`, `conflict`, `failed`, `unmapped`, `refused` and `other_form`, each counted by kind, with a row only for what was not
+clean. Run it before deleting a store as well: on a program that already carries its journal, everything but the lines in another form
+should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
+and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false for a pass that stopped part way,
+and it counts no line after the stop. After such a pass, the next `open_program` still counts `before_last_import`, and its note
+says a replay has to complete.
 
-- **`conflict`** means the place holds a value the journal never recorded. `onConflict` says whose stands: `keep_journal`, the default, or
-  `keep_program`. A `set_type` reads its type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and
-  `detail` says from
+What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
+comes back as they left it, each place typed at the type and length they left and each type with the members they left, each
+bookmark and comment with its words where they left it, with no `failed` and no `conflict` row, and a second replay applies
+nothing. It replays only lines in this version's own form, the form its tools write; a line in another form is named by an
+`other_form` row and never applied (below).
+An address is the one the program reads: lines at `0x1000`, `1000`, `0x00001000` and `ram:1000`, where the program reads the four
+as one address, are lines at one place, of every kind, and the same offset in two address spaces is two places.
+The replay asks the program for its own print of each address before it writes, and an edit's line holds that print.
+A dry run counts what a wet one would, kind by kind, since
+everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
+makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
+
+- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it
+  never recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its
+  type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
   where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
   conflict, and
-  the later of the two lines stands.
+  the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
+  and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
+  again at every import (D187).
+- **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
+  step in the order it was written, as they were taken live. A type line every type of which a later line states again is counted
+  under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before every line
+  that states its type waits for the first of them. The replay first finds the longest run of lines from the journal's start whose
+  outcome the program holds: each type as the run's last line for it states it, a line of C source laid out around a type a later
+  line of the run states again, and each place as the run left it. Those lines are `existing`, so on a program that carries its
+  journal every line is, and the rest replay in order. A type line among them is `applied`, `conflict` where a type it states
+  stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code. A
+  `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
+  with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
+  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
+- **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
+  made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
+  words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
-- **A comment from a format 1 line** carries no slot, so a row says `slot_recovered` when its text was found, or `assumed` when it went on
-  `Eol`. A later
-  comment whose `old` holds those words replaced it, and nothing more is said. A later comment that does not leaves it `failed` with
-  `slot_ambiguous` when
-  no slot holds its words, and nothing is written, since they may be replaced words or another slot's. A `comment` call stating them in a
-  slot settles it.
-  So does a line appended by whoever learned the slot, from a store that still showed it, say:
-  `{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"1000","slot":"Pre"}`. The server writes no
-  such line and reads it from any `actor`: the comment then goes in that slot as if a line had stated it there. `address` is the
-  format 1 line's own: the two are read in one spelling, so `0x1000` meets `1000`, but `ram:1000` meets only a line written with
-  that space, and a correction that meets no format 1 comment does nothing and says nothing. `slot` takes one of the names
-  `comment` lists for its `commentType`, in any case; a slot that is no such name settles nothing.
+- **`other_form`** counts the lines in a form this version does not write, which a replay names and never applies, dry or
+  wet, on the program that carries the journal or on a rebuilt one. Its reason says which: `format_1`, a line with no `v`,
+  as 0.7.0 wrote every line; `other_format`, a line of another `v`; `other_kind`, a line of a kind no tool of this version
+  writes, as the `correction` line rc.1 and rc.2 documented, with or without `text`; and `missing_field`, an edit without a
+  field this version writes on every edit of its kind, `slot` on a comment, `type` and `category` on a bookmark and
+  `length` on a `set_type`, as the release candidates' `set_type` lines, `clear_data`'s in rc.2 among them, have no
+  `length`, with `detail` naming the field. Each row gives the line's kind, its address and `line`, its offset in `markup_history` read
+  unfiltered. Such a line stays in the journal as written. The markup it made is in the program it was made on, and
+  `transfer_markup` carries names and comments from there to another build.
 
 `transfer_markup` carries function names and comments from one open program to another build of it, where addresses moved and
 `replay_markup` has nothing to go by. It fingerprints both programs, makes every match before it carries anything, and writes

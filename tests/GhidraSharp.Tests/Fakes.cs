@@ -66,7 +66,7 @@ internal sealed class HappyFake : CurrentWireFake
     public override Task<OpenProgramReply> OpenProgram(OpenProgramRequest request, ServerCallContext context)
     {
         Opened = request;
-        return Task.FromResult(new OpenProgramReply
+        var reply = new OpenProgramReply
         {
             Success = true,
             ProgramName = "prog.bin",
@@ -77,11 +77,23 @@ internal sealed class HappyFake : CurrentWireFake
             Analyzed = false,
             FunctionsBeforeAnalysis = 7,
             PathInProject = request.ProjectPath.Length == 0 ? "" : "/older/prog.bin",
-        });
+        };
+        // Only on an open with no project, which the MCP server never makes: it refuses a program that has these.
+        if (request.ProjectPath.Length == 0)
+        {
+            reply.DisplacedBlocks.Add(new Protocol.DisplacedBlock { Name = "STM0", Address = "70000000", DefinedAddress = "f0000000" });
+            reply.DisplacedEntryPoints.Add(new Protocol.DisplacedEntryPoint { Label = "Reset", Address = "00010000", DefinedAddress = "00000000" });
+        }
+        return Task.FromResult(reply);
     }
 
-    public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context) =>
-        Task.FromResult(new OpenProgramReply
+    /// <summary>The last import as it was sent.</summary>
+    public CreateProjectRequest? Created { get; private set; }
+
+    public override Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+    {
+        Created = request;
+        return Task.FromResult(new OpenProgramReply
         {
             Success = true,
             ProgramName = "created.bin",
@@ -92,6 +104,7 @@ internal sealed class HappyFake : CurrentWireFake
             Analyzed = true,
             FunctionsBeforeAnalysis = 1,
         });
+    }
 
     public override Task<DecompileReply> DecompileFunction(DecompileRequest request, ServerCallContext context) =>
         Task.FromResult(request.AsEntry
@@ -110,6 +123,47 @@ internal sealed class HappyFake : CurrentWireFake
                 Signature = "void fn(void)",
                 EntryAddress = "00001000",
             });
+
+    /// <summary>The last flow body as it was asked for.</summary>
+    public FlowBodyRequest? FlowBodyAsked { get; private set; }
+
+    public override Task<FlowBodyReply> GetFlowBody(FlowBodyRequest request, ServerCallContext context)
+    {
+        FlowBodyAsked = request;
+        if (request.Address == "00001000")
+        {
+            return Task.FromResult(new FlowBodyReply { Success = true, HeldBy = "00001000" });
+        }
+        return Task.FromResult(new FlowBodyReply
+        {
+            Success = true,
+            Entry = "00002000",
+            Body = { new Protocol.AddressRange { Start = "00002000", End = "00002005" }, new Protocol.AddressRange { Start = "00002010", End = "00002011" } },
+            Size = 8,
+            Instructions =
+            {
+                new Protocol.Instruction
+                {
+                    Address = "00002000",
+                    Mnemonic = "bsr",
+                    Representation = "bsr 0x00003000",
+                    RawBytes = ByteString.CopyFrom(0xB7, 0xFE),
+                    Length = 2,
+                    MaskedRepresentation = "bsr ADDR",
+                    Operands = { new ListingOperand { Text = "0x00003000", IsAddress = true, FlowTarget = true, MaskedText = "ADDR" } },
+                },
+                new Protocol.Instruction
+                {
+                    Address = "00002010", Mnemonic = "rts", Representation = "rts", RawBytes = ByteString.CopyFrom(0x00, 0x0B), Length = 2, MaskedRepresentation = "rts",
+                },
+            },
+            DecodedInstructions = 1,
+            Calls = { "helper", "FUN_00004000" },
+            CallEntries = { "00003000", "00004000" },
+            Truncated = request.MaxInstructions == 2,
+            DecodingStopped = { new Protocol.DecodingStop { Address = "00002012", Reason = "Unable to resolve constructor" } },
+        });
+    }
 
     /// <summary>The last decode as it was sent.</summary>
     public DecodeInstructionsRequest? Decoded { get; private set; }
@@ -358,6 +412,14 @@ internal sealed class HappyFake : CurrentWireFake
                     FunctionEntry = $"align{request.Alignment}",
                     CodeUnit = "undefined",
                     CodeUnitStart = request.MinValue.ToString("x8", System.Globalization.CultureInfo.InvariantCulture),
+                    RunCount = request.Runs ? 3u : 0u,
+                    RunLast = request.Runs ? "00001008" : "",
+                    Referrers =
+                    {
+                        new Protocol.ValueReferrer { FromAddress = "00002004", ReferenceType = "READ", FunctionName = "loader", FunctionEntry = "00002000" },
+                        new Protocol.ValueReferrer { FromAddress = "00003000", ReferenceType = "DATA" },
+                    },
+                    ReferrerCount = 40,
                 },
                 new ValueMatch { Address = "00001010", Value = 7, Block = ".text", CodeUnit = "instruction", CodeUnitStart = "0000100e" },
             },
@@ -432,7 +494,7 @@ internal sealed class HappyFake : CurrentWireFake
     }
 
     public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(new ApplyDataTypeReply
+        Task.FromResult(request.DataType == "missing" ? new ApplyDataTypeReply { Error = "unknown data type: missing", UnknownType = true } : new ApplyDataTypeReply
         {
             Success = true,
             Data = Data().Data,
@@ -442,7 +504,7 @@ internal sealed class HappyFake : CurrentWireFake
         });
 
     public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(new PreviewDataTypeReply
+        Task.FromResult(request.DataType == "missing" ? new PreviewDataTypeReply { Error = "unknown data type: missing", UnknownType = true } : new PreviewDataTypeReply
         {
             Success = true,
             Replaced = "undefined4",
@@ -595,7 +657,60 @@ internal sealed class HappyFake : CurrentWireFake
             InstructionCount = 3,
             CarvedFrom = "00002000",
             DecodingStopped = { new Protocol.DecodingStop { Address = "00002046", Reason = "Unable to resolve constructor at 00002046 (flow from 00002044)" } },
+            InstructionSetBit = request.Address.EndsWith('1'),
         });
+
+    /// <summary>The last struct definition as it was asked for.</summary>
+    public DefineStructRequest? StructAsked { get; private set; }
+
+    public override Task<DefineStructReply> DefineStruct(DefineStructRequest request, ServerCallContext context)
+    {
+        StructAsked = request;
+        return Task.FromResult(request.Replace
+            ? new DefineStructReply
+            {
+                Success = true,
+                Changed = true,
+                DefinedTypes =
+                {
+                    new Protocol.DefinedType { Name = "Rec", Path = "/Rec", Kind = "Structure", Size = 6, Outcome = "replaced", Stood = "Structure of 4 bytes: 0 int a" },
+                    new Protocol.DefinedType { Name = "RecT", Path = "/RecT", Kind = "TypeDef", Size = 6, Outcome = "created" },
+                },
+            }
+            : new DefineStructReply
+            {
+                Success = true,
+                Refusal = "differs",
+                Reason = "a type of that name stands with another layout",
+                DefinedTypes = { new Protocol.DefinedType { Name = "Rec", Path = "/Rec", Kind = "Structure", Size = 6, Outcome = "differs" } },
+            });
+    }
+
+    /// <summary>The last table of pointers as it was asked for.</summary>
+    public DefinePointedFunctionsRequest? PointedAsked { get; private set; }
+
+    public override Task<DefinePointedFunctionsReply> DefinePointedFunctions(DefinePointedFunctionsRequest request, ServerCallContext context)
+    {
+        PointedAsked = request;
+        return Task.FromResult(new DefinePointedFunctionsReply
+        {
+            Success = true,
+            Changed = true,
+            Pointers =
+            {
+                new Protocol.SeedOutcome
+                {
+                    Kind = "pointer", Address = "00001000", Outcome = "created", Name = "FUN_00002040", CarvedFrom = "00002000", Target = "00002040",
+                    InstructionSetBit = true,
+                },
+                new Protocol.SeedOutcome
+                {
+                    Kind = "pointer", Address = "00001004", Outcome = "failed", Reason = "null_pointer", Detail = "the pointer at 00001004 is 0, an unused slot",
+                },
+                new Protocol.SeedOutcome { Kind = "pointer", Address = "00001008", Outcome = "existing", Name = "main", Target = "00003000" },
+            },
+        });
+    }
 
     public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
         Task.FromResult(new AnalyzeReply
@@ -615,6 +730,7 @@ internal sealed class HappyFake : CurrentWireFake
     public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context)
     {
         AlignmentSearched = request.Alignment;
+        var runs = request.Runs;
         return Task.FromResult(new FindBytesReply
         {
             Success = true,
@@ -624,6 +740,8 @@ internal sealed class HappyFake : CurrentWireFake
                 {
                     Address = "00001004", Block = ".text", FunctionName = "main", FunctionEntry = "00001000",
                     Bytes = ByteString.CopyFrom(1, 0xAB),
+                    RunCount = runs ? 29u : 0u,
+                    RunLast = runs ? "00001020" : "",
                 },
             },
             NextStart = "00001010",
@@ -648,6 +766,7 @@ internal sealed class HappyFake : CurrentWireFake
             Read = true,
             Write = false,
             Execute = true,
+            Volatile = true,
         });
         return Task.FromResult(reply);
     }
@@ -955,6 +1074,9 @@ internal sealed class FailingFake : CurrentWireFake
     public override Task<DecodeInstructionsReply> DecodeInstructions(DecodeInstructionsRequest request, ServerCallContext context) =>
         Task.FromResult(new DecodeInstructionsReply { Success = false, Error = Boom });
 
+    public override Task<FlowBodyReply> GetFlowBody(FlowBodyRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowBodyReply { Success = false, Error = Boom });
+
     public override Task<InstructionDetailReply> GetInstructionDetail(InstructionDetailRequest request, ServerCallContext context) =>
         Task.FromResult(new InstructionDetailReply { Success = false, Error = Boom });
 
@@ -984,6 +1106,12 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new DefineFunctionReply { Success = false, Error = Boom });
+
+    public override Task<DefineStructReply> DefineStruct(DefineStructRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefineStructReply { Success = false, Error = Boom });
+
+    public override Task<DefinePointedFunctionsReply> DefinePointedFunctions(DefinePointedFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new DefinePointedFunctionsReply { Success = false, Error = Boom });
 
     public override Task<AnalyzeReply> Analyze(AnalyzeRequest request, ServerCallContext context) =>
         Task.FromResult(new AnalyzeReply { Success = false, Error = Boom });

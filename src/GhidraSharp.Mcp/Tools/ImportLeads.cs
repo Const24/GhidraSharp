@@ -124,7 +124,7 @@ internal static class ImportLeads
                 fill++;
                 continue;
             }
-            var decoding = await client.DecodeInstructionsAsync(address, RunLength, null, ct).ConfigureAwait(false);
+            var decoding = await client.DecodeInstructionsAsync(address, RunLength, ct: ct).ConfigureAwait(false);
             if (decoding.Instructions.Count >= RunLength)
             {
                 runs++;

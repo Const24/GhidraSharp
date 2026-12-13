@@ -197,6 +197,7 @@ public sealed partial class GhidraClient
                 Start = range.Start,
                 Size = range.Size,
                 Permissions = range.Permissions,
+                Volatile = range.Volatile,
             };
             if (range.FileOffset is { } offset)
             {
@@ -217,7 +218,11 @@ public sealed partial class GhidraClient
                 ? (uint)t.Count
                 : throw new ArgumentOutOfRangeException(nameof(plan), $"the pointer table at {t.Address} has count {t.Count}"),
         }));
+        request.Context.AddRange(plan.Context.Select(ToWire));
     }
+
+    private static Protocol.ContextValue ToWire(ContextValue value) =>
+        new() { Register = value.Register, Value = value.Value, Start = value.Start ?? "", End = value.End ?? "" };
 
     private static string? NullIfEmpty(string text) => text.Length == 0 ? null : text;
 
@@ -243,22 +248,20 @@ public sealed partial class GhidraClient
         },
         InstructionCount = checked((long)reply.InstructionCount),
         PathInProject = NullIfEmpty(reply.PathInProject),
+        DisplacedBlocks =
+            [.. reply.DisplacedBlocks.Select(b => new DisplacedBlock { Name = b.Name, Address = b.Address, DefinedAddress = b.DefinedAddress })],
+        DisplacedEntryPoints =
+        [
+            .. reply.DisplacedEntryPoints.Select(e => new DisplacedEntryPoint
+            {
+                Label = e.Label, Address = e.Address, DefinedAddress = e.DefinedAddress,
+            }),
+        ],
         ImportReport = reply.ImportReport is not { } report ? null : new ImportReport
         {
             Warnings = [.. report.Warnings],
             Analyzers = [.. report.Analyzers.Select(a => new AnalyzerOutcome { Name = a.Name, Enabled = a.Enabled, Status = a.Status })],
-            Seeds = [.. report.Seeds.Select(s => new SeedOutcome
-            {
-                Kind = s.Kind,
-                Address = s.Address,
-                Outcome = s.Outcome,
-                Reason = NullIfEmpty(s.Reason),
-                Detail = NullIfEmpty(s.Detail),
-                Name = NullIfEmpty(s.Name),
-                CarvedFrom = NullIfEmpty(s.CarvedFrom),
-                ReplacedName = NullIfEmpty(s.ReplacedName),
-                Target = NullIfEmpty(s.Target),
-            })],
+            Seeds = [.. report.Seeds.Select(ToSeed)],
         },
     };
 
@@ -362,6 +365,21 @@ public sealed partial class GhidraClient
             FileBacked = b.FileBacked,
             Loaded = b.Loaded,
             Overlay = b.Overlay,
+            Volatile = b.Volatile,
         })];
     }
+
+    internal static SeedOutcome ToSeed(Protocol.SeedOutcome s) => new()
+    {
+        Kind = s.Kind,
+        Address = s.Address,
+        Outcome = s.Outcome,
+        Reason = NullIfEmpty(s.Reason),
+        Detail = NullIfEmpty(s.Detail),
+        Name = NullIfEmpty(s.Name),
+        CarvedFrom = NullIfEmpty(s.CarvedFrom),
+        ReplacedName = NullIfEmpty(s.ReplacedName),
+        Target = NullIfEmpty(s.Target),
+        InstructionSetBit = s.InstructionSetBit,
+    };
 }

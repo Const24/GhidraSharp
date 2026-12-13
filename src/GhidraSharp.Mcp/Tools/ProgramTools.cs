@@ -30,7 +30,7 @@ public sealed class ProgramTools
     [Description(
         "Open a binary (by content sha or path) and get a program_id for every other tool. The id stays " +
         "valid until you close it — keep it. Opening the same binary again returns the same id. A placement " +
-        "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile) that the binary's first " +
+        "(languageId, baseAddress, entryPoint, memoryPlan, analyzerOptions, seedFile, context) that the binary's first " +
         "import was not made with opens another import beside it, a program of its own with its own id, markup and " +
         "journal, and import_tag says its tag; stating it again reopens it, and stating nothing opens the first import. A " +
         "language, base or entry an import left to the container or the loader counts as what it came to, the value " +
@@ -77,7 +77,11 @@ public sealed class ProgramTools
             "no code. The base belongs to the individual image: two " +
             "kernels from one product routinely load at different addresses, and at the wrong one the " +
             "import succeeds and analyzes to almost nothing rather than failing. Establish it from the " +
-            "image itself — the base where the most of its own 32-bit words point back inside it. placementFrom " +
+            "image itself — the base where the most of its own 32-bit words point back inside it. The base moves the " +
+            "image alone: the blocks, labels and entry points the processor's definition places stay at the processor's " +
+            "addresses, and analysis starts at the base or entryPoint. Where else the image's code starts is said by a " +
+            "code row of seedFile, one for each slot of a table of branches such as classic ARM's vectors, a pointers " +
+            "row for a table of addresses, or define_pointed_functions on the open program. placementFrom " +
             "takes another import's base where this is not stated, and its reply says so under placement_taken.")]
         string? baseAddress = null,
         [Description(
@@ -91,7 +95,10 @@ public sealed class ProgramTools
             "read literal pools or jump tables in it as constants. Mark only what you know, since bytes that differ " +
             "between builds, marked read-only, get folded into constants too. An unmapped range is a window with no " +
             "bytes, or with fileOffset those file bytes placed there; windows do not help find code, and one reaching " +
-            "the last address of the space draws a warning. Anything else refuses the import.")]
+            "the last address of the space draws a warning. volatile:true on an entry says its bytes change without the " +
+            "program writing them, as a peripheral register's do: the decompiler then keeps every read and write there, " +
+            "where a loop waiting on a register otherwise reads as one that never ends and the code after it is dropped. " +
+            "Anything else refuses the import.")]
         IReadOnlyList<MemoryPlanEntry>? memoryPlan = null,
         [Description(
             "Analyzer name to true or false, for this import. An unknown name refuses the import, and the refusal " +
@@ -103,10 +110,22 @@ public sealed class ProgramTools
             "one after analysis, highest first, for code it decoded and no function covers, and its name also goes on a " +
             "function analysis found there. pointers reads that many code pointers from the address on, such as a " +
             "vector table, and does both for each, in the instruction set the pointer's low bit names where the " +
-            "language has one (ARM Thumb). A seed that fails is a row in the reply. Omitted, " +
+            "language has one (ARM Thumb). No table is read unless a row states it: one that code installs at run " +
+            "time, or that analysis did not take for pointers, needs its own row, or define_pointed_functions once " +
+            "the program is open. A seed that fails is a row in the reply. Omitted, " +
             "<journal root>/<sha>.seeds.tsv is used at an import if it exists, and <sha>-<import_tag>.seeds.tsv at any " +
             "import after the first.")]
         string? seedFile = null,
+        [Description(
+            "Values for fields of the language's context register, set before anything is decoded: each entry is a register, " +
+            "a value, and start and end (end included) or neither for everywhere the program has memory. For code in an " +
+            "instruction set that a bit of the context names and no language variant starts in: PowerPC VLE is vle 1 under " +
+            "a VLE language, which otherwise decodes as plain PowerPC and finds almost no code. Where a language variant " +
+            "says it, as ARM:LE:32:Cortex says Thumb, name the variant instead. A register the language's context " +
+            "register has no field of, in the language's own spelling and case, refuses the import, and the refusal lists the " +
+            "fields; so does a value past the field's width, and that refusal names the width. An entry for a range stands over one for everywhere, and two for one " +
+            "register may not overlap.")]
+        IReadOnlyList<ContextEntry>? context = null,
         [Description(
             "Open a read-only copy of the program's project rather than the project itself, for one another process holds " +
             "open: what that process last saved, without waiting for it to let go. Changes it has not saved are not in the " +
@@ -138,9 +157,9 @@ public sealed class ProgramTools
             "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
             "takes no plan. The base comes with the plan, whose ranges are addresses, though a base belongs to each image: " +
             "state baseAddress where this image runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image " +
-            "and are not taken. It is the same import as one stating those values by hand, and the reply says the language, " +
-            "base and plan it has, and under placement_taken which of them were taken, with a note when the base came from " +
-            "another image.")]
+            "and are not taken, nor is context. It is the same import as one stating those values by hand, and the reply " +
+            "says the language, base and plan it has, and under placement_taken which of them were taken, with a note when " +
+            "the base came from another image.")]
         string? placementFrom = null,
         CancellationToken ct = default)
     {
@@ -150,6 +169,8 @@ public sealed class ProgramTools
                 ? "a separate copy is one that nothing saves, so it opens read-only; drop writable or separateCopy"
                 : "a snapshot is a copy that nothing saves, so it opens read-only; drop writable or snapshot");
         }
+        // A context value the wire cannot carry is refused here, by its entry, before a server starts for the import.
+        _ = ContextEntry.ToValues(context);
         if (asImported && (writable || snapshot || separateCopy))
         {
             throw new McpException(writable
@@ -187,6 +208,7 @@ public sealed class ProgramTools
             MemoryPlan = memoryPlan,
             AnalyzerOptions = analyzerOptions,
             SeedFile = seedFile,
+            Context = context is null or { Count: 0 } ? null : context,
         };
         var opened = asImported
             ? new SessionManager.Opened(await sessions.OpenAsImportedAsync(program, spec, ct).ConfigureAwait(false), MadeWritable: false)
@@ -258,6 +280,7 @@ public sealed class ProgramTools
             },
             analyzer_options = s.Import?.AnalyzerOptions,
             seeds_sha256 = s.Import?.SeedsSha256,
+            context = ContextEntry.Reply(s.Import?.Context),
             functions = functions?.Count,
             external_functions = imports?.Count(i => i.IsFunction),
             not_counted = counted ? null : NotCountedUnderAScript,
@@ -483,6 +506,7 @@ public sealed class ProgramTools
             language = s.Language,
             base_address = s.ImageBase,
             entry_point = s.Import?.EntryPoint,
+            context = ContextEntry.Reply(s.Import?.Context),
             analyzed_under = AnalyzedUnder(s),
             running_under = RunningUnder(s),
             // Suspended is not closed: the id still works, the next call through it just pays a few
@@ -528,6 +552,7 @@ public sealed class ProgramTools
                 memory_plan = MemoryPlanEntry.Reply(e.Import.MemoryPlan),
                 analyzer_options = e.Import.AnalyzerOptions,
                 seeds_sha256 = e.Import.SeedsSha256,
+                context = ContextEntry.Reply(e.Import.Context),
                 imported_at = e.ImportedBy?.At,
                 imported_by = e.ImportedBy is not { } by ? null : new
                 {
@@ -590,7 +615,8 @@ public sealed class ProgramTools
     [Description(
         "List the program's memory blocks/sections: for each, its name, address range, size, permissions, and whether " +
         "it has bytes (initialized), holds bytes of the imported file (file_backed), is in the running program's " +
-        "address space (loaded), and shares its addresses with another block in a space of its own (overlay).")]
+        "address space (loaded), shares its addresses with another block in a space of its own (overlay), and is marked " +
+        "as changing without the program writing it (volatile), which a memoryPlan entry states at import.")]
     public static async Task<object> MemoryMap(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -612,6 +638,7 @@ public sealed class ProgramTools
             file_backed = b.FileBacked,
             loaded = b.Loaded,
             overlay = b.Overlay,
+            @volatile = b.Volatile,
         }).ToList();
     }
 }

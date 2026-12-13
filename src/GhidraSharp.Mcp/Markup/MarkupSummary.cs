@@ -17,7 +17,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Unsaved">Edits since the last writable open with no save after them.</param>
 /// <param name="Lost">Edits since the last import that no save reached before the next writable open.</param>
 /// <param name="SaveUnknown">Edits since the last import that no line says a save reached or missed: format 1 recorded no saves, and a save attempt with no save after it may have landed.</param>
-/// <param name="BeforeLastImport">Edits above the last import, which this project does not hold until a replay that completes puts them back.</param>
+/// <param name="BeforeLastImport">Edits in this version's form above the last import, which this project does not hold until a replay that completes puts them back. One in another form is not among them: a replay never applies it.</param>
 /// <param name="Replayed">Edits replays have written into this project since its import, applied or kept over a conflict; they count as unsaved until a save.</param>
 /// <param name="FreshlyImported">The project was imported after everything on record.</param>
 /// <param name="DamagedLines">Lines that could not be read, and may have been edits.</param>
@@ -83,7 +83,7 @@ internal sealed record MarkupSummary(
     internal static MarkupSummary Of(
         IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
     {
-        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0;
+        int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
@@ -113,6 +113,7 @@ internal sealed record MarkupSummary(
                 edits++;
                 sinceImport++;
                 last = entry.Timestamp;
+                otherFormEdits += OtherForm.Of(entry) is null ? 0 : 1;
                 if (entry.Version == 1)
                 {
                     format1Edits++;
@@ -194,14 +195,15 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
+            Describe(edits, format1Edits, otherFormEdits, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
             analyses,
             unrecorded);
 
         void StartImport()
         {
             imported = true;
-            beforeImport = edits;
+            // What a replay puts back: one in another form it names and never applies, and the note counts that apart.
+            beforeImport = edits - otherFormEdits;
             replayCutOff = false;
             replayed = 0;
             sinceImport = 0;
@@ -244,7 +246,7 @@ internal sealed record MarkupSummary(
             : null;
 
     private static string Describe(
-        int edits, int format1Edits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
+        int edits, int format1Edits, int otherFormEdits, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
         int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
@@ -282,11 +284,12 @@ internal sealed record MarkupSummary(
         }
         if (format1Edits > 0)
         {
-            note.Append(" On a v:1 row, old_captured:false means the replaced value was not recorded, not that nothing was there.");
+            note.Append(" A v:1 row's comment or bookmark names no slot or category, and a v:1 bookmark with no old replaced none or one with no note.");
         }
         if (fresh)
         {
-            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left, and replay_markup puts it back.");
+            note.Append(" This project was imported after all of it, so none of that markup is in it: the journal is what is left, and replay_markup puts it back")
+                .Append(otherFormEdits > 0 ? ", but for the edits in another form." : ".");
         }
         else if (beforeImport > 0)
         {
@@ -296,6 +299,10 @@ internal sealed record MarkupSummary(
                     ? "Edits from before the last import, which the last replay_markup stopped part way through putting back, so some may not be in this project until a replay_markup completes"
                     : "Edits from before the last import, which are not in this project until replay_markup puts them back",
                 beforeImport);
+        }
+        if (otherFormEdits > 0)
+        {
+            Count(note, "Edits in a form this version does not write, 0.7.0's or a shape no tool of it writes, which replay_markup names by a row and never applies", otherFormEdits);
         }
         if (replayed > 0)
         {

@@ -174,11 +174,11 @@ public sealed class ToolsListTests
     private static readonly string[] Listed =
     [
         "analyze", "anchors", "bookmark", "call_arguments", "call_graph", "clear_data", "close_program", "comment", "compare_bytes", "data_at",
-        "data_type", "decode", "decompile", "decompile_all", "define_function", "exports", "field_access", "find_bytes", "find_strings",
-        "find_undefined_code", "find_values", "flow_gaps", "function", "function_fingerprint", "function_fingerprints", "imports",
-        "instruction_census", "instruction_detail", "list_bookmarks", "list_comments", "list_data", "list_functions", "list_languages",
-        "list_programs", "list_store", "list_symbols", "listing", "markup_history", "memory_map", "open_program", "read_bytes",
-        "read_string", "rename", "replay_markup", "resources",
+        "data_type", "decode", "decompile", "decompile_all", "define_function", "define_pointed_functions", "define_struct", "exports",
+        "field_access", "find_bytes", "find_strings", "find_undefined_code", "find_values", "flow_gaps", "function",
+        "function_fingerprint", "function_fingerprints", "imports", "instruction_census", "instruction_detail", "list_bookmarks",
+        "list_comments", "list_data", "list_functions", "list_languages", "list_programs", "list_store", "list_symbols", "listing",
+        "markup_history", "memory_map", "open_program", "read_bytes", "read_string", "rename", "replay_markup", "resources",
         "save_program", "server_info", "set_type", "survey_program", "transfer_markup", "verify_image", "xrefs",
     ];
 
@@ -229,6 +229,8 @@ public sealed class ToolsListTests
         ["decompile"] = Reads,
         ["decompile_all"] = new(false, false, true, false),
         ["define_function"] = new(false, true, true, false),
+        ["define_pointed_functions"] = new(false, true, true, false),
+        ["define_struct"] = new(false, true, true, false),
         ["exports"] = Reads,
         ["field_access"] = Reads,
         ["find_bytes"] = Reads,
@@ -477,6 +479,22 @@ public sealed class ToolsListTests
         Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
     }
 
+    // function_fingerprint refused asEntry as an option it does not have, where decompile takes it.
+    [Fact]
+    public async Task Function_fingerprint_takes_asEntry()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync(
+            "function_fingerprint",
+            new Dictionary<string, object?> { ["programId"] = "no_such_program", ["address"] = "0x1000", ["asEntry"] = true },
+            cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("has no option", Text(reply), StringComparison.Ordinal);
+        Assert.Contains("no program", Text(reply), StringComparison.Ordinal);
+    }
+
     // An entry of an option dropped a field it does not have, as the tool drops an option: file_offset, which is how a reply
     // spells the field (D55), left an unmapped range with no bytes.
     [Fact]
@@ -491,6 +509,79 @@ public sealed class ToolsListTests
         Assert.Contains("'file_offset' in memoryPlan[0]", text, StringComparison.Ordinal);
         Assert.Contains("fileOffset", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task A_volatile_that_is_no_boolean_is_refused_and_a_boolean_gets_through()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync("open_program", OpenStatingVolatileAs("\"yes\""), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.DoesNotContain("no_such_program", Text(reply), StringComparison.Ordinal);
+
+        reply = await client.CallToolAsync("open_program", OpenStatingVolatileAs("true"), cancellationToken: Ct);
+        Assert.True(reply.IsError);
+        Assert.Contains("no_such_program", Text(reply), StringComparison.Ordinal);
+    }
+
+    // A context value past 2^63-1 failed in the deserializer, naming a type and a JSON path, before any refusal of ours ran.
+    // Written with a fraction or an exponent, or past a signed 128-bit value, a number still fails there, as the value's
+    // description says.
+    [Fact]
+    public async Task A_context_value_in_digits_binds_as_a_signed_128_bit_number_and_one_the_wire_cannot_carry_is_refused_by_its_entry()
+    {
+        await using var client = await StartAsync();
+        var decode = (await client.ListToolsAsync(cancellationToken: Ct)).Single(t => t.Name == "decode");
+        var value = Properties(decode).GetProperty("context").GetProperty("items").GetProperty("properties").GetProperty("value");
+        Assert.Equal("integer", value.GetProperty("type").GetString());
+
+        async Task<string> CalledWithAsync(string tool, string number)
+        {
+            var arguments = new Dictionary<string, object?>
+            {
+                ["context"] = JsonElement.Parse($$"""[{"register": "vle", "value": {{number}}}]"""),
+            };
+            if (tool == "decode")
+            {
+                arguments["programId"] = "no_such_program";
+                arguments["address"] = "0x0";
+            }
+            else
+            {
+                arguments["program"] = "no_such_program";
+            }
+            var reply = await client.CallToolAsync(tool, arguments, cancellationToken: Ct);
+            Assert.True(reply.IsError);
+            return Text(reply);
+        }
+
+        // The widest value the wire carries binds, and the call goes on to fail on the program it names.
+        Assert.Contains("no_such_program", await CalledWithAsync("decode", "18446744073709551615"), StringComparison.Ordinal);
+        Assert.Contains("no_such_program", await CalledWithAsync("open_program", "18446744073709551615"), StringComparison.Ordinal);
+        foreach (var tool in new[] { "decode", "open_program" })
+        {
+            Assert.Contains("context entry 'vle': value 18446744073709551616 is past 64 bits", await CalledWithAsync(tool, "18446744073709551616"), StringComparison.Ordinal);
+            Assert.Contains("context entry 'vle': value -1 is below zero", await CalledWithAsync(tool, "-1"), StringComparison.Ordinal);
+            // The bound the description and the decision state: 2^127-1 reaches the entry, and 2^127 and 1e3 do not.
+            Assert.Contains(
+                "context entry 'vle': value 170141183460469231731687303715884105727 is past 64 bits",
+                await CalledWithAsync(tool, "170141183460469231731687303715884105727"),
+                StringComparison.Ordinal);
+            foreach (var unread in new[] { "170141183460469231731687303715884105728", "1e3", "1.0" })
+            {
+                var said = await CalledWithAsync(tool, unread);
+                Assert.Contains("$[0].value", said, StringComparison.Ordinal);
+                Assert.DoesNotContain("context entry", said, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    private static Dictionary<string, object?> OpenStatingVolatileAs(string json) => new()
+    {
+        ["program"] = "no_such_program",
+        ["memoryPlan"] = JsonElement.Parse(
+            $$"""[{"name": "io", "start": "0xffffe000", "size": "0x100", "permissions": "rw", "volatile": {{json}}}]"""),
+    };
 
     private static Dictionary<string, object?> OpenStatingAnEntryWith(string offsetName) => new()
     {

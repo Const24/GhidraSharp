@@ -239,6 +239,16 @@ class GhidraSharpServiceImplTest {
         assertEquals("a2", m.getFunctionEntry());
         assertEquals("undefined", m.getCodeUnit());
         assertEquals("ffff8000", m.getCodeUnitStart());
+        assertEquals(0L, m.getRunCount());
+        assertEquals("", m.getRunLast());
+        assertEquals(5, m.getReferrerCount());
+        assertEquals("00002004", m.getReferrers(0).getFromAddress());
+        assertEquals("READ", m.getReferrers(0).getReferenceType());
+        assertEquals("loader", m.getReferrers(0).getFunctionName());
+        assertEquals("00002000", m.getReferrers(0).getFunctionEntry());
+        ValueMatch run = stub.findValues(FindValuesRequest.newBuilder().setRuns(true).build()).getMatches(0);
+        assertEquals(3L, run.getRunCount());
+        assertEquals("00001008", run.getRunLast());
         assertEquals("9", r.getNextStart());
         assertEquals(16L, r.getSearchedBytes());
         assertEquals(".text", r.getSearchedBlocks(0).getName());
@@ -331,6 +341,11 @@ class GhidraSharpServiceImplTest {
         assertTrue(named.getError().contains("as_entry"), named.getError());
     }
 
+    private static io.github.const24.ghidrasharp.server.engine.GhidraEngine.ContextValue stated(
+            String register, long value, String start, String end) {
+        return new io.github.const24.ghidrasharp.server.engine.GhidraEngine.ContextValue(register, value, start, end);
+    }
+
     @Test
     void decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop() {
         DecodeInstructionsReply r = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
@@ -347,9 +362,47 @@ class GhidraSharpServiceImplTest {
         assertEquals("FALL_THROUGH", row.getFlow());
         assertEquals("undefined", row.getInListing());
 
-        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder().setAddress("00001000").build());
+        assertEquals(List.of(), engine.decodeContext);
+
+        DecodeInstructionsReply own = stub.decodeInstructions(DecodeInstructionsRequest.newBuilder()
+                .setAddress("00001000")
+                .addContext(ContextValue.newBuilder().setRegister("vle").setValue(1))
+                .addContext(ContextValue.newBuilder().setRegister("mode").setValue(-1L).setStart("1000").setEnd("1fff"))
+                .build());
         assertEquals("SuperH:BE:32:SH-2", own.getLanguageId());
         assertEquals("undecodable", own.getStopReason());
+        // The value is unsigned on the wire and the engine reads the same 64 bits as unsigned.
+        assertEquals(
+                List.of(stated("vle", 1, "", ""), stated("mode", -1L, "1000", "1fff")),
+                engine.decodeContext);
+    }
+
+    @Test
+    void getFlowBody_passes_its_request_and_maps_the_body_its_instructions_calls_and_stops() {
+        FlowBodyReply r = stub.getFlowBody(FlowBodyRequest.newBuilder().setAddress("00002000").setMaxInstructions(40).build());
+        assertTrue(r.getSuccess());
+        assertEquals(40, engine.flowBodyMaxInstructions);
+        assertEquals("", r.getHeldBy());
+        assertEquals("00002000", r.getEntry());
+        assertEquals(2, r.getBodyCount());
+        assertEquals("00002010", r.getBody(1).getStart());
+        assertEquals("00002011", r.getBody(1).getEnd());
+        assertEquals(8L, r.getSize());
+        assertEquals(1, r.getDecodedInstructions());
+        assertEquals(List.of("helper"), r.getCallsList());
+        assertEquals(List.of("00003000"), r.getCallEntriesList());
+        assertTrue(r.getTruncated());
+        assertEquals("00002012", r.getDecodingStopped(0).getAddress());
+        assertEquals("Unable to resolve constructor", r.getDecodingStopped(0).getReason());
+        Instruction row = r.getInstructions(0);
+        assertEquals("bsr ADDR", row.getMaskedRepresentation());
+        assertEquals(2, row.getRawBytes().size());
+        assertTrue(row.getOperands(0).getFlowTarget());
+
+        FlowBodyReply held = stub.getFlowBody(FlowBodyRequest.newBuilder().setAddress("00001000").build());
+        assertTrue(held.getSuccess());
+        assertEquals("00001000", held.getHeldBy());
+        assertEquals(0, held.getInstructionsCount());
     }
 
     @Test
@@ -458,6 +511,65 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineFunction_says_when_the_low_bit_named_the_instruction_set() {
+        assertTrue(stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("00002041").build()).getInstructionSetBit());
+        assertFalse(stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("00002040").build()).getInstructionSetBit());
+    }
+
+    @Test
+    void defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type() {
+        DefineStructReply refused = stub.defineStruct(DefineStructRequest.newBuilder()
+                .setName("Rec")
+                .addFields(StructFieldSpec.newBuilder().setOffset(4).setType("short").setName("c"))
+                .setSize(6)
+                .setCheckOnly(true)
+                .build());
+        assertEquals("Rec|[StructFieldSpec[offset=4, type=short, name=c]]|6||[]|false|true", engine.structAsked);
+        assertTrue(refused.getSuccess());
+        assertEquals("differs", refused.getRefusal());
+        assertEquals("a type of that name stands with another layout", refused.getReason());
+        assertFalse(refused.getChanged());
+        assertEquals("differs", refused.getDefinedTypes(0).getOutcome());
+        assertEquals("Structure of 4 bytes: 0 int a", refused.getDefinedTypes(0).getStood());
+
+        DefineStructReply made = stub.defineStruct(
+                DefineStructRequest.newBuilder().setCSource("struct Rec { short a; };").addKeepStanding("/Rec").setReplace(true).build());
+        assertEquals("|[]|0|struct Rec { short a; };|[/Rec]|true|false", engine.structAsked);
+        assertEquals("", made.getRefusal());
+        assertTrue(made.getChanged());
+        assertEquals(2, made.getDefinedTypesCount());
+        DefinedType alias = made.getDefinedTypes(1);
+        assertEquals("RecT", alias.getName());
+        assertEquals("/RecT", alias.getPath());
+        assertEquals("TypeDef", alias.getKind());
+        assertEquals(6, alias.getSize());
+        assertEquals("created", alias.getOutcome());
+        assertEquals("", alias.getStood());
+    }
+
+    @Test
+    void definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer() {
+        DefinePointedFunctionsReply r = stub.definePointedFunctions(
+                DefinePointedFunctionsRequest.newBuilder().setAddress("00001000").setCount(2).build());
+        assertTrue(r.getSuccess());
+        assertEquals(2, engine.pointedCount);
+        assertTrue(r.getChanged());
+        assertEquals(2, r.getPointersCount());
+        SeedOutcome made = r.getPointers(0);
+        assertEquals("pointer", made.getKind());
+        assertEquals("00001000", made.getAddress());
+        assertEquals("created", made.getOutcome());
+        assertEquals("FUN_00002040", made.getName());
+        assertEquals("00002000", made.getCarvedFrom());
+        assertEquals("00002040", made.getTarget());
+        assertTrue(made.getInstructionSetBit());
+        SeedOutcome unused = r.getPointers(1);
+        assertEquals("failed", unused.getOutcome());
+        assertEquals("null_pointer", unused.getReason());
+        assertFalse(unused.getInstructionSetBit());
+    }
+
+    @Test
     void defineFunction_maps_where_decoding_stopped() {
         DefineFunctionReply r = stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("0x2040").build());
         assertEquals(1, r.getDecodingStoppedCount());
@@ -489,9 +601,13 @@ class GhidraSharpServiceImplTest {
         FindBytesReply r = stub.findBytes(FindBytesRequest.newBuilder()
                 .setPattern(com.google.protobuf.ByteString.copyFrom(new byte[] {1, 2}))
                 .setAlignment(4)
+                .setRuns(true)
                 .build());
         assertTrue(r.getSuccess());
         assertEquals(4, engine.findBytesAlignment);
+        assertTrue(engine.findBytesRuns);
+        assertEquals(29L, r.getMatches(0).getRunCount());
+        assertEquals("00001020", r.getMatches(0).getRunLast());
         assertEquals("main", r.getMatches(0).getFunctionName());
         assertEquals(com.google.protobuf.ByteString.copyFrom(new byte[] {1, (byte) 0xAB}), r.getMatches(0).getBytes());
         assertEquals("00001010", r.getNextStart());
@@ -516,6 +632,7 @@ class GhidraSharpServiceImplTest {
         assertTrue(b.getRead());
         assertFalse(b.getWrite());
         assertTrue(b.getExecute());
+        assertTrue(b.getVolatile());
     }
 
     @Test
@@ -570,6 +687,14 @@ class GhidraSharpServiceImplTest {
 
         assertEquals("cd".repeat(32), engine.openProgramSha256);
         assertEquals("/older/prog.bin", r.getPathInProject());
+        assertEquals(1, r.getDisplacedBlocksCount());
+        assertEquals("STM0", r.getDisplacedBlocks(0).getName());
+        assertEquals("70000000", r.getDisplacedBlocks(0).getAddress());
+        assertEquals("f0000000", r.getDisplacedBlocks(0).getDefinedAddress());
+        assertEquals(1, r.getDisplacedEntryPointsCount());
+        assertEquals("Reset", r.getDisplacedEntryPoints(0).getLabel());
+        assertEquals("00010000", r.getDisplacedEntryPoints(0).getAddress());
+        assertEquals("00000000", r.getDisplacedEntryPoints(0).getDefinedAddress());
         assertEquals("/created.bin", stub.createProject(CreateProjectRequest.getDefaultInstance()).getPathInProject());
     }
 
@@ -755,10 +880,13 @@ class GhidraSharpServiceImplTest {
                 .setProjectName("prog")
                 .addMemoryPlan(MemoryRange.newBuilder().setName("code").setStart("1000").setSize(16).setPermissions("rx"))
                 .addMemoryPlan(MemoryRange.newBuilder().setName("copy").setStart("8000").setSize(16).setFileOffset(0).setPermissions("r"))
+                .addMemoryPlan(MemoryRange.newBuilder().setName("io").setStart("f000").setSize(16).setPermissions("rw").setVolatile(true))
                 .putAnalyzerOptions("Toy Analyzer", false)
                 .addCodeSeeds("1040")
                 .addFunctionSeeds(FunctionSeed.newBuilder().setAddress("1020").setName("named"))
                 .addPointerTables(PointerTable.newBuilder().setAddress("0").setCount(9))
+                .addContext(ContextValue.newBuilder().setRegister("vle").setValue(1))
+                .addContext(ContextValue.newBuilder().setRegister("TMode").setValue(0).setStart("1000").setEnd("100f"))
                 .build());
 
         var plan = engine.createProjectPlan;
@@ -766,10 +894,15 @@ class GhidraSharpServiceImplTest {
         // Offset 0 is an offset, and absent is none, which only presence on the wire can tell apart.
         assertEquals(null, plan.memoryPlan().get(0).fileOffset());
         assertEquals(0L, plan.memoryPlan().get(1).fileOffset());
+        assertFalse(plan.memoryPlan().get(1).isVolatile());
+        assertTrue(plan.memoryPlan().get(2).isVolatile());
         assertEquals(false, plan.analyzerOptions().get("Toy Analyzer"));
         assertEquals("1040", plan.codeSeeds().get(0));
         assertEquals("named", plan.functionSeeds().get(0).name());
         assertEquals(List.of("0", 9), List.of(plan.pointerTables().get(0).address(), plan.pointerTables().get(0).count()));
+        assertEquals(
+                List.of(stated("vle", 1, "", ""), stated("TMode", 0, "1000", "100f")),
+                plan.context());
 
         assertEquals(40L, reply.getInstructionCount());
         assertEquals("a warning", reply.getImportReport().getWarnings(0));
@@ -802,5 +935,18 @@ class GhidraSharpServiceImplTest {
         assertEquals("undefined4", r.getReplaced());
         assertEquals("instruction", r.getDisplaced());
         assertEquals("00003002", r.getFirstInstruction());
+        assertFalse(r.getUnknownType());
+    }
+
+    @Test
+    void a_type_no_name_resolves_is_told_apart_from_the_other_refusals() {
+        ApplyDataTypeReply applied = stub.applyDataType(
+                ApplyDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("missing").build());
+        PreviewDataTypeReply previewed = stub.previewDataType(
+                PreviewDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("missing").build());
+        assertFalse(applied.getSuccess());
+        assertTrue(applied.getUnknownType());
+        assertFalse(previewed.getSuccess());
+        assertTrue(previewed.getUnknownType());
     }
 }

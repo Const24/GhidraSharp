@@ -5320,3 +5320,638 @@ addresses the decompiler's final operations come from.
 - **What would change this.** A rule that tells a dead write from one the decompiler folded into a later operation, as from
   the decompiler's own def-use of the register, or a list per processor of the instructions that load a control register.
   Neither was measured.
+
+## D-A2-1 — a memory plan entry can say its bytes are volatile
+
+**Accepted.** A `memoryPlan` entry takes `volatile: true`, the server sets the block's volatile flag as it applies the
+plan, and `memory_map` reports the flag for every block.
+
+- **What it cures.** Ghidra's decompiler takes memory as changing only when the program writes it. On a block of
+  peripheral registers that is false, and two shapes lose code. A wait `first = *reg; do {} while (*reg == first)`
+  comes out as `do { } while( true )` under "Do nothing block with infinite loop", its exit removed as unreachable.
+  A write to a register from a function that never returns is dropped once the pool holding the register's address is
+  read-only, which is the plan `using.md` recommends for code. With the block volatile both keep their reads and
+  writes. `ImportPlanIntegrationTests` holds the two shapes on a hand-written SH-2 image, with the unmarked plan as the
+  control.
+- **On the plan and nowhere else.** Ghidra reads volatility from the language's own ranges or from the block
+  (`MappedEntry.getMutabilityOfAddress`), and a block edit after import is what D128 rejected: it is outside the
+  import's identity, and analysis has already run without it. So the flag is a field of the plan entry, through the
+  proto's `MemoryRange`, and part of the placement an import is found by.
+- **Unset and `false` are one plan.** The canonical form leaves the field out unless it is true, so a plan stated
+  before the field existed keeps its text, its tag and its store entry, and `volatile: false` reopens that import
+  rather than making a third. `ImportTagTests` holds a tag hashed from the text a 0.8.0 candidate's store wrote, before
+  `volatile` and `context` existed.
+- **Only ever set.** A range the plan carves or makes starts out not volatile, and a plan cannot name a block the
+  processor's definition made, so there is no flag to clear.
+- **Not built: volatility of one data item.** A mutability setting on a defined datum does the same for one register,
+  and could follow on `set_type`. The block form answers the case measured, and a register block is what a caller
+  knows from a datasheet's memory map.
+
+## D-A2-2 — an import whose base moved the processor's blocks keeps its key and is refused, naming the re-import
+
+**Accepted.** Until 0.8.0 a raw import with a `baseAddress` moved the blocks its language's definition places along with
+the image (B-A2-1). The fix changes what an import under an existing key produces, and the store still holds the programs
+made the old way. `open_program` refuses one of those, and the refusal names the way out.
+
+- **Told by the program, not by a version.** The server compares each block of the processor's definition with where
+  the definition places it and reports the ones that sit exactly one image base away (`displaced_blocks` in the open
+  reply). A candidate of 0.8.0 imported the old way as much as 0.7.x did, and an `.import` record's server version
+  cannot tell them apart; the blocks can. An import at base 0, or under a language that places no blocks and names no
+  entry points, has nothing displaced and opens as it always did.
+- **Entry points too, under a language that places no blocks.** The old move took the processor's entry points along
+  and left their labels, pinned outside any block of the processor's, where the definition has them. So under ARM and
+  every other language whose definition names entry points, the old import's analysis started at the image's words one
+  base away, and an import under the same key now starts elsewhere (B-A2-1): reusing the entry would answer with what the
+  key no longer makes. The server reports each entry point of the definition that sits one base away while none sits
+  where the definition has it (`displaced_entry_points`), which no import made since leaves, and `open_program` refuses
+  such an entry the same way, naming the entry point and the way to start analysis at the image's words again.
+- **A refusal, and the key stays.** Rejected: a new key for raw imports with a base. It would move every such import
+  to a new `program_id`, markup and journal, the many under languages with no blocks of their own among them, to
+  mark the few that are wrong. Rejected too: opening it with a notice. Every answer about the processor's own
+  addresses would carry another block's names, which is the wrong result a caller cannot see, and a notice on one
+  reply does not reach the calls after it.
+- **The way out is the store's own.** The refusal names one displaced block, where it is and where the processor has
+  it, how many more there are, and the entry's folder. Moved out of the store, the same placement imports afresh
+  under the same key, as any wiped entry does, and `replay_markup` puts the journal's edits back (D86).
+  `ImportPlanIntegrationTests` makes such a program by moving the base of an import after the fact, as the old
+  server did, and holds the refusal and the re-import.
+- **Every path that opens a store entry refuses,** a snapshot and a separate copy too: they read the same program.
+  The program is closed before the refusal is thrown, so the project's lock does not outlast it.
+
+## D-A2-3 — a search gives matches that follow one another as one run, counted on the server
+
+**Accepted.** `find_bytes` resumes one address after each hit, so a pattern of one byte value matches a fill of that
+value at every address: 32 bytes of `FF` are 29 matches of `FF FF FF FF`, and a 64 KiB erased region is 64 pages of a
+thousand rows. Each row is a true match, and `alignment`, `start` and `end` were the only ways around them.
+
+- **A request field, `runs`, on `FindBytes` and `FindValues`.** With it, matches whose starts follow one another, each
+  one alignment after the last (one byte where the alignment is 0 or 1), are one match: its `address` is the first,
+  `run_count` says how many and `run_last` where the last starts, and everything else on the row is the first's, a
+  wildcard's bytes and a value among them. `limit` counts runs, so a run longer than the limit does not end a page.
+- **On the server, because the page is cut there.** Rejected: folding the consecutive addresses of a page in the MCP
+  server. `limit` would still count matches, so a long fill would still cost a call per thousand starts, and the host
+  would add numbers to addresses, which the wire leaves to the server (B16).
+- **Off by default.** A caller that walks matches one by one, as a relocation scan does, keeps a row per start, and the
+  description now says that overlapping starts are each a match.
+- **A run is compared over reads of memory, not searched start by start.** A fill is a start at every address, and a
+  search call per start made a megabyte of fill a million calls. A run ends at `end`, at the first start that does
+  not match, and where the bytes the search walks end: adjacent blocks are one stretch, as for a match.
+- **`find_values` groups by position, not by value.** Its matches are values in a range, so a run there is a table:
+  consecutive words that are each in the range. The row's `value` is the first's.
+- **What holds it:** `Sh2ImageTests` on fills written in the test: 29 starts as one run and 31 rows without `runs`,
+  the aligned run, a page of one run, a run across two blocks, one longer than a read, and a table of pointers.
+
+## D-A2-4 — a value match names what refers to it, and the tool says what a value search cannot find
+
+**Accepted.** `find_values` advertised literal pools and named "the function holding" each match, and for a pool word
+named none: a function's body is its instructions, and a pool lies between or after them. The answer was one `xrefs`
+call per match away. It also left unsaid that a value the code widens or computes is not in the bytes as the code
+uses it.
+
+- **The server fills the references of the item holding the match:** to the data item or undefined byte at the match,
+  and to the match's own address when it lies inside a larger item. Each carries its type and the function whose body
+  holds the referring address. Rejected: a join in the MCP server, a reference call per match and a hundred a page.
+- **At most 32 per match, with the count beside them.** A word a thousand places read is rare and not what the search
+  is for; `referrer_count` says when the list is short of them.
+- **Not for a match inside an instruction.** A reference to an instruction is a jump or a call to it and says nothing
+  of a value in its bytes; such a match is in a body, and `in_function` names it.
+- **The MCP reply spells it as `find_strings` does:** `xref_from`, `xref_functions`, `xrefs_outside_functions`, and
+  `xrefs_total` when the list is cut. On a match that can be a pool the two lists are present and empty when nothing
+  refers to it, which is the state before analysis: on SuperH decoding alone makes no reference to a pool.
+- **The words on what is not found.** A value is found as stored. The description and `using.md` say that one
+  sign-extended from a shorter word is searched at that size and that a base plus a displacement is in no bytes, and
+  an empty reply's `absence` repeats it and, for a single value, lists in `shorter_forms` each shorter word a load
+  would widen to it, as `min` and `size` to search with.
+- **What holds it:** `Sh2ImageTests` on a function whose pool lies between the two ranges of its body: the pool word
+  names the function after analysis and nothing before, a value in an instruction names none, and `ffff8000` is
+  found as `0x8000` at size 2 through the form the empty reply names.
+
+## D-A2-5 — a fingerprint carries a hash of the instruction bytes beside the hash of the masked text
+
+**Accepted.** `code_hash` masks every operand that prints as an address, so that code which moved hashes equal. That
+makes it blind to the question asked next: are these the same bytes? Two callers of one function match in it wherever
+they sit, and so do two functions that read different globals. A reader with the bytes in hand had to fetch the
+listing and hash them itself, per function.
+
+- **`instruction_bytes_hash` in `CodeFingerprint`, in `function_fingerprint` and in each `function_fingerprints` row.**
+  It is `b1:` and the first 16 hex digits of the SHA-256 of the bytes of the body's instructions, one after another in
+  address order. The instructions are the ones `code_hash` is of, so the two hashes are of one set, and the bytes of
+  the body that are no instruction (a literal pool between two ranges) are in neither.
+- **Named for what it hashes.** `bytes_hash` would read as the body's bytes, pool and padding included, and a function
+  whose pool holds another address would then differ from its copy. The prefix names the recipe, as `v2:` does for
+  the text, so a recorded value says which rule made it.
+- **A column of the file, right after `code_hash`.** The file and the record are new since 0.7.x, so no released
+  reader holds a column by its place. One that does shifts by a column after `code_hash`: this repository's batch test
+  did until it read the columns by the header's names, and a reader of a 0.8.0 candidate's file would. A function with
+  no instructions has neither hash.
+- **Equal means the same instruction bytes and nothing more.** Code that moved hashes equal only where no instruction
+  encodes a distance that changed or an absolute address. Unequal says the bytes differ somewhere, not where.
+- **Rejected: a flag that turns masking off in `code_hash`.** One column would then mean two things, and a recorded
+  value would not say which.
+- **What holds it:** `Sh2ImageTests` on two callers of one function at different distances from it, equal in
+  `code_hash` and unequal here, on two copies of the same bytes, equal in both, and on a body in two ranges, whose
+  value is the SHA-256 of the instruction bytes alone; `DecodeContractTests` and `BatchListingRowsTests` compute the
+  value by hand.
+
+## D-A2-6 — `function_fingerprint` takes `asEntry`, and follows code no function holds without writing
+
+**Accepted.** `function_fingerprint` refused an address no function holds. To compare code analysis left undefined
+with a function elsewhere, a caller had to open the program writable and call `define_function`, which changes the
+program for a question that only reads. `decompile` already takes `asEntry` for the same code.
+
+- **`asEntry` fingerprints the body a function starting there would have** (B-A2-2), on a read-only program too. The
+  reply has the fields of a function's fingerprint and no `name`, says `no_function`, and adds `decoded_instructions`
+  and `decoding_stopped` in the rows `define_function` gives, since a body cut short reads like a whole one.
+- **Where a function holds the address the option changes nothing:** the reply is that function's fingerprint. Without
+  the option an address no function holds stays refused, so a caller who did not ask is not handed a body nothing in
+  the program vouches for.
+- **The same values as after `define_function`, with one stated exception.** Ghidra makes a thunk of code that only
+  jumps away: the stub alone, and a second function where it lands. Its test reads the listing and writes, so it is
+  not run here, and `asEntry` follows the jump. A stub's own fingerprint is one masked jump and matches every other
+  stub, so the loss is small, and the description says it.
+- **A body past 16384 instructions is refused**, not hashed in part: a hash of part of a body reads like any other and
+  compares to nothing. `define_function` has no such limit.
+- **Rejected: a new verb.** The question is the one `function_fingerprint` answers, and `decompile` set the name of
+  the option.
+- **What holds it:** `Sh2ImageTests` compares, for a call, a fall into the code that follows, a body in two ranges and
+  a body cut by a word no instruction encodes, the read-only reply with the fingerprint of the function
+  `define_function` makes from the same image, field by field, and checks that the program is unchanged; one test
+  pins the stub case as stated above.
+
+## D-A2-7 — `define_pointed_functions` reads a pointer table on the open program, and a function's line says when it is Thumb
+
+**Accepted.** A pointer table was read only at an import, from a `pointers` row of the seed file (D85). The address of a
+table the code installs at run time is learned from the open program, and seeds are part of the import's identity, so
+stating the table meant another import with another `program_id`, markup and journal. The route on the open program was
+`define_function`, one address a call, with the pointers read and their instruction-set bit handled by the caller.
+
+- **`define_pointed_functions` takes `address` and `count`** and makes a function where each pointer leads, through the
+  engine's pointer rule (B-A2-3): the rows are the import's, `null_pointer` and `no_bytes` among them, in table order.
+  The reply lists at most 256 rows and says `pointers_total` when there are more; the three counts are of every slot.
+- **Journaled as `define_function` lines,** one for each function made, not as a line of its own kind: a replay then needs
+  neither the table nor a new kind, and a table whose bytes a later import places elsewhere still gets its functions.
+  A function that already stood writes no line, as `define_function` on one writes none.
+- **A line says when the function is Thumb.** A function's entry is the even address, so a line holding the entry alone
+  made ARM code of a Thumb function on a rebuilt store. The line of a function whose code stands under the instruction
+  set an address's low bit names carries `instruction_set_bit: true`, read from the code and not from how the address
+  was spelled, and `replay_markup` gives the address with the bit. `define_function` takes an odd address the same way,
+  which is what a replay calls. A line without the field reads as before.
+- **`other_instruction_set` refuses an odd address over code of the other set.** Code is not decoded twice, so the
+  function would be ARM where the caller asked for Thumb. A pointer naming such code goes by the import's rule instead:
+  the function is made of the code that stands, and its line does not say Thumb.
+- **Not built: following a register that holds a table's address.** Which register and which write is a rule for each
+  processor. `open_program`'s `seedFile` description and the guide now say no table is read unless stated.
+- **Rejected: a loop over `define_function` in the MCP server.** It would read pointers by a second rule beside the
+  engine's, for the pointer size, the byte order, the unused slot and the low bit.
+- **What holds it:** `PointedFunctionsIntegrationTests`, on an SH-2 image with a table of three handlers and three
+  unused slots and on an ARM image with a Thumb pointer: the functions equal an import's that states the table, a wiped
+  store gets them back by replay, Thumb comes back Thumb, and a read-only program refuses the call.
+
+## D-A2-8 — `define_struct` makes a type, and a replay states its journal line again where the journal wrote it
+
+**Accepted.** `set_type` takes a type by name and the engine's type parser refuses a struct written out in its place, so
+a type the program lacked could be made only by a script, which the journal records and never runs again: on a rebuilt
+store every `set_type` line naming such a type failed as `unresolved_type`.
+
+- **Two ways to state it, one tool.** `name` with `fields`, each an offset, a type and a name, for a layout read off the
+  code, where offsets are what is known; or `cSource` through Ghidra's C parser, for a layout that exists as C, with the
+  program's own alignment and every type the source declares. Stating both is an error.
+- **A name that stands is compared, not overwritten.** The same layout is `unchanged` and writes no line. Another layout
+  is refused as `differs`, with the standing layout in `stood`, unless `replace` is true: data may already be of the
+  type, and a replace changes what that data reads as. A call makes every type it names or none.
+- **A line of its own kind, `define_struct`,** holding the definition as stated and `types`, the paths it made. It is an
+  edit in every count, and `old` holds the layout a replace took. `replay_markup` states the type lines among the
+  `set_type` lines, after `define_function` and before the other edits: a `set_type` line is then checked against a
+  program that has its type.
+- **The journal's order, and no other.** Each `define_struct` line was taken live in the journal's order, so that order
+  makes every type again as it was made, and a replay never moves one. A `set_type` line keeps its place among them, so
+  a later replace lays its data out again as it did live, data that cannot grow keeping its length, and no line of a
+  place folds into a later one (D-A2-11); a `set_type` over the bytes such data could not take is refused while it
+  stands so (D-A2-12). A `set_type` line moves only where
+  it comes before every line that states its type, as after a type a script made, to just after the first that does.
+  Nothing else moves. Each order computed from what lines name met a journal it could not replay: a replace that names
+  its type's holder, through a pointer or in a comment, put the holder first, before anything made the type it holds.
+  A dry run writes no type, so a line that names one a type line of the same replay makes is counted as `applied`
+  unchecked, and the note says how many were.
+- **A type's last line decides it.** A line whose every type a later line states is superseded, and counted there and
+  nowhere else, but stays in its place: it makes a type the program lacks as it made it live, for the lines up to the
+  last to name, and leaves one that stands as it stands. A line of C source with one type stated later stays for its
+  others, and is laid out around the layout that stands for that type (B-A2-4), so that a program holding what the two
+  lines made together reads as `existing` and a second replay writes nothing.
+- **The replay rule is the edits' rule.** Each standing as stated is `existing`; a type that is absent, or stands as an
+  earlier line of the journal stated it, is `applied`; a layout no line stated is a `conflict` that `onConflict`
+  settles, and the layout a kept journal displaces goes to a line with the `replay` actor.
+- **A tag with no body names the program's type.** In `cSource`, `struct A`, `union A` or `enum A` with no member or
+  constant names the program's type of that name and kind as it stands. The parser makes an empty type of its own for
+  it, which compared with the program's was refused as `differs`, and on a replace emptied it. A placeholder is told by
+  what the parser made, an empty struct, union or enum, which C cannot declare, and not by the text, where a tag and a
+  brace in a comment read as a definition. A tag over a program type of another kind is `unknown_type`. A tag the
+  program lacks, held by value, is `unsized_type`: a struct or union has no members to lay out, and an enum's size is
+  its definition's, where the parser's empty enum took a default and a definition after it was refused as `differs`.
+  Held only through a pointer, or named by a typedef as a struct or union, such a tag is made as an empty type of that
+  name, C's incomplete type; a typedef of it as an enum, or of an array of it, is `unsized_type` as a field holding it
+  is, where the empty type made a typedef of a default size and an array of no length.
+- **A replace that changes a holder is refused as `holder_not_stated` unless it states the holder too.** Ghidra lays
+  out again by itself each struct or union that holds a replaced type by value: an unpacked one grows the field or
+  cuts it at the next one, and grows past a size its line states when the type is its last field; a packed one moves
+  what follows. No line states that layout, so a rebuilt store refused the holder, as `fields_overlap` or `past_size`,
+  and the `set_type` of it after as `unresolved_type`. Which holders a replace reaches is told by what their layout is
+  made of: every holder's is made of the type's length, a packed one's of its alignment too, an unpacked one's
+  alignment being its own, and a pointer's of neither, through typedefs and arrays alike. A replace that changes either
+  for a holder the same `cSource` does not state is refused, naming each such holder and field, and the holders of
+  those in turn; the way round is the type and its holders in one `cSource`, whose line makes them all on a replay,
+  and a holder stated there is judged by the same rule. A replace that keeps the type's length and alignment, or of a
+  type nothing holds by value, goes on.
+  - Rejected: computing whether each holder has room, by Ghidra's own resize run on copies of the holders. Each round
+    of it met a layout it read wrong: a zero-length member, whose type has a length its field has not, refused every
+    replace under it with no way round, and a last field grown past a stated size passed. A rule on what a layout is
+    made of holds by construction, and asks no layout of Ghidra's to be read right.
+  - Rejected: writing the replace and reporting the changed holder, since the journal would keep a layout no replay
+    can make.
+- **Rejected: recording the struct as a script.** Scripts are not replayed. **Rejected: a `set_type` that takes the
+  struct inline.** The type would be made again at each address, and a second table of the same records would get a
+  second type.
+- **Not built: unions and enums by fields, and editing one field of a standing struct.** C source makes the first two,
+  and a replace states the whole struct.
+- **What holds it:** `StructDefinitionIntegrationTests`, on an SH-2 image with a reader of one word of a table of
+  six-byte records: the decompiler reads `[1].b` once the table is typed, a wiped store gets the type and the
+  `set_type` back, a layout the journal never held is a conflict, an enum tag and a commented tag leave the program's
+  types as they stand, an enum tag the program lacks is refused and so is a typedef of it or of an array of a missing
+  struct, a replace that changes a held type's length is refused for six holders, unpacked with the next field in the
+  way, unpacked with a stated size, packed with a zero-length member, packed, through an array and through a typedef,
+  while the way round replays each whole, a replace no holder's layout reads goes on, a flexible array of the type
+  among them, and a bitfield is a holder. Eight sequences taken live replay whole on a rebuilt store, dry and wet, and
+  then write nothing: a holder made before a replace of its type, a replace naming its holder through a pointer and in
+  a comment, data typed before a replace grows its type and after one shrinks it, a `set_type` line before any line
+  stating its type, a place typed before others and again after a replace, each of its lines a step, and a
+  type line naming an earlier type through a pointer, before a replace of that type. A journal that types a place on
+  both sides of a replace growing the data before it, as a server before D-A2-12 wrote one, replays the place's line
+  before the replace and keeps that data, the later line `existing` or `failed` as `engine_refused` (D-A2-11), and a
+  `set_type` whose clear would let data held short reach its place is refused with nothing changed, read before or not,
+  its preview too (D-A2-12).
+  `MarkupFoldTests` holds the fold.
+
+## D-A2-9 — an import and a decode take context register values, which D128 had rejected
+
+**Accepted (reverses D128's rejection of the register-context seed; the rest of D128 stands).** D128 measured one case
+where context decided, ARM's Thumb, found the language variant and a pointer's low bit enough, and concluded "Elsewhere
+the language variant is the lever". PowerPC VLE is the counterexample. In Ghidra 12.2 `vle` is a bit of the context
+register, both VLE languages share a processor specification that sets no context, and so no variant starts with it
+set: eight bytes of VLE code imported raw under `PowerPC:BE:64:VLE-32addr` gave one instruction, a plain branch, and
+`decode` under either VLE language read the same. With the bit set by a script before disassembly the listing read
+the three VLE instructions. No typed verb could say so.
+
+- **`context` on `open_program`,** a list of `{register, value, start, end}`: a field of the language's context
+  register, its value, and a range with `end` included, or neither bound for everywhere the program has memory. It is
+  set after the memory plan and before the entry, the seeds and analysis decode anything, which D128 measured as the one
+  moment: Ghidra refuses a context change where an instruction stands.
+- **It is part of the import's identity,** as the memory plan is: the tag hashes its canonical text, registers in
+  order and addresses in one spelling, and that text is absent when none is stated, so an import made before the option
+  keeps its tag, its folder and its id. The store's record and the journal's `placement` keep it, `open_program`,
+  `list_programs` and `list_store` give it back, and a wiped store is imported again under it.
+- **Refused, not guessed.** A register that is no field of the context register, a name in another case, a value past
+  the field's width, a range holding none of the program's memory and two entries for one register that overlap each
+  refuse the import, and an unknown name lists the fields the language has. An entry for a range stands over one for
+  everywhere, in any order of stating. One spelling for a field keeps one placement from being two imports.
+- **A value is read wider than the wire takes it,** as a signed 128-bit number, and refused below zero or past 64 bits by
+  its entry, before a server starts. Read as a signed 64-bit value, one past 2^63-1 failed in the deserializer, naming a
+  type and a JSON path and no entry, though the wire carries values up to 2^64-1. The deserializer still reads digits
+  only: `1e3`, `1.0` and 2^127 or more, past a signed 128-bit value, fail there as before, naming the JSON path, and
+  the value's description says to write digits. Not built: reading those, as no measured call wrote one and they fail loud.
+- **`context` on `decode`** reads the bytes under the stated values for that call, over what the program records or,
+  under a `languageId`, over what that language starts with, and writes nothing. It is how a bit is checked against the
+  bytes before an import is made with it, and what `decoded_by_variants` cannot say: a set that a context bit names
+  decodes under no variant.
+- **Not in the seed file.** A seed file is a list of addresses that grows after the first look; context decides how
+  every one of them decodes, and belongs with the language and the base.
+- **Not built: values for registers outside the context,** such as a global pointer assumed at a function's entry.
+  They change what analysis propagates and not how bytes decode, can be set after import, and nothing measured asks
+  for them here.
+- **Rejected: more language variants.** The languages are Ghidra's, and a variant per context bit is not ours to add.
+- **What holds it:** `ContextRegisterIntegrationTests`, on an image written by hand: the import without the bit reads
+  one branch and with it three VLE instructions, as another import beside the first; a range holds where stated alone;
+  each refusal leaves nothing in the store; an ELF takes the bit as a raw image does; a wiped store comes back under the
+  journal's context. `ImportTagTests` holds a tag written before the field.
+
+## D-A2-10 — a later `define_struct` completes C's incomplete type that one made, without replace
+
+**Accepted (builds on D-A2-8, which made the empty type and treated it as any type that stands).** D-A2-8 makes an
+empty type for a tag the program lacks where C would leave it incomplete: named through a pointer, or as the struct or
+union a typedef names. C completes such a type where it is defined. Here its definition after was a change of layout
+like any other, refused as `differs` unless `replace` was true, so stating a linked structure in two calls took a
+replace of a type nothing had laid out, and a `replace: true` written for that would also pass a real change.
+
+- **Completed, not replaced.** An empty struct, union or enum this tool made for such a tag, and a definition of the
+  same tag and kind, is `completed`, with no `replace` asked. Such a type is told by its description, set when it is
+  made, which says what it is to a reader of the program in Ghidra too, and cleared when it is completed. Emptiness
+  alone does not tell it: an empty type an import, a script or another tool made is the program's own, and filling it
+  in still takes `replace`, as does any type with fields or constants.
+- **A completion is a change of length, and D-A2-8's holder rule holds it.** Ghidra lets a struct or union hold the
+  empty type by value, as a field of no length, by fields, through a struct tag of the standing type or through a
+  typedef, and lays that holder out again when the type gets a length. A completion whose holders the same `cSource`
+  does not state is refused as `holder_not_stated`, naming each holder and field; one reached only through pointers
+  completes.
+- **Data of the type is refused as `differs`, naming the data, unless `replace` is true.** `set_type` places the empty
+  type on data, through a typedef or an array too, one byte long or one byte an element, and completing the type lays
+  that data out again, which is what `replace` asks for. With it the type is completed and the data follows, as on
+  any replace. The data is looked for only where a definition would complete a type, and the reason names the first
+  eight and says when there are more.
+  - Rejected: `holder_not_stated` for data of the type. Its way round is to state the holder in the same `cSource`,
+    and data cannot be stated there.
+- **A `differs` names what differs, for each type that does.** The reason named the two sizes alone: it said nothing
+  where the sizes were equal, as of two enums whose constants differ, and nothing of why an empty type made otherwise
+  differs from its definition. It now names the kind, the sizes, the packing or alignment, and the first field or
+  constant that is not the same, or the type a typedef names; `stood` still gives the whole layout that stands.
+- **On a replay the completing line is a `define_struct` line like any other** and keeps its place in the journal
+  (D-A2-8): the line before it that names the tag makes the empty type again on a rebuilt store, and the completing
+  line completes it there. One that was taken over data, with `replace`, finds the empty type standing as an earlier
+  line stated it, and is applied with `replace` as a replace is.
+- **What holds it:** `StructDefinitionIntegrationTests`. A tag named through a pointer is completed as a struct and as
+  an enum, and one a typedef named by fields, the description cleared and a later layout `differs` again. A struct
+  holding the empty type by value is `holder_not_stated`, naming the field, a completion to one byte too, the length
+  Ghidra gives an empty type, and stated with it the completion goes on.
+  Data of a typedef of it is `differs`, naming the data, and with `replace` the type is completed and the data follows.
+  An empty type a script made still takes `replace`, and `differs` names a field, an enum's constant and the sizes. A
+  journal that makes a type empty and completes it, and one that types data with it and then completes it with
+  `replace`, each replay whole on a rebuilt store, dry and wet, and then write nothing.
+
+## D-A2-11 — in a journal with a type line, each `define_struct` and `set_type` line is a step of its own
+
+**Accepted (amends D-A2-8's fold, which kept a place's last line alone, and extends D186).** The fold kept one line per
+place, the last, which is right while a place's earlier line commutes with every line between it and the later one. A
+type line that changes a length does not: how far data of that type grows on a replace depends on what stands after it
+then, and what a `set_type` clears depends on every type line before it. A place typed before a replace that grows the
+data before it, and typed again after, replayed only after the replace: the replace grew that data over the empty place,
+the later `set_type` cleared it, and the report said `applied` with nothing `failed`.
+
+- **Each line a step.** In a journal holding a `define_struct` line that states a type, the `define_struct` and
+  `set_type` lines replay as a journal of their own, line by line in the journal's order, where the `set_type` pass
+  stood: after `define_function`, before names, comments and bookmarks. No `set_type` line is folded into a later one
+  at its place: each was taken live on what the lines before it left, and in that order it meets that again. D-A2-8's
+  one move stays: a `set_type` line naming a type that no line before it states, and a later line does, waits for the
+  first such line.
+- **A `set_type` line says what its clear took.** Its `old` names at most eight units the clear took in all, the data
+  that stood at the place among them and the others with their addresses, then a count of the rest; the line now holds
+  `length` too, the bytes of the data it laid, as a `clear_data` line does. A step's clear takes each place its
+  `old` names with an address and each place of the journal's `set_type` lines inside those bytes. A line without
+  `length`, as 0.7.0 and the 0.8.0 release candidates wrote one, is in a form this version does not write: a replay
+  names it by a row and applies none (D-A2-16).
+- **A line that laid its place's own type again took nothing.** A line whose `old` names only the type it lays, at its
+  own place, is a repeat. It changed nothing a replay writes, so it is counted `existing` and never written.
+- **The store is judged before any write, against the journal's prefixes.** A replay finds the longest run of steps
+  from the journal's start whose outcome the store holds: each type the run states standing as its last statement in
+  the run states it, laid out around those a later line of the run states, and each place the run typed or cleared
+  holding what the run left there, nothing where a later step's clear took it. The whole journal held is every line
+  `existing` and nothing written. Otherwise the steps of the held run are `existing` and the rest replay in order, type
+  lines with `replace` and each `set_type` through the engine, a value no line of the journal explains being a
+  `conflict`, at a place or in the bytes a type takes. All of that is decided before the first write, so a dry run
+  decides the same. A place is compared by the name of its data's type, not by the data's length, read as the engine
+  reads it: the type of the data that starts there, `undefined4` among them, and nothing where bytes are bare or the
+  place lies inside data, which is what a clear leaves. `undefined4` gives a size and claims nothing about the bytes,
+  so one no line laid is no `conflict`. Code a clear took where it starts at the line's place is the journal's own
+  past (D187): analysis decodes it again at every import, so the place reads as code, the step replays, and its clear
+  takes the code with no `conflict`.
+- **A journal with no type line folds as before,** one line per place, the place's last: any journal with no
+  `define_struct` line is one. There D186 supersedes a `set_type` line whose place a later `set_type` line's `old`
+  names, and this extends it to the later line's `length`: a place of the journal's `set_type` lines inside the bytes
+  that line laid is superseded too, past the places its `old` names. Kept, it stayed the journal's word on a place that
+  held nothing once the later line laid its data, and came back on a rebuilt store once a still later line laid a type
+  that does not reach it.
+- Rejected: the one-line fold, which met the sequence above.
+- Rejected: a place's lines folded between two type lines, the later judged past by its type's name. That fold kept a
+  place's last line before each type line, and judged a later line `existing` where the place held the type it names.
+  On the way out D-A2-12's refusal names, `Rec` typed again to take its twelve bytes after a replace grew it over an
+  `int` (`R8 I8 T0 R12 T0` in D-A2-13's letters), it put the place's earlier line before the replace, where the `int`
+  held `Rec` at eight, and judged the later line `existing` by name: the replay left `Rec` of 8 and the `int`, where
+  live left `Rec` of 12, and reported nothing. Each fix of that model of what a type line does to data moved the
+  failure to a neighboring sequence, which is why a sweep judges the replay now (D-A2-13).
+- Rejected: a place's lines collapsed where no type line stands between them. A `set_type`'s clear is part of what it
+  did: in `R4 I4 A0 T0` the array's clear took the `int` at 0x20a4, which `Rec` at the same place does not reach, so
+  with the array's line folded into `Rec`'s the replay never cleared the `int`. Put back into this design as a control,
+  the collapse broke four sequences of the sweep on P2, and passed their controls `R8 I4 A0 T0` and `R4 I8 A0 T0`.
+- **What the sweep showed.** This design held the six properties D-A2-13 then had on each of the 3,916 sequences of its
+  fixed seed and the 103 sequences taken beside them through a refused call, the named rows and the regression list
+  among them. Journals with no type line are among them: sequences of `set_type` and clear letters alone. The sweep
+  before this fix broke a property on 477 of its 4,019 rows: a step leaving `undefined4` or a clear compared by
+  another reading than the place's, and `undefined4` a line laid read as a `conflict` where no line is a step, each
+  fixed above; the rest were on lines of older releases, which the 0.8.0 cut names and never applies (D-A2-16).
+- **What holds it:** `MarkupFoldTests`, for the steps, the places each step's clear took and its repeats, and the
+  places a later line took in a journal with no type line; `StructDefinitionIntegrationTests`, for sequences taken live
+  and replayed on a rebuilt store, dry and wet, and a step leaving `undefined4` or a clear, held on the program that
+  carries it; `ReplayIntegrationTests`, for a place a later type took in a journal with no type line, through the
+  tools past the eight names an `old` gives, `undefined4` a line laid, and code a clear took where lines are steps;
+  `ReplaySweepIntegrationTests`, the release check (D-A2-13).
+
+## D-A2-12 — `set_type` is refused where its clear would let data held short grow into the place
+
+**Accepted.** Ghidra lays data out over its type's length cut at the next defined unit, so data whose type a replace
+grew while the bytes after it were taken keeps its old length (D-A2-8). `ApplyDataType` clears the place and then
+calls `createData` in one change that is never aborted (`mutate`, `server/CLAUDE.md`). Clearing the unit that held such
+data short let it take its new length: with no read before, `createData` met it and threw after the clear, leaving the
+place's old data gone and the held data grown over it, with no journal line; after a read, the length the read had
+cached let the call through and the data stayed short. One call had two outcomes, and one was a refusal that changed
+the program.
+
+- **Decided before anything changes.** Besides what it refused before, `ApplyDataType`, and `PreviewDataType` alike,
+  refuses when the defined data just before what the clear takes is held short of its type's length and at that length
+  would reach the place. The reason names that data: its address, its type, the bytes it holds of its full length, what
+  cuts it short, and the ways out, its type applied again first to give it its full length, or a type that does not
+  reach the place. The type already at the place is refused too: the clear happens all the same.
+- **Only the data just before.** Data is held short only by a unit that starts right after it, and of the units the
+  clear takes only the first can be that.
+- **No refusal code.** `set_type` refuses with words, as it did, and none of its refusals carries a code.
+- Rejected: undoing the clear after `createData` throws. Aborting the nested change aborts the program's outer one, and
+  the next save rolls back to the last (`mutate`), so the guarantee comes only from deciding before the clear.
+- **What holds it:** `StructDefinitionIntegrationTests`. After a replace grows `Rec` with an `int` after it, a
+  `set_type` of the `int`'s place as `short`, and as `int` again, is refused with no read before and with one, the
+  program and the journal unchanged and the preview refusing alike; `Rec` applied again then takes its 12 bytes.
+
+## D-A2-13 — a sweep of call sequences judges the replay of `define_struct` and `set_type` lines, and of bookmarks and comments
+
+**Accepted.** Three rounds of review each fixed the sequence of `define_struct` and `set_type` calls its recheck had
+found, and each next recheck found a neighbor (D-A2-11). The fold and the replay model what a type line does to data,
+and a sequence found by hand tests one point of that model. A sweep tests it over a population: every sequence up to
+a length over a small alphabet of calls, taken live, its journal replayed on a store rebuilt from the same binary.
+It takes bookmark and comment calls too, and calls that spell an address otherwise than its letters do, since a later
+check found one address in two spellings read as two places (D-A2-15). Since 0.8.0's cut (D-A2-16) it takes this
+version's lines alone: a line in another form is named and never applied, and plain tests hold that.
+
+- **A release check.** `ReplaySweepIntegrationTests` carries `[Trait("Tier", "Release")]`, and both its tests, the
+  named rows and the whole sweep, skip unless `GHIDRASHARP_REPLAY_SWEEP` is on, so a piece's landing run takes neither.
+  It gates a release candidate only, run unattended before one with the integration tests' prerequisites and
+  `GHIDRASHARP_REPLAY_SWEEP=1 dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Release"`.
+  The landing run holds each property on this version's lines by a plain test (What holds it, below).
+- **Eight properties.** Each sequence is taken live through the tools on a bench of its own; its journal is replayed dry
+  and wet on the live program, which carries it, then dry, wet and wet again on a rebuilt store. Bookmarks are read at
+  0x20a0, 0x20c0 and each address a bookmark line names, comments over the program. P0: a refused live call changes
+  neither the program nor the journal; for each refused call the sequence through it and the one before it are taken,
+  and the two must leave the same program, its bookmarks and comments among it. P1: dry and wet on the rebuilt store
+  complete with no `failed`, `conflict`, `unmapped`, `refused` or `other_form` row. P2: wet leaves each struct, union,
+  enum and typedef with the length and members live left, and each place of the alphabet with the data type and length
+  live left. P3: dry counts what wet counts, bucket by bucket and kind by kind. P4: a second wet replay applies,
+  conflicts and fails nothing, and changes no place, type, bookmark or comment. P5: dry and wet on the live program
+  complete, apply, fail and conflict nothing, and leave each place, type, bookmark and comment as live left them. P6:
+  wet on the rebuilt store leaves each bookmark live holds, by address, type, category and note, and each comment, by
+  address, slot and text, each matched by one of its own, one to one, and nothing live does not hold. P7: lines at one
+  address the program resolves alike are one place, and the same offset in two spaces stays two; P1 to P6 hold on every
+  sequence whose calls spell an address otherwise than the letters do, and live's bookmarks and comments are read at the
+  address the program resolves. The judge keys each address by `AddressForm.Normalize` of the engine's own print of it,
+  from `describe_address`.
+- **The alphabet,** on `StructBench`, the bench of `StructDefinitionIntegrationTests`. The core letters: `R8`, `R12`
+  and `R4` state `Rec` by fields at 8, 12 and 4 bytes, made where no call before made it and replaced otherwise; `T0`
+  and `TC` type 0x20a0 and 0x20ac as `Rec`; `I4` and `I8` type 0x20a4 and 0x20a8 as `int`, and `S8` 0x20a8 as
+  `short`; `RD` reads every place, which caches lengths a later call meets. The letters that reach `Rec` through
+  another type: `A0` types 0x20a0 as `Rec[2]`; `TD` states a typedef of it in C, which `Y0` lays at 0x20a0; `H` states
+  a struct holding it by value, which `O0` lays at 0x20a0; `PS` states a struct of a pointer to it, which `PB` lays at
+  0x20b0; `IB` types 0x20b4 as `int`; `Q4` and `Q8` state a second struct at 4 and 8 bytes, which `W` lays at 0x20a4.
+  The letters that take a type off: `C0` and `C8` clear with `clear_data` the item at or around 0x20a0, which may be
+  `Rec`, and 0x20a8; `UB` types 0x20b4 as `undefined4`, and `X8` 0x20a8 as `undefined`, a clear; `N0` lays the
+  built-in array `int[2]` at 0x20a0, over the places typed before it. These are the data letters. The bookmark and
+  comment letters act at 0x20a0, where data letters do, so that a type or a clear meets them. A bookmark letter is `B`,
+  then the category of its Note where it names one, then its words where it has any: `Bxa`, `Byb`, `Bc`, `Bxd` over
+  `Bxa`'s note, `Be` over `Bc`'s in the empty category, `B` with neither, and `Bya`, `Bxa`'s words in a second
+  category. A comment letter is its slot, `E` for `Eol`, `P` for `Pre` and `L` for `Plate`, then its words: `Ea`,
+  `Pb`, `Lc`, `Ed` over `Ea`, `E` clearing `Eol`, and `Pa`, `Ea`'s words in a second slot. `Bxf` and `Ef` bookmark
+  and comment 0x20c0, where no data letter acts. The spelling letters spell an address otherwise, each the letter it
+  follows: `rEa`, `rPb`, `rBxa` and `rBc` at `ram:20a0`, `rI4` at `ram:20a4`, and `zEa` and `zBxa` at `0x000020A0`.
+  For the named rows only: `XB` types 0x20b4 as `undefined`; `Kx` and `Ky` bookmark 0x20b0 in `x` and `y`; and `Ha`
+  and `Hb` comment 0x20e0 in `Eol`, at `0x20e0` and at `ram:000020e0`, the case of A2's third check.
+- **Tiers,** each sequence counted in the first that takes it. Named: the rows the release check's first test takes,
+  the ten sequences of `StructDefinitionIntegrationTests`' replay theory, with shapes no letter writes, and fifteen of
+  letters, each a case an earlier round found. Enumerated: every sequence of the core letters up to 3 calls and of the
+  data letters up to 2, every sequence of up to 2 calls that takes a bookmark, comment or spelling letter, and every
+  sequence of the bookmark letters at 0x20a0, and of the comment letters there, up to 3, but for a read right after a
+  read or last. Held: every sequence of the core letters up to 5 calls that a layout model of the calls says holds data
+  short of its type's length. Held-reaching: a sample of 300 such sequences of the data letters up to 5 calls that take
+  a letter outside the core. Retyped: every sequence of the data letters up to 4 calls that types a place twice around a
+  replace. Regression: each sequence an earlier sweep found breaking a property, from `ReplaySweepRegressions.txt`.
+  Random: 300 sequences of 6 to 8 calls over the data letters, and 150 over all letters, the spelling letters among
+  them, that take a bookmark or comment letter. So the held tier takes the core letters alone, the held-reaching,
+  retyped and first random ones the data letters, and the clear and bookmark and comment letters reach held-short
+  sequences through the samples only. The model only picks sequences: where it reads one otherwise than live took it,
+  its data or its bookmarks and comments, the sweep fails too, as the held tiers may have left such sequences out.
+- **The sweep's size.** A sequence takes a bench of its own, opened and rebuilt. At the fixed seed the tiers take 5,317
+  sequences: named 25, enumerated 3,407, held 595, held-reaching 300, retyped 249, regression 401, random 190, and
+  random with bookmarks or comments 150; the sequences taken beside a refused call come on top. The last whole runs took
+  a tier of older releases' lines the cut removed, 9,621 sequences in all: 10 hours 52 minutes at e174d19 and 3
+  benches, 4.0 seconds a row, and 16 hours at 06cde5a on a machine other work loaded, 5.9 seconds a row.
+- **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
+  line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
+  explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
+  sweep takes it.
+- **How to run it:** the integration tests' prerequisites, `GHIDRASHARP_REPLAY_SWEEP=1`, and
+  `--filter-trait "Tier=Release"` for both tests, `--filter-method "*A_named_sequence*"` for the named rows alone, or
+  `--filter-method "*Every_sequence_up_to_a_length*"` for the whole sweep; `GHIDRASHARP_REPLAY_SWEEP_SEED` sets the
+  seed. `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` sets the benches at once, 6 unless set and 1 to 8;
+  `GHIDRASHARP_REPLAY_SWEEP_TSV` names the TSV of failing sequences, a file in the temp folder unless set, with `.log`
+  beside it and `.model.tsv` the sequences the model misreads; `GHIDRASHARP_REPLAY_SWEEP_LIST` takes a file of
+  sequences in place of the tiers, each spelled as the TSV spells it. The tiers' bounds are
+  `GHIDRASHARP_REPLAY_SWEEP_LENGTH`, `_HELD`, `_HELD_SAMPLE`, `_RETYPED`, `_ANNOTATED`, `_SAMPLE` and
+  `_ANNOTATED_SAMPLE`.
+- **A stopped sweep can be finished from its log.** The log's first line names the seed and the commit, and whether
+  a tracked file differs from it; then comes a `scheduled` line for each sequence of the tiers, a `row` line for each
+  as it ends, with its whole verdict, P0 by its partner and the model's reading among it, or the partner its P0 awaits,
+  and a `P0` line with the verdict once that partner ends. The sequences taken beside a refused call are scheduled as
+  they are found and run before the tiers' rest. The sequences scheduled with no `row` line, and those whose P0 awaits,
+  make the list `GHIDRASHARP_REPLAY_SWEEP_LIST` takes, at the same commit and seed, to finish the sweep.
+- Rejected: more sequences found by hand, one a round. Each round's fix held for its sequence and broke a neighbor.
+- Rejected: the layout model as the oracle. It would judge the replay by the same kind of model that failed, so the
+  sweep judges by what live left and uses the model only to choose sequences.
+- Rejected: the sweep or its named rows in every landing run. A generator and its tiers take hours and judge a
+  population; a piece's landing run takes the plain tests below, one a property, and the sweep gates a release
+  candidate.
+- Rejected: removing the sweep from the repository. It is the only check of P0 to P7 on this version's lines over a
+  population; the plain tests hold each property at the sequences they name, and fixes judged at named sequences
+  alone broke a neighbor in each of three rounds (D-A2-11).
+- **What holds it:** `ReplaySweepIntegrationTests`, the release check, with `StructBench`, `LayoutModel` and
+  `ReplaySweepRegressions.txt`. In the landing run: P0 by `StructDefinitionIntegrationTests`' refused `set_type` and
+  definition that cannot be made, each leaving the program and the journal as they stood; P1 to P4 by its replay
+  theory and `ReplayIntegrationTests`' rebuilt project, clears and types; P5 by `ReplayIntegrationTests`' replays on
+  the program that carries the journal; P6 and P7 by `AddressSpaceEdgeTests` and `ReplaySpellingIntegrationTests`.
+  The release check alone holds five named rows that ran in every landing run before the cut: `R4 I4 A0 T0`, D-A2-11's
+  control against the collapse it rejected; `R4 A0 I8 R8 A0` and `R8 TD I8 Y0 R12 Y0`, `Rec` held short through an
+  array and a typedef of it; `R8 R4 T0 I4 R12`, `Rec` held short at four and grown; and `T0 R8 T0 I8 R12 S8`, a
+  refused call first and last. No plain test types an array or a typedef of `Rec`.
+
+## D-A2-14 — a 0.7.0 line's `old` is a read, and `markup_history` gives its row as a later one's
+
+**Proposed (amends, at line 932, "`old: null` means not captured").** 0.7.0's `old` is a read. On a store 0.7.0 marked
+up with bookmark and comment calls, 22 lines, a comment line's `old` is the words of the slot the call named, null on
+five where it was empty, and a bookmark line's the note of the bookmark of its type and category, null on six where
+none stood or one stood with no note. `markup_history` said `old_captured: false` on those 11 lines, which none of them
+bears out. 0.7.0's `rename` and `set_type` read the name and the data they replaced before writing, as its source shows.
+
+- **`old_captured` is gone.** A 0.7.0 row in `markup_history` reads as a later one does, with `v: 1`; the tool's
+  description and `prior_markup`'s note say what a format 1 bookmark or comment row does not name.
+- **What this entry decided of the replay is gone at 0.8.0's cut (D-A2-16).** It placed a 0.7.0 bookmark or comment
+  line in a category or slot the line never named. A replay now names each 0.7.0 line by a row and applies none.
+- **What holds it:** `MarkupJournalTests` and `MarkupSummaryTests`, for a 0.7.0 row with no `old_captured`.
+
+## D-A2-15 — an address is the program's own print of it
+
+**Proposed (amends an address kept in the caller's spelling, as `MarkupJournal` had it).** D-A2-13's sweep, widened
+with addresses spelled with their space's name (`ram:20a0`) and with `0x`, uppercase digits and leading zeros, broke a
+property on 803 of its 9,743 rows at e174d19, at its fixed seed and 3 benches, in 10 hours 52 minutes. Of the 803, 568
+came of a line keeping its caller's spelling, so `0x20e0` and `ram:000020e0` were two places: a later line in one
+spelling never replaced an earlier one in the other (`B rBc`), one mark called twice was planned twice dry and found
+done wet (`I4 rI4`), and a type's range missed one at another spelling (`rI4 N0`). The rest came of correction lines,
+which 0.8.0's cut names and never applies (D-A2-16).
+
+- **An address is the program's own print of it.** `replay_markup` asks the program for its print of each distinct
+  address once, between reading the journal and folding it, and folds each line at `AddressForm`'s form of that print.
+  An address the program refuses, and a format 1 line's symbol name, keep their text. `comment`, `bookmark`,
+  `set_type` and `rename` journal that print, so a line of this version holds one spelling. The proto and the wire
+  revision are unchanged.
+- Rejected: meeting spellings by their text, dropping a space's name. On a program with several spaces, or with an
+  overlay, the same offset in two spaces is two places, and only the program says which space a bare offset reads in.
+- **What the run showed.** The 803 rows that broke a property at e174d19, run alone at the fixed seed and 3 benches,
+  579 at 4b66aef and the 224 left at 6469449, whose code differs only in its comments and tool descriptions, broke none.
+  The whole sweep at 06cde5a, its 9,621 sequences and the 122 taken beside a refused call, at the fixed seed and 3
+  benches, broke none: 9,741 rows ran in 16 hours on a machine other work loaded, two of them ending in an error of a
+  bench and judging nothing, and two never ended once no Java process was left on the machine. Those four, run as a list
+  at 06cde5a, broke none. None of its 958 P0 checks failed.
+- **What holds it:** `ReplaySpellingIntegrationTests`, for one address in two spellings, comments and a type, on the
+  program that carries the journal and on a rebuilt one; `AddressSpaceEdgeTests`, for one address in two spellings on a
+  program that prints every address with its space, and the same offset in another space; `ReplaySweepIntegrationTests`,
+  for the named rows and the sweep (D-A2-13).
+
+## D-A2-16 — a replay applies only lines in this version's own form, and names every other line
+
+**Proposed (the owner's cut of 2026-12-10; changes D109 whole, and D84's and D86's rules for a format 1 comment;
+amends D-A2-11, D-A2-13, D-A2-14 and D-A2-15 in place).** Four pieces of A2 taught the replay to place lines it could
+only guess at: 0.7.0's bookmarks and comments, which name no category or slot, and the release candidates' `set_type`
+lines, which give no length. Each fix met a neighbor, and a correction line, which no tool writes, had to be read to
+settle what a guess could not. 0.7.0 had no `replay_markup`, so a release that names those lines takes nothing a 0.7.0
+user had; the markup lives in the program, and `transfer_markup` moves it between programs.
+
+- **A line in this version's own form replays; any other is named and never applied.** `replay_markup` folds only a
+  line of `v: 2` whose kind a tool of this version writes and, on an edit a call made, every field this version writes
+  on each edit of its kind: `slot` on a comment, `type` and `category` on a bookmark, `length` on a `set_type`. Each
+  other line is a row of outcome `other_form` with its kind, its address, its `line`, which is its offset in
+  `markup_history` read unfiltered, and a reason: `format_1` for a line with no `v`, `other_format` for another `v`,
+  `other_kind` for a kind no tool of this version writes, a correction among them, and `missing_field`, its detail
+  naming the field. The report counts them by kind under `other_form`, a dry run as a wet one, and nothing is written
+  for them. `prior_markup`'s note counts the edits among them, and its `before_last_import` leaves them out, as a
+  replay never applies them.
+- **What changes against D109:** a correction line settles nothing. It is a line of a kind no tool writes, so a replay
+  names it by an `other_form` row with reason `other_kind`, with or without `text`, and moves no comment. `using.md`
+  no longer gives a line to append.
+- **What changes against D84 and D86:** a format 1 comment is never placed, so no row says `slot_recovered`,
+  `slot_assumed` or `slot_ambiguous`, and nothing is written in a slot a line never named.
+- **An address's spelling is no form.** Every `v: 2` line's address is read as the program prints it (D-A2-15), the
+  release candidates' lines in their caller's spelling among them.
+- **No migration.** A journal is never rewritten (D84): a line in another form stays as written, and `markup_history`
+  reads it.
+- **The release candidates' lines, from their writers read side by side.** rc.1 (7cca90c) and rc.2 (9d99ba9) have the
+  same `MarkupJournal.cs`, byte for byte. Their `rename`, `comment` and `bookmark` lines have this version's shape, and
+  so does their `define_function` line, to which this version adds `instruction_set_bit` only where it is true; they
+  write no `define_struct`. Their `set_type` lines, rc.2's `clear_data` lines among them, give no `length`, and are
+  named `missing_field`.
+- Rejected: keeping the placement of lines in another form. It took four pieces and a sweep of eleven hours, and it
+  still guessed where a line named nothing.
+- Rejected: a migration of older journals to this version's form. It would write lines no call made, and the program
+  already holds the markup.
+- **What holds it:** `MarkupFoldTests`, for the reason each line in another form is named; `ReplayIntegrationTests`,
+  for a 0.7.0 journal named line by line on the program that carries it and on a rebuilt one, 0.7.0's lines then this
+  version's, the release candidates' lines, and a correction with or without its text; `MarkupSummaryTests`, for the
+  count in `prior_markup`'s note.

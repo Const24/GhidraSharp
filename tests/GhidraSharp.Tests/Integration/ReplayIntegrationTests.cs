@@ -115,7 +115,7 @@ public sealed class ReplayIntegrationTests
             (int)ToolReply.Field(journal, "entries")!,
             (int)ToolReply.Field(journal, "records")! + (int)ToolReply.Field(journal, "damaged")! + (int)ToolReply.Field(journal, "superseded")!
                 + Total(report, "applied") + Total(report, "existing") + Total(report, "conflict")
-                + Total(report, "failed") + Total(report, "unmapped") + Total(report, "refused"));
+                + Total(report, "failed") + Total(report, "unmapped") + Total(report, "refused") + Total(report, "other_form"));
     }
 
     [Fact]
@@ -422,29 +422,6 @@ public sealed class ReplayIntegrationTests
     }
 
     [Fact]
-    public async Task A_format_1_comment_finds_its_slot_by_its_text_or_says_it_guessed_one()
-    {
-        await using var bench = new Bench();
-        await bench.OpenAsync();
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Plate, "old words", Ct));
-        var lines = new[]
-        {
-            $$"""{"ts":"t","sha256":"{{bench.Sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{Sh2Image.LeafOne}}","old":null,"new":"old words"}""",
-            $$"""{"ts":"t","sha256":"{{bench.Sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{Sh2Image.LeafTwo}}","old":null,"new":"lost words"}""",
-        };
-        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), lines, Ct);
-
-        var report = await bench.ReplayAsync(dryRun: false);
-
-        Assert.Equal(1, Count(report, "existing", "comment"));
-        Assert.Equal(1, Count(report, "applied", "comment"));
-        Assert.Equal(
-            [("slot_recovered", "Plate", null), ("slot_assumed", "Eol", true)],
-            Rows(report).Select(r => (r.Reason!, r.Slot!, r.Assumed)));
-        Assert.Equal("lost words", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafTwo, Ct))).Eol);
-    }
-
-    [Fact]
     public async Task A_function_Ghidra_named_with_its_space_in_the_name_comes_back_under_its_own_name()
     {
         var image = new byte[0x200];
@@ -464,70 +441,6 @@ public sealed class ReplayIntegrationTests
         Assert.Equal(1, Count(real, "applied", "define_function"));
         Assert.Equal(0, Total(real, "failed"));
         Assert.Equal("FUN_code_0020", await bench.PrimaryNameAsync("code:0020"));
-    }
-
-    private static string FormatOneComment(string sha, string address, string text) =>
-        $$"""{"ts":"t","sha256":"{{sha}}","actor":"agent","tool":"comment","action":"comment","address":"0x{{address}}","old":null,"new":"{{text}}"}""";
-
-    [Fact]
-    public async Task A_format_1_comment_a_later_line_replaced_does_not_come_back()
-    {
-        await using var bench = new Bench();
-        await bench.OpenAsync();
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Pre, "new words", Ct));
-        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
-        await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Pre", "old words", "new words");
-
-        var dry = await bench.ReplayAsync(dryRun: true);
-        Assert.Equal(1, Count(dry, "existing", "comment"));
-        Assert.Equal(0, Total(dry, "applied"));
-        Assert.Empty(Rows(dry));
-        AssertAccountedFor(dry);
-
-        await bench.ReplayAsync(dryRun: false);
-        var comments = await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct));
-        Assert.Equal(("", "new words"), (comments.Eol, comments.Pre));
-    }
-
-    [Fact]
-    public async Task A_format_1_comment_no_slot_holds_beside_a_later_comment_is_a_row_and_no_guess()
-    {
-        await using var bench = new Bench();
-        await bench.OpenAsync();
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Pre, "new words", Ct));
-        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "old words")], Ct);
-        await bench.Journal.AppendCommentAsync(bench.Sha, Sh2Image.LeafOne, "Pre", null, "new words");
-
-        foreach (var dryRun in new[] { true, false })
-        {
-            var report = await bench.ReplayAsync(dryRun);
-            Assert.Equal(0, Total(report, "applied"));
-            var row = Assert.Single(Rows(report));
-            Assert.Equal(("failed", "slot_ambiguous", "old words"), (row.Outcome, row.Reason, row.Wanted));
-            AssertAccountedFor(report);
-        }
-        Assert.Equal("", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Eol);
-
-        // Stating the words settles it: their text is then found, and that is what a format 1 line goes by.
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Plate, "old words", Ct));
-        var settled = await bench.ReplayAsync(dryRun: true);
-        Assert.Equal(2, Count(settled, "existing", "comment"));
-        Assert.Equal("slot_recovered", Assert.Single(Rows(settled)).Reason);
-    }
-
-    [Fact]
-    public async Task A_guessed_slot_holding_words_nobody_recorded_is_a_conflict()
-    {
-        await using var bench = new Bench();
-        await bench.OpenAsync();
-        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafOne, CommentType.Eol, "unrecorded", Ct));
-        await File.AppendAllLinesAsync(bench.Journal.PathFor(bench.Sha), [FormatOneComment(bench.Sha, Sh2Image.LeafOne, "lost words")], Ct);
-
-        var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
-
-        var row = Assert.Single(Rows(kept));
-        Assert.Equal(("conflict", "value_differs", "Eol", true, "unrecorded", "program"), (row.Outcome, row.Reason, row.Slot!, row.Assumed, row.Current, row.Kept));
-        Assert.Equal("unrecorded", (await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafOne, Ct))).Eol);
     }
 
     [Fact]
@@ -558,7 +471,7 @@ public sealed class ReplayIntegrationTests
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.LeafOne, "/dword", "none", null, "dword");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.LeafOne, "/dword", "none", null, "dword", 4);
 
         var dry = await bench.ReplayAsync(dryRun: true);
         var row = Assert.Single(Rows(dry));
@@ -575,7 +488,7 @@ public sealed class ReplayIntegrationTests
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0000201e", "/dword", "none", null, "dword");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0000201e", "/dword", "none", null, "dword", 4);
         Task<string> FirstInstructionFromLeafOneAsync() =>
             bench.WithClientAsync(async c => (await c.GetInstructionsAsync(Sh2Image.LeafOne, 1, Ct)).Single().Address);
 
@@ -600,8 +513,8 @@ public sealed class ReplayIntegrationTests
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0x2052", "/ushort", "none", null, "ushort");
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, "0x2052", "/ushort", "none", null, "ushort", 2);
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword", 4);
 
         var dry = await bench.ReplayAsync(dryRun: true, onConflict);
         var real = await bench.ReplayAsync(dryRun: false, onConflict);
@@ -612,8 +525,9 @@ public sealed class ReplayIntegrationTests
 
         var second = await bench.ReplayAsync(dryRun: true, onConflict);
 
+        // The dword's line holds its length, so the ushort's place inside it is superseded.
         Assert.Empty(Rows(second));
-        Assert.Equal(2, Total(second, "existing"));
+        Assert.Equal((0, 1, 1), (Total(second, "applied"), Total(second, "existing"), (int)ToolReply.Field(ToolReply.Field(second, "journal")!, "superseded")!));
     }
 
     // The word the code loads its call target from is typed by analysis at every import, so only the clear's own line
@@ -665,15 +579,22 @@ public sealed class ReplayIntegrationTests
     }
 
     // Analysis decodes the code again at every import, so the instruction a clear took is the journal's own past where it
-    // starts at the line's address, under either answer to a conflict, as the type a clear took is.
+    // starts at the line's address, under either answer to a conflict, as the type a clear took is; and where a type line
+    // makes each set_type line a step, the place reads as code, which the step clears again.
     [Theory]
-    [InlineData("keep_journal")]
-    [InlineData("keep_program")]
-    public async Task An_instruction_clear_data_took_is_cleared_again_on_a_rebuilt_project_with_no_conflict(string onConflict)
+    [InlineData("keep_journal", false)]
+    [InlineData("keep_program", false)]
+    [InlineData("keep_journal", true)]
+    [InlineData("keep_program", true)]
+    public async Task An_instruction_clear_data_took_is_cleared_again_on_a_rebuilt_project_with_no_conflict(string onConflict, bool typeLine)
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
         await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, includeInstructions: true, ct: Ct);
+        if (typeLine)
+        {
+            await AnnotationTools.DefineStruct(bench.Sessions, bench.Journal, bench.ProgramId, "Rec", [new(0, "int", "a")], ct: Ct);
+        }
         Task<string?> UnitAsync() => bench.WithClientAsync(async c => (await c.DescribeAddressAsync(Sh2Image.LeafOne, Ct)).CodeUnit);
         Assert.Equal("undefined", await UnitAsync());
 
@@ -718,7 +639,7 @@ public sealed class ReplayIntegrationTests
         await using var bench = new Bench();
         await bench.OpenAsync();
         await bench.WithClientAsync(c => c.ApplyDataTypeAsync("0x2052", "ushort", Ct));
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/dword", "none", null, "dword", 4);
 
         var kept = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
 
@@ -728,12 +649,302 @@ public sealed class ReplayIntegrationTests
         Assert.Equal("ushort", (await bench.WithClientAsync(c => c.GetDataAtAsync("0x2052", Ct))).DataType);
     }
 
+    // A type whose data took a place another line typed, laid again shorter, leaves that place empty. Folded to each
+    // place's last line, the taken place's line came back. Its line names the places it took, and past the eight it
+    // names, its length reaches the place.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_place_whose_data_a_later_type_took_stays_empty_on_a_rebuilt_project_where_that_type_is_laid_shorter(bool pastTheNames)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        string[] places = pastTheNames ? [.. Enumerable.Range(0xc1, 9).Select(at => $"0x20{at:x2}")] : ["0x20c4"];
+        (string Place, string Type)[] calls = pastTheNames
+            ? [.. places.Select(place => (place, "char")), ("0x20c0", "char[16]"), ("0x20c0", "char")]
+            : [("0x20c4", "int"), ("0x20c0", "int[2]"), ("0x20c0", "short")];
+        foreach (var (place, type) in calls)
+        {
+            await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, place, type, Ct);
+        }
+        Task<string> StandingAsync() => bench.WithClientAsync(async c =>
+        {
+            var standing = new List<string>();
+            foreach (var place in places.Prepend("0x20c0"))
+            {
+                var data = await c.GetDataAtAsync(place, Ct);
+                standing.Add($"{place}: {data.DataType} of {data.Length}");
+            }
+            return string.Join("\n", standing);
+        });
+        var live = await StandingAsync();
+        Assert.DoesNotContain(pastTheNames ? "char of" : "int of", live[(live.IndexOf('\n', StringComparison.Ordinal) + 1)..], StringComparison.Ordinal);
+        var carried = await bench.ReplayAsync(dryRun: false);
+        Assert.Empty(Rows(carried));
+        Assert.Equal(0, Total(carried, "applied"));
+        Assert.Equal(live, await StandingAsync());
+
+        await bench.RebuildAsync();
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(live, await StandingAsync());
+        Assert.Empty(Rows(dry));
+        Assert.Empty(Rows(wet));
+        Assert.Equal((1, 1), (Count(dry, "applied", "set_type"), Count(wet, "applied", "set_type")));
+        Assert.Equal(0, Total(await bench.ReplayAsync(dryRun: false), "applied"));
+    }
+
+    // undefined4 gives a size and claims nothing about the bytes: where the journal's line laid it, the line finds it and
+    // writes nothing, and a line wanting another type writes over it as over bare bytes, with no conflict.
+    [Fact]
+    public async Task Undefined_data_a_line_laid_is_existing_and_a_line_wanting_another_type_takes_it_with_no_conflict()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerOne, "undefined4", Ct);
+
+        var carried = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Empty(Rows(carried));
+        Assert.Equal((0, 1), (Total(carried, "applied"), Count(carried, "existing", "set_type")));
+
+        await bench.WithClientAsync(c => c.ApplyDataTypeAsync(Sh2Image.MarkerTwo, "undefined4", Ct));
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerTwo, "/dword", "none", null, "dword", 4);
+        var over = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Empty(Rows(over));
+        Assert.Equal((1, 1), (Count(over, "applied", "set_type"), Count(over, "existing", "set_type")));
+        Assert.Equal("dword", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.MarkerTwo, Ct))).DataType);
+    }
+
+    // 0.7.0's journal of the field run, each line in format 1 in the file of its layout, and a second bookmark at the
+    // field run's, whose line holds the note it replaced: on the program that carries it and on a rebuilt one, dry and
+    // wet, every line has a row of its own and none is applied (D-A2-16).
+    [Fact]
+    public async Task A_journal_0_7_0_wrote_is_named_line_by_line_and_changes_no_program_live_or_rebuilt()
+    {
+        await using var bench = OlderJournals.FieldBench();
+        await bench.OpenAsync();
+        var files = MarkupJournalFiles.Of(bench);
+        var opened = File.ReadAllLines(files.Flat).Length;
+        await OlderJournals.OlderTypesAsync(bench);
+        await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, "0x20b0", "look again", "probe", Ct);
+        var taken = OlderJournals.Rewrite(files, opened, OlderJournals.V070);
+        Assert.Equal([null, "look here"], taken.Where(line => (string?)line["kind"] == "bookmark").Select(line => (string?)line["old"]));
+        var kinds = KindsOf(taken);
+        Assert.Equal(["bookmark", "comment", "rename", "set_type"], kinds.Distinct().Order(StringComparer.Ordinal));
+        var live = await FieldStateAsync(bench);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await ReplayFieldAsync(bench, dryRun);
+            await AssertNamedAsync(bench, report, kinds, OtherForm.FormatOne);
+            Assert.Equal(0, Total(report, "applied") + Total(report, "existing") + Total(report, "conflict") + Total(report, "failed"));
+        }
+        Assert.Equal(live, await FieldStateAsync(bench));
+
+        await bench.RebuildAsync();
+        var imported = await FieldStateAsync(bench);
+        Assert.NotEqual(live, imported);
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await ReplayFieldAsync(bench, dryRun);
+            await AssertNamedAsync(bench, report, kinds, OtherForm.FormatOne);
+            Assert.Equal(0, Total(report, "applied") + Total(report, "existing") + Total(report, "conflict") + Total(report, "failed"));
+        }
+        Assert.Equal(imported, await FieldStateAsync(bench));
+    }
+
+    // 0.7.0's lines, then this version's at three of their places: this version's replay as they would alone, and every
+    // place only 0.7.0's lines marked stands as the program has it, live or rebuilt.
+    [Fact]
+    public async Task In_a_journal_of_0_7_0s_lines_then_this_versions_only_this_versions_replay()
+    {
+        await using var bench = OlderJournals.FieldBench();
+        await bench.OpenAsync();
+        var files = MarkupJournalFiles.Of(bench);
+        var opened = File.ReadAllLines(files.Flat).Length;
+        await OlderJournals.OlderTypesAsync(bench);
+        var kinds = KindsOf(OlderJournals.Rewrite(files, opened, OlderJournals.V070));
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x20a0", "int", Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x20a4", "second", "Eol", Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x2000", "begin", Ct);
+        // The int at 0x20a0 takes 0x20a2 too.
+        string[] touched = ["data 0x20a0", "comments 0x20a4", "name 0x2000", "data 0x20a2"];
+        var live = await FieldStateAsync(bench);
+        Assert.Equal(("int of 4", "eol second, plate ", "begin"), (live[touched[0]], live[touched[1]], live[touched[2]]));
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await ReplayFieldAsync(bench, dryRun);
+            await AssertNamedAsync(bench, report, kinds, OtherForm.FormatOne);
+            Assert.Equal((0, 3, 0, 0), (Total(report, "applied"), Total(report, "existing"), Total(report, "conflict"), Total(report, "failed")));
+        }
+        Assert.Equal(live, await FieldStateAsync(bench));
+
+        await bench.RebuildAsync();
+        var imported = await FieldStateAsync(bench);
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await ReplayFieldAsync(bench, dryRun);
+            await AssertNamedAsync(bench, report, kinds, OtherForm.FormatOne);
+            Assert.Equal(
+                new Dictionary<string, int> { ["comment"] = 1, ["rename"] = 1, ["set_type"] = 1 },
+                StructBench.Bucket(report, "applied"));
+            Assert.Equal(0, Total(report, "existing") + Total(report, "conflict") + Total(report, "failed"));
+        }
+        var rebuilt = await FieldStateAsync(bench);
+        Assert.Equal(touched.Select(subject => live[subject]), touched.Select(subject => rebuilt[subject]));
+        Assert.Equal(imported.Where(pair => !touched.Contains(pair.Key)), rebuilt.Where(pair => !touched.Contains(pair.Key)));
+    }
+
+    // A candidate's lines as its writer wrote them, side by side with this version's: a rename, a comment, a bookmark and
+    // a define_function in this version's shape replay as this version's do; every set_type line, a clear's among them,
+    // holds no length, which this version writes on each, so each is named and applied nowhere (D-A2-16).
+    [Theory]
+    [InlineData(OlderJournals.Rc1)]
+    [InlineData(OlderJournals.Rc2)]
+    public async Task A_candidates_lines_replay_where_this_version_writes_their_shape_and_its_type_lines_are_named(string writer)
+    {
+        await using var bench = OlderJournals.FieldBench();
+        await bench.OpenAsync();
+        var files = MarkupJournalFiles.Of(bench);
+        var opened = File.ReadAllLines(files.Flat).Length;
+        await OlderJournals.OlderTypesAsync(bench);
+        if (writer == OlderJournals.Rc2)
+        {
+            await OlderJournals.OlderClearsAsync(bench);
+        }
+        var kinds = KindsOf(OlderJournals.Rewrite(files, opened, writer));
+        var typeLines = kinds.Where(kind => kind == "set_type").ToList();
+        var replayed = kinds.Where(kind => kind != "set_type").CountBy(kind => kind).ToDictionary();
+        Assert.Equal(writer == OlderJournals.Rc2 ? 4 : 3, replayed.Count);
+        var live = await FieldStateAsync(bench);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await ReplayFieldAsync(bench, dryRun);
+            await AssertNamedAsync(bench, report, typeLines, OtherForm.MissingField);
+            Assert.Equal(replayed, StructBench.Bucket(report, "existing"));
+            Assert.Equal(0, Total(report, "applied") + Total(report, "conflict") + Total(report, "failed"));
+        }
+        Assert.Equal(live, await FieldStateAsync(bench));
+
+        await bench.RebuildAsync();
+        var imported = await FieldStateAsync(bench);
+        var dry = await ReplayFieldAsync(bench, dryRun: true);
+        var wet = await ReplayFieldAsync(bench, dryRun: false);
+        foreach (var report in new[] { dry, wet })
+        {
+            await AssertNamedAsync(bench, report, typeLines, OtherForm.MissingField);
+            Assert.Equal(replayed, StructBench.Bucket(report, "applied"));
+            Assert.Equal(0, Total(report, "conflict") + Total(report, "failed"));
+        }
+        // The names, comments, bookmark and function as live left them, and the data as the import laid it.
+        var rebuilt = await FieldStateAsync(bench);
+        Assert.Equal(
+            live.Select(pair => pair.Key.StartsWith("data ", StringComparison.Ordinal) && pair.Key != "data 0x2070" ? imported[pair.Key] : pair.Value),
+            rebuilt.Values);
+        var second = await ReplayFieldAsync(bench, dryRun: false);
+        Assert.Equal((0, 0), (Total(second, "applied"), Total(second, "conflict")));
+    }
+
+    // The correction line rc.1 and rc.2 told a person to append to give a comment its slot is a kind no tool of this
+    // version writes: with its text or without, it is named and moves no comment, on the program it was appended to and on
+    // a rebuilt one.
+    [Fact]
+    public async Task A_correction_with_or_without_its_text_is_named_and_moves_no_comment()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, "words", "Eol", Ct);
+        await File.AppendAllLinesAsync(
+            bench.Journal.PathFor(bench.Sha),
+            [
+                $$"""{"v":2,"ts":"2026-01-02T03:04:05Z","kind":"correction","actor":"you","of":"comment","address":"{{Sh2Image.LeafOne}}","slot":"Pre"}""",
+                $$"""{"v":2,"ts":"2026-01-02T03:04:06Z","kind":"correction","actor":"you","of":"comment","address":"{{Sh2Image.LeafOne}}","slot":"Plate","text":"words"}""",
+            ],
+            Ct);
+        Task<(string, string, string)> CommentsAsync() => bench.WithClientAsync(async c =>
+        {
+            var comments = await c.GetCommentsAsync(Sh2Image.LeafOne, Ct);
+            return (comments.Eol, comments.Pre, comments.Plate);
+        });
+
+        foreach (var rebuilt in new[] { false, true })
+        {
+            if (rebuilt)
+            {
+                await bench.RebuildAsync();
+            }
+            foreach (var dryRun in new[] { true, false })
+            {
+                var report = await bench.ReplayAsync(dryRun);
+                await AssertNamedAsync(bench.Sessions, bench.Journal, bench.ProgramId, report, ["correction", "correction"], OtherForm.OtherKind);
+                Assert.Equal(1, Count(report, rebuilt ? "applied" : "existing", "comment"));
+                Assert.Equal(0, Total(report, "conflict") + Total(report, "failed"));
+            }
+            Assert.Equal(("words", "", ""), await CommentsAsync());
+        }
+    }
+
+    private static Task<object> ReplayFieldAsync(PlacedBench bench, bool dryRun) =>
+        AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, ct: Ct);
+
+    private static List<string> KindsOf(IEnumerable<System.Text.Json.Nodes.JsonObject> lines) => [.. lines.Select(line => (string)line["kind"]!)];
+
+    private static readonly string[] FieldComments = ["0x2000", "0x20a4"];
+    private static readonly string[] FieldNames = ["0x2000", "0x2070"];
+
+    // What the field run's calls mark, by subject: each place's data, the comments, the bookmarks and the names.
+    private static Task<Dictionary<string, string>> FieldStateAsync(PlacedBench bench) => bench.WithClientAsync(async c =>
+    {
+        var state = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var at in OlderJournals.FieldPlaces)
+        {
+            var data = await c.GetDataAtAsync(at, Ct);
+            state[$"data {at}"] = $"{data.DataType} of {data.Length}";
+        }
+        foreach (var at in FieldComments)
+        {
+            var comments = await c.GetCommentsAsync(at, Ct);
+            state[$"comments {at}"] = $"eol {comments.Eol}, plate {comments.Plate}";
+        }
+        state["bookmarks 0x20b0"] = string.Join("; ", (await c.GetBookmarksAsync("0x20b0", Ct)).Select(mark => $"{mark.Type} {mark.Category} {mark.Comment}"));
+        foreach (var at in FieldNames)
+        {
+            state[$"name {at}"] = (await c.GetSymbolsAtAsync(at, Ct)).FirstOrDefault(symbol => symbol.IsPrimary)?.Name ?? "";
+        }
+        return state;
+    });
+
+    private static Task AssertNamedAsync(PlacedBench bench, object report, IReadOnlyList<string> kinds, string reason) =>
+        AssertNamedAsync(bench.Sessions, bench.Journal, bench.ProgramId, report, kinds, reason);
+
+    // Each line in another form has a row of outcome other_form, in journal order and of its kind, counted by kind, and
+    // markup_history read unfiltered gives that line at the row's line.
+    private static async Task AssertNamedAsync(SessionManager sessions, MarkupJournal journal, string programId, object report, IReadOnlyList<string> kinds, string reason)
+    {
+        AssertAccountedFor(report);
+        Assert.Equal(kinds.CountBy(kind => kind).ToDictionary(), StructBench.Bucket(report, "other_form"));
+        var rows = Rows(report).Where(row => row.Outcome == "other_form").ToList();
+        Assert.Equal(kinds.Select(kind => (kind, reason)), rows.Select(row => (row.Kind!, row.Reason!)));
+        Assert.All(rows, row => Assert.Contains("nothing was written", row.Detail, StringComparison.Ordinal));
+        foreach (var row in rows)
+        {
+            var page = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(sessions, journal, programId, offset: row.Line!.Value, limit: 1, ct: Ct);
+            var line = Assert.Single(page.Items);
+            Assert.Equal((row.Kind, row.Address), (line.Kind, line.Address));
+        }
+    }
+
     [Fact]
     public async Task A_type_the_program_cannot_resolve_is_a_failed_row_with_the_engines_words()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
-        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/made_by_a_script", "none", null, "made_by_a_script");
+        await bench.Journal.AppendSetTypeAsync(bench.Sha, Sh2Image.MarkerOne, "/made_by_a_script", "none", null, "made_by_a_script", 1);
 
         var report = await bench.ReplayAsync(dryRun: false);
 

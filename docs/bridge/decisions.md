@@ -1468,3 +1468,207 @@ walk reads what it read before, and what it gained is bounded where it is not th
 - **What holds it:** `MappingContractTests` sends each request's every field and maps each reply's every field, with a value
   of its own in each; `ErrorContractTests` holds a failed reply of each RPC to a `GhidraException`; the Java
   `GhidraSharpServiceImplTest` holds the service to the same fields; `WireRevisionTests` pins revision 2 to the proto's hash.
+
+## B-A2-1 — a raw image's base moves the image, and the processor's blocks and labels stay
+
+**Accepted.** `CreateProject` placed a raw image by calling Ghidra's `setImageBase` after the load, and that moves every
+address of the default space. The raw loader has by then made what the language's definition places: memory blocks such
+as a microcontroller's peripheral registers, and the labels in them. So under `tricore:LE:32:tc29x` at base
+`0x80000000` the block the processor has at `f0000000` sat at `70000000`, labels and all, a memory plan range at the
+true peripheral address was refused as overlapping something else, and nothing in the reply said so.
+
+- **Taken out before the move, made again after it.** For a raw import with a base, the engine removes the blocks and
+  labels the definition placed, moves the base, and makes them again by the loader's own rules
+  (`AbstractProgramLoader.createDefaultMemoryBlocks` and `applyProcessorLabels`, under the options a load with none
+  stated runs with). That is what the loader would have made around an image already at its base. A block the image
+  lies over is not made, as the loader skips one, and the import's warnings name it.
+- **Rejected: moving the processor's blocks back.** Two blocks can each sit where the other belongs after the move,
+  which the measured case has, and a block cannot pass through a wrapped range on its way.
+- **Rejected: the raw loader's own base option with the image base left at 0.** It places the blocks right, and the
+  program then reports base 0. The base in every reply, in the store's record and in a script's
+  `currentProgram.getImageBase()` is the stated one, and stays so.
+- **The processor's entry points stay with its labels.** The definition's entry points (ARM's vectors, Reset at `4` on
+  Cortex-M) are made again at the processor's addresses with their labels, as Ghidra's own raw load at that base makes
+  them, under a language that places no blocks too. Where the image has no bytes there, analysis does not start from
+  them: a Cortex-M image at `0x08000000` is no longer analyzed from its vector slots. Rejected: entry points that follow
+  the image, as the old move left them. Their labels stayed at the processor's addresses, so the program named one place
+  and started at another, and the rule would differ from Ghidra's own for the same placement. A caller whose image starts
+  with its vectors says so, with `entry_point`, a `code` seed, or a `pointers` seed over the table.
+- **A container's import is unchanged.** A loader that read a container placed everything in one layout, and a
+  stated base moves that layout as one.
+- **An older import is reported, not repaired.** `OpenProgramReply.displaced_blocks` lists each block of the
+  definition that sits exactly one image base from where the definition places it, on a raw program whose base is not
+  0. The definition says where a block goes only by making it, so the engine makes the blocks in a program nothing
+  keeps and reads their starts. The client gives it as `ProgramInfo.DisplacedBlocks` and leaves the choice to the
+  caller; the MCP server refuses such a program (D-A2-2). `displaced_entry_points` does the same for the
+  definition's entry points, as `ProgramInfo.DisplacedEntryPoints`: one that sits a base away where none sits at the
+  definition's address, which only the old move leaves, since an import now makes each at the definition's address.
+- **What holds it:** `ImportPlanIntegrationTests` compares the processor's blocks of an import at base 0 with one at
+  `0x80000000`, block by block, and the label of a timer register, and reads Cortex-M's entry points of an import at
+  `0x08000000`, and the refusal of one whose base moved them.
+
+## B-A2-2 — `GetFlowBody` follows a function's body from an address without making the function
+
+**Accepted.** What a function at an address would hold was known only after `DefineFunction` wrote it. A client that
+wants the instructions of code no function holds, to hash or to read, had `DecodeInstructions`, which goes in address
+order and so runs through a literal pool and past a return.
+
+- **The rule is the one Ghidra's `CreateFunctionCmd` uses for a body:** flow is followed through jumps and
+  fall-through, not through calls or indirections, not into another function's entry, and what another function
+  already holds is taken out. So the reply is the body `DefineFunction` there would make.
+- **The listing where it has instructions, the disassembler elsewhere.** An instruction the listing holds is read with
+  its recorded references. Where it holds none, the engine decodes with `Disassembler.pseudoDisassembleBlock`, which
+  is the disassembler's own decoding into memory and writes nothing, under the context the program has at that
+  address, carried along the flow as a write would carry it. `decoded_instructions` counts those. An odd address under
+  a language that keeps its instruction set in the low bit is taken as `DecodeInstructions` takes it.
+- **What it does not do: Ghidra's thunk test.** `CreateFunctionCmd` makes a thunk of code that only jumps away, by a
+  test that reads listing instructions and their effects. It is not mirrored, and such code is followed through its
+  jump. The MCP decision (D-A2-6) states the difference to its caller.
+- **Bounded, and it says so.** `max_instructions` is 16384 when 0 and at most 65536; a body that reaches it comes back
+  with `truncated`, and `CodeFingerprint.Of` refuses it.
+- **A function that holds the address is named, not walked:** `held_by` is its entry and the rest is empty, since its
+  body is already in `GetFunction` and `GetInstructions`.
+- **`calls` and `call_entries` by `ListFunctions`' rule:** each function the body's call instructions reach, a thunk
+  resolved to what it stands for in `call_entries`, so `CodeFingerprint` counts and names callees the same way for
+  both.
+- **Rejected: a field on `GetInstructions`.** A fingerprint also needs the size, the callees and where the flow
+  stopped, and none of them is a row of the listing.
+- **Rejected: decoding into the program inside a transaction and rolling it back.** It would run the real commands,
+  thunk test included, but it writes: a program opened read-only would be changed for the length of the call, and
+  what listens to the program would see code appear and vanish.
+- **What holds it:** `Sh2ImageTests` compares the reply's fingerprint with the defined function's on a hand-built
+  image, with part of the code already in the listing and with none of it; the Java service test and
+  `DecodeContractTests` hold the mapping of every field.
+
+## B-A2-3 — `DefinePointedFunctions` reads a pointer table by the import's rule, and `DefineFunction` takes the low bit
+
+**Accepted.** `PointerTables` read a table only inside an import's placement, and `DefineFunction` took an address as
+written: under ARM an odd one was refused as unaligned, so a client could not make a Thumb function where no Thumb code
+stood yet.
+
+- **`DefinePointedFunctions(address, count)` runs the import's three steps in the import's order** on the open program:
+  the pointers are read and the instruction-set bit goes into the context at each target, the targets are decoded, and
+  the functions are made highest first so that none is cut out of another. The reply's rows are `SeedOutcome`s in the
+  order the pointers stand, and `changed` says whether anything was written. `count` is 1 to 4096, the import's bound.
+- **Code that stands is not decoded again.** Ghidra refuses a context change over an instruction, so a pointer whose bit
+  names the other set than the code at its target was decoded under makes the function of that code, as at an import.
+- **`DefineFunction` takes an odd address under a language with `LowBitCodeMode`:** the entry is the even address, the
+  bit is written to the context there before decoding, and `other_instruction_set` refuses the call where an instruction
+  already stands under the other set. Under any other language an odd address is judged as before.
+- **`instruction_set_bit` says how the code stands, not how the address was spelled.** It is read from the context of
+  the instruction at the entry after the function is made, on `DefineFunctionReply` and on a pointer's `SeedOutcome`.
+  So an even address over Thumb code that already stood reports it too, and a caller that records the bit can make the
+  same function again on a program where that code does not stand yet.
+- **What holds it:** `PointedFunctionsIntegrationTests` and the service test
+  `definePointedFunctions_passes_its_request_and_maps_a_row_per_pointer`.
+
+## B-A2-4 — `DefineStruct` builds every type before it writes one, and a replace is asked for
+
+**Accepted.** The bridge read data types and applied them by name; none could be made without a script.
+
+- **One call, two forms.** `name` with `fields` and `size` builds an unpacked `StructureDataType`: each field stands at
+  its offset, overlaps and a field past `size` are refused, since Ghidra's `replaceAtOffset` takes them silently, and
+  the gaps stay undefined. `c_source` goes to Ghidra's `CParser` in a stand-alone type manager that has the program's
+  data organization and the program's types to look names up in, so nothing reaches the program while the source may
+  still fail. What the source only names is the program's own and is not a row. The parser, given types to look names
+  up in, never looks up a tag there: `struct A` with no body becomes an empty struct of its own, and `enum A` an empty
+  enum. Every empty struct, union or enum the parse leaves is such a placeholder, and where the program has a type of
+  that name and kind, `replaceDataType` puts it in the placeholder's place before anything is compared. Where it has
+  none, a declared type holding the placeholder by value, through typedefs and arrays too, is `unsized_type`.
+- **Compared by `isEquivalent` with what stands at the same path.** `created`, `unchanged`, `replaced` or `differs` for
+  each type. A `differs` with `replace` unset refuses the whole call and writes nothing; with `replace`, the type is
+  resolved with Ghidra's replace handler, which keeps the standing type and gives it the stated layout, so data of that
+  type follows. `stood` gives the layout another one had, in words, because after a replace nothing else holds it.
+- **A replace names the holders it reaches, and computes no layout.** Ghidra lays a holder out again by itself when a
+  type it holds changes: an unpacked structure keeps a grown component cut to the room it had, logging a warning, or
+  grows when the component is its last; a packed one moves what follows. So before a replace writes, the structs and
+  unions that hold a replaced type by value, through typedefs and arrays and not through a pointer, are found with
+  `getParents`. One is reached where the type's length changes, or its alignment and the holder is packed: an
+  unpacked composite's alignment is 1 or its stated minimum, whatever its components (`CompositeAlignmentHelper`), and
+  an array of no elements has no length to change. A holder reached and not among the call's own types is
+  `holder_not_stated`, naming the holder and field, and what holds those holders in turn. Replaced: copies of the
+  holders given the stated types in a stand-alone manager and read for a component shorter than its type, which read a
+  zero-length component as cut and missed a structure grown past its stated size.
+- **A refusal is a reply,** as on `DefineFunction`: `refusal` and `reason`, with `success` true. Stating both forms fails
+  the call.
+- **`check_only`** runs all of it but the write. A caller that must decide between a replace and leaving a type alone
+  asks first.
+- **`keep_standing`** names types of a `c_source` that keep the layout they stand with: before the comparison each is
+  given that layout in the stand-alone manager, and the types declared around it are laid out again. It is for stating
+  an old source again once one of its types was replaced: the source's own text for that type is then out of date, and
+  compared as written it would call the types around it changed.
+- **A struct's name is refused** where no type spelling could name it afterwards: with a space, a `/`, a `*` or a
+  bracket in it, beyond what Ghidra itself refuses.
+- **What holds it:** `StructDefinitionIntegrationTests`, the service test
+  `defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type`, and `RefusalCodesTests` for the lists
+  of codes.
+
+## B-A2-5 — `CreateProject` and `DecodeInstructions` take context register values
+
+**Accepted.** The wire had no way to say a context register value, and an instruction set that only a context bit
+names, PowerPC VLE for one, decoded as the plain set under every language (D-A2-9 in `docs/mcp/decisions.md`).
+
+- **One message, `ContextValue`,** on both requests: `register`, `value`, and `start` and `end`, both empty for
+  everywhere the program has memory. The value is `uint64` and is read as unsigned, so a field wider than 64 bits
+  takes only the values that fit in them. The widest field of Ghidra 12.2's languages is 32 bits (Hexagon's
+  `packetBits`), so every value a field takes fits, and how the MCP server reads one past them is D-A2-9's.
+- **Checked against the language before any is used.** The register must be a field of the context register under its
+  own name, and not the context register itself, which would set every field at once. A value
+  past the field's width, a range stated by one bound, an end before its start, and two entries for one field that
+  overlap are refused with the entry named. An unknown name lists the fields.
+- **At an import the values are set with `ProgramContext.setValue`,** inside the placement transaction, after the
+  memory plan and before the entry is decoded. One stated everywhere is set over each range of the program's memory, and
+  the ranged ones after it. A ranged entry with no memory in its range is refused as a wrong fact. A container's import
+  takes them as a raw one does: the loader has decoded nothing yet.
+- **At a decode they stand over the context for that call.** Under another language they are set on the context that
+  language starts with. Under the program's own they are set as future values at the instruction's address, the way the
+  low bit of a code address is, and the instruction is parsed there: `PseudoDisassembler.disassemble` hands its context
+  on as a seed, and a value the program records at the address wins over a seed, so a stated 0 over a recorded 1 was
+  lost through it.
+- **A refusal fails the call,** as a memory plan entry the import cannot take does: `success` false and the reason in
+  `error`. A decode is not a write, and has no half-done state to report apart.
+- **What holds it:** `ContextRegisterIntegrationTests`, the service tests
+  `createProject_passes_the_plan_to_the_engine_and_the_report_back` and
+  `decodeInstructions_passes_its_request_and_maps_each_row_and_the_stop`, and
+  `WireRevisionTests` for the pinned proto.
+
+## B-A2-6 — `DefineStruct` completes an empty type it made for a tag, and a `differs` names what differs
+
+**Accepted.** B-A2-4 compared every type the call states with what stands, so the empty type it made for a tag the
+program lacked, C's incomplete type, took `replace` to receive its own definition (D-A2-10 in `docs/mcp/decisions.md`).
+
+- **The empty type says what it is.** Where a tag of `c_source` names no type the program has and the parse's empty
+  type is kept, as C's incomplete type, its description is set to say so before it is written. Ghidra keeps a
+  description with the type, so a later call, another client and a rebuilt store's replay of the same line read it the
+  same way, and a reader of the program in Ghidra sees it. An empty type that came any other way has no such
+  description.
+- **`completed` beside `created`, `unchanged`, `replaced` and `differs`.** A standing struct, union or enum with no
+  component or constant and that description, and a stated type of the same name and kind, is `completed`: it is
+  resolved with the replace handler, which keeps the standing type and gives it the stated layout, and the description
+  is cleared. Under `replace` it is `completed` too, as the row says what stood: nothing.
+- **A completion is held to the holder rule of a replace.** An empty struct or union is held as a component of no
+  length, so a completion changes the length of each holder; one the call does not state is `holder_not_stated`, the
+  reason saying the type is completed from no length.
+- **Data of it is found by walking the program's defined data,** through typedefs and arrays, only where a type would
+  be completed without `replace`. Data found refuses the call as `differs`, naming at most eight of them and saying
+  when there were more; the walk ends there.
+- **The reason of a `differs` compares the two layouts.** For each type that differs it names the kind, or the sizes,
+  then packing or alignment where the standing type has components, then the first component, constant or named type
+  that is not the same, as it stands and as stated. `stood` keeps the whole layout.
+- **What holds it:** `StructDefinitionIntegrationTests`, and `RefusalCodesTests` for the lists of codes.
+
+## B-A2-7 — `ApplyDataType` and `PreviewDataType` say when no type has the name asked for
+
+**Accepted.** Both refused with words alone, and a caller told a type the program lacks from a refusal of a type it has
+only by reading them. `replay_markup` has to tell the two apart: a type a script made is missing from a program rebuilt
+without that script, which the journal cannot help, while the engine's refusal of a type it found, data held short
+(D-A2-12) or bytes past the memory, is the program's answer to that line (D-A2-11 in `docs/mcp/decisions.md`).
+
+- **An error with data, as `ambiguous_entries` is (B14).** Both replies carry `unknown_type`, set with the refusal
+  where no type has the name or spelling asked for. The client throws `UnknownDataTypeException`, a `GhidraException`
+  carrying `DataType` as it was asked for, and every other refusal as the `GhidraException` it was.
+- **The wire revision stays 2.** Revision 2 was raised once for this release's proto changes and has not been
+  published, so no client or server that speaks it lacks the field.
+- **What holds it:** `GhidraSharpServiceImplTest` for the field on both replies, `MappingContractTests` for the
+  exception and its `DataType`, and `EngineIntegrationTests`, `StructDefinitionIntegrationTests` and
+  `ReplayIntegrationTests` on a real engine.

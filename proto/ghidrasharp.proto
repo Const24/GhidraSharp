@@ -78,6 +78,10 @@ service GhidraSharpService {
   // for each what the listing holds there.
   rpc DecodeInstructions(DecodeInstructionsRequest) returns (DecodeInstructionsReply);
 
+  // The body a function made at an address would have, where no function holds it: the instructions flow reaches
+  // from it, the listing's where they stand and decoded from the bytes where they do not. Nothing is written.
+  rpc GetFlowBody(FlowBodyRequest) returns (FlowBodyReply);
+
   // Full detail for one function: typed signature, parameters, locals, callers.
   rpc GetFunction(FunctionRequest) returns (FunctionDetailReply);
 
@@ -178,6 +182,12 @@ service GhidraSharpService {
   // Ghidra refused the function once the code was decoded, and that code stays.
   rpc DefineFunction(DefineFunctionRequest) returns (DefineFunctionReply);
 
+  // Reads the code pointers at an address and makes a function where each leads, by the rule an import's pointer
+  // table is read by: a 0 is an unused slot, a slot with no bytes is a row, and under a language that keeps its
+  // instruction set in an address's low bit the bit sets it for the code the pointer leads to. Code that already
+  // stands is not decoded again, and a function already there is a row and stays as it is.
+  rpc DefinePointedFunctions(DefinePointedFunctionsRequest) returns (DefinePointedFunctionsReply);
+
   // Imported functions/symbols, each carrying the library/module it comes from.
   // The import-name table is NOT reachable via FindStrings/ListSymbols with library
   // attribution — this is the typed way to answer "which crypto/format API does this
@@ -191,6 +201,11 @@ service GhidraSharpService {
   // Full member layout of a named data type: struct/union fields with offsets, or
   // enum constants. ListDataTypes gives name/kind/length only; this gives the body.
   rpc GetDataType(GetDataTypeRequest) returns (GetDataTypeReply);
+
+  // Makes a struct in the program's data types, stated as a name with fields at offsets or as C source read by
+  // Ghidra's C parser, which may declare several types. A definition that cannot be made, and one whose name stands
+  // with another layout while replace is unset, is a normal reply naming the refusal, and nothing is written.
+  rpc DefineStruct(DefineStructRequest) returns (DefineStructReply);
 
   // A PE image's resources, read from the resource directory in program memory: each one's type, id, language and
   // where its data sits, with a string table's strings and a version resource's fields decoded. Any other format
@@ -293,6 +308,28 @@ message OpenProgramReply {
   // The program's path in its project's folders, e.g. "/target", as ListProjectPrograms gives it; empty for a binary
   // opened without a project.
   string path_in_project = 15;
+
+  // Blocks of the processor's definition that a raw image's base moved with it, as an import made before wire
+  // revision 2 left them: accesses to the processor's own addresses then resolve to the wrong block or to none.
+  // Empty for a program imported since, and for one whose language places no blocks.
+  repeated DisplacedBlock displaced_blocks = 16;
+
+  // Entry points of the processor's definition that a raw image's base moved with it, as such an import left them,
+  // under a language that places no blocks too: analysis then started at the image's words one base away from them.
+  // Empty for a program imported since.
+  repeated DisplacedEntryPoint displaced_entry_points = 17;
+}
+
+message DisplacedBlock {
+  string name = 1;
+  string address = 2;          // where the block starts in this program
+  string defined_address = 3;  // where the processor's definition starts it
+}
+
+message DisplacedEntryPoint {
+  string label = 1;            // the definition's name for it
+  string address = 2;          // where this program has the entry point
+  string defined_address = 3;  // where the processor's definition has it, and this program has none
 }
 
 message ImportReport {
@@ -317,6 +354,7 @@ message SeedOutcome {
   string carved_from = 7; // the function this one was cut out of, when it was
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
   string target = 9;      // on pointer: the code it leads to, with any instruction-set bit taken off
+  bool instruction_set_bit = 10; // on pointer: that code stands under the instruction set an address's low bit names
 }
 
 message PlacedEntry {
@@ -562,6 +600,41 @@ message InstructionsReply {
   optional uint64 skipped_bytes = 4;
 }
 
+message FlowBodyRequest {
+  string address = 1;  // where the body is entered (hex)
+  // How many instructions at most. 0 => 16384; more than 65536 is refused.
+  uint32 max_instructions = 2;
+}
+
+message FlowBodyReply {
+  bool success = 1;
+  string error = 2;
+  // The entry of the function whose body holds the address. Nothing below is filled then: its instructions are
+  // GetInstructions'.
+  string held_by = 3;
+  // Where flow was followed from: the address asked, without the low bit a language keeps its instruction set in.
+  string entry = 4;
+  // What DefineFunction would make the body: flow from the entry but through calls, ending at another function's
+  // entry and at what belongs to another function's body. Code that only jumps away is followed through its jump,
+  // where DefineFunction makes a thunk of it.
+  repeated AddressRange body = 5;
+  uint64 size = 6;  // addresses in the body
+  // The body's instructions in address order, as GetInstructions gives a function's. One the listing does not hold
+  // was decoded from the bytes, under the context flow carries to it: its stack_variables are empty, and its
+  // operands' flow_target says where the instruction itself flows, as analysis has recorded nothing of it.
+  repeated Instruction instructions = 7;
+  uint32 decoded_instructions = 8;  // how many of them the listing does not hold
+  // The functions the body calls, as ListFunctions gives a function's calls: a call to code no function holds is
+  // not among them.
+  repeated string calls = 9;
+  repeated string call_entries = 10;
+  // The walk ended at max_instructions with flow still to follow, and the body is short of it.
+  bool truncated = 11;
+  // Where flow went on and could not be followed: bytes that decode to nothing, memory that is not there, or
+  // what the listing already holds as data or as another instruction. The body ends short of each.
+  repeated DecodingStop decoding_stopped = 12;
+}
+
 message DecodeInstructionsRequest {
   string address = 1;  // where the first instruction starts (hex)
   // How many instructions at most. 0 => 16; more than 256 is refused.
@@ -569,6 +642,9 @@ message DecodeInstructionsRequest {
   // Empty: the program's language, with the context the program records at each address. A language id: that
   // language reads the bytes at the same offsets of its default space, with its default context.
   string language_id = 3;
+  // Values that stand in for the context's own where they apply, for this call alone. An entry the language does
+  // not take fails the call, as it refuses an import.
+  repeated ContextValue context = 4;
 }
 
 message DecodedInstruction {
@@ -1009,6 +1085,22 @@ message CreateProjectRequest {
   // before analysis and made a function after it, as a code seed and a function seed would be. Where the language
   // marks an instruction set by the low bit of a code address, a pointer with that bit set is decoded in that set.
   repeated PointerTable pointer_tables = 12;
+
+  // Set after the memory plan and before anything is decoded, since Ghidra refuses a context change where an
+  // instruction stands. An entry the language does not take refuses the import.
+  repeated ContextValue context = 13;
+}
+
+// A value for one field of the language's context register, which decides how bytes decode: the instruction set, an
+// operand size. The field is named exactly as the language spells it, and a name the context register has no field
+// of, or a value past the field's width, is refused.
+message ContextValue {
+  string register = 1;
+  uint64 value = 2;
+  // The range the value holds over, hex, "0x" optional, end included. Both empty: everywhere the program has memory.
+  // Two entries for one field may not overlap, and one stated for a range stands over one stated everywhere.
+  string start = 3;
+  string end = 4;
 }
 
 // Consecutive code pointers of the program's pointer size and byte order, such as a vector table.
@@ -1026,6 +1118,10 @@ message MemoryRange {
   uint64 size = 3;
   optional uint64 file_offset = 4;
   string permissions = 5;          // some of "rwx", in that order, and never defaulted
+
+  // The bytes change without the program writing them, as a peripheral register's do. The decompiler then keeps
+  // every read of the range and every write to it, where it would fold two reads into one.
+  bool volatile = 6;
 }
 
 message FunctionSeed {
@@ -1068,6 +1164,7 @@ message ApplyDataTypeReply {
   string replaced = 4;
   string resolved = 5;  // the full path of the type that landed, e.g. "/MyStructs/Header"
   string displaced = 6; // what its bytes held: "instruction", "data" or "none"
+  bool unknown_type = 7;  // the refusal is that no type has the name or spelling asked for
 }
 
 message PreviewDataTypeRequest {
@@ -1081,6 +1178,7 @@ message PreviewDataTypeReply {
   string replaced = 3;           // as on ApplyDataTypeReply
   string displaced = 4;          // as on ApplyDataTypeReply
   string first_instruction = 5;  // the lowest instruction it would clear, wherever in its bytes that starts
+  bool unknown_type = 6;         // as on ApplyDataTypeReply
 }
 
 message CommentsRequest {
@@ -1236,6 +1334,7 @@ message MemoryBlockInfo {
   bool file_backed = 9;     // holds bytes of the imported file; a processor-defined block does not
   bool loaded = 10;         // in the running program's address space; a file's headers, say, are not
   bool overlay = 11;        // shares its addresses with another block, in a space of its own
+  bool volatile = 12;       // marked as changing without the program writing it, by a memory plan or by other means
 }
 
 message ListMemoryBlocksReply {
@@ -1358,6 +1457,11 @@ message FindBytesRequest {
   // A match starts only at a byte offset in its address space that is a multiple of this; 0 = the natural alignment of
   // what is searched for, which for bytes is 1, any address.
   uint32 alignment = 6;
+
+  // Match starts that follow one another, each one alignment after the last (one byte where alignment is 0 or 1), come
+  // back as one match that says how many they are and where the last starts, and limit counts those: a fill the
+  // pattern matches at every address is one match, however long it is.
+  bool runs = 7;
 }
 
 message ByteMatch {
@@ -1366,6 +1470,11 @@ message ByteMatch {
   string function_name = 3;   // the function whose body holds it; empty if none does
   string function_entry = 4;
   bytes bytes = 5;            // what memory holds where the pattern matched, one byte per pattern byte
+
+  // With runs asked for: how many match starts this one stands for, itself included, and where the last of them starts.
+  // address is the first, and bytes is what that one holds. 0 and empty when runs was not asked for.
+  uint64 run_count = 6;
+  string run_last = 7;
 }
 
 message BlockExtent {
@@ -1400,6 +1509,17 @@ message FindValuesRequest {
   string start = 5;      // empty = from the lowest address
   string end = 6;        // the last address a match may start at; empty = up to the highest address
   int32 limit = 7;       // max matches (<= 0 = server default)
+  // As FindBytesRequest.runs: matches that follow one another, each one alignment after the last, are one match, and
+  // limit counts those. A table of pointers into the range is one match, as a fill of one value is.
+  bool runs = 8;
+}
+
+// A place that refers to what holds a value match.
+message ValueReferrer {
+  string from_address = 1;
+  string reference_type = 2;   // Ghidra RefType name, e.g. "READ", "DATA"
+  string function_name = 3;    // the function whose body holds from_address; empty if none does
+  string function_entry = 4;
 }
 
 message ValueMatch {
@@ -1412,6 +1532,18 @@ message ValueMatch {
   // nothing defines, which no analysis decoded.
   string code_unit = 6;
   string code_unit_start = 7;  // where that instruction or data item starts, below address when the match is inside it
+
+  // With runs asked for, as ByteMatch says them; value and everything else here is the first match's.
+  uint64 run_count = 8;
+  string run_last = 9;
+
+  // What refers to the match: the references to the data item or the undefined byte that holds it, and to the match's
+  // own address when it lies inside that item. This is how the code that loads a literal pool word is found, since a
+  // pool lies in no function's body; before analysis nothing refers to it. Never filled for a match inside an
+  // instruction, where a reference is a jump or a call to the instruction and says nothing of the value. At most 32,
+  // in the order Ghidra keeps them; referrer_count is how many there are.
+  repeated ValueReferrer referrers = 10;
+  uint32 referrer_count = 11;
 }
 
 // What FindValues found, and what it covered as FindBytesReply says it.
@@ -1428,8 +1560,77 @@ message FindValuesReply {
 }
 
 message DefineFunctionRequest {
+  // Where the function starts. Under a language that keeps its instruction set in an address's low bit (ARM's
+  // Thumb), an odd address is the even one decoded under the set the bit names; elsewhere it is judged by the
+  // language's declared alignment, as any address is.
   string address = 1;
   string name = 2;     // empty = Ghidra's default name
+}
+
+// One field of a struct stated field by field.
+message StructFieldSpec {
+  uint32 offset = 1;   // in bytes from the struct's start
+  string type = 2;     // as ApplyDataType reads a type: a built-in, a named type, a pointer "int *", an array "char[16]"
+  string name = 3;     // empty = Ghidra's default name for a field at that offset
+}
+
+message DefineStructRequest {
+  // Either name with fields and size, or c_source alone; stating both fails the call.
+  string name = 1;
+  repeated StructFieldSpec fields = 2;  // in any order; none may overlap another. Bytes no field covers stay undefined
+  uint32 size = 3;                      // the struct's length in bytes; 0 = where the last field ends
+  string c_source = 4;                  // C declarations: every struct, union, enum and typedef they declare is made
+
+  // A type of the same name with another layout is given the stated one, and data already of that type follows.
+  // Unset, such a definition is refused as differs.
+  bool replace = 5;
+  bool check_only = 6;                  // answer what the call would do and write nothing
+
+  // With c_source: paths of types it declares that keep the layout they stand with in the program, the source's own
+  // being used only where the program has none. A type declared with one of them inside is laid out around the
+  // standing one. For a caller stating again a source whose type was since replaced.
+  repeated string keep_standing = 7;
+}
+
+// One type a definition names, and what the call did with it or, under check_only or a refusal, would do.
+message DefinedType {
+  string name = 1;
+  string path = 2;     // the category path and name, as ListDataTypes gives it
+  string kind = 3;     // as ListDataTypes: Structure, Union, Enum, TypeDef
+  uint32 size = 4;     // in bytes
+  // created, unchanged (the same layout stood), completed (it stood empty, made by a definition that named its tag
+  // before any definition, as C's incomplete type, and took the stated layout, which takes no replace unless data is of
+  // it), replaced, or differs (another layout stands)
+  string outcome = 5;
+  string stood = 6;    // on replaced and differs: the layout that stood under the name, in words for a reader
+}
+
+message DefineStructReply {
+  bool success = 1;    // false only when the call itself failed; a refusal is an answer
+  string error = 2;
+
+  // Empty when every type stands as stated; else one of name_refused, unknown_type, unsized_type, bad_size, bad_offset,
+  // bad_field, fields_overlap, past_size, empty, parse_failed, nothing_defined, differs,
+  // holder_not_stated; nothing was written.
+  // holder_not_stated: a replace, or the completion of C's incomplete type, changes the length of a type a struct or
+  // union holds by value, or the alignment of one a packed one holds, and the call does not state that holder beside it.
+  // On differs, reason names what differs: sizes, fields or an enum's constants.
+  string refusal = 3;
+  string reason = 4;
+  repeated DefinedType defined_types = 5;  // empty after a refusal other than differs
+  bool changed = 6;    // a type was made, completed or replaced: the program is not what it was
+}
+
+message DefinePointedFunctionsRequest {
+  string address = 1;  // where the first pointer is
+  uint32 count = 2;    // how many, each of the program's pointer size, one after another: 1 to 4096
+}
+
+message DefinePointedFunctionsReply {
+  bool success = 1;    // false only when the call itself failed; a pointer that leads to no function is a row
+  string error = 2;
+  repeated SeedOutcome pointers = 3;  // one per pointer, in the order they stand, each of kind "pointer"
+  bool changed = 4;    // code was decoded or a function made: the program is not what it was
 }
 
 message DefineFunctionReply {
@@ -1437,7 +1638,7 @@ message DefineFunctionReply {
   string error = 2;
 
   // Empty when a function was made. Otherwise one of not_in_memory, no_bytes, unaligned, already_a_function,
-  // defined_data, inside_instruction, undecodable, conflict, name_refused, not_a_function.
+  // defined_data, inside_instruction, undecodable, conflict, name_refused, not_a_function, other_instruction_set.
   string refusal = 3;
   string reason = 4;
 
@@ -1453,6 +1654,10 @@ message DefineFunctionReply {
   // Where the function's own flow went on and decoding could not follow it: a word no instruction encodes, defined
   // data, or memory that does not exist. Empty when the flow ended in code. The body ends short of each.
   repeated DecodingStop decoding_stopped = 10;
+
+  // The function's code stands under the instruction set an address's low bit names (ARM's Thumb), whether this call
+  // or an earlier one decoded it. Its entry is the even address, so only this says how to make the same function again.
+  bool instruction_set_bit = 11;
 }
 
 message DecodingStop {

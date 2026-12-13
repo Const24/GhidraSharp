@@ -12,12 +12,14 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// <param name="Size">How many bytes it has, hex.</param>
 /// <param name="Permissions">Some of r, w and x, in that order. Stated every time, since read-only changes what decompiled code says.</param>
 /// <param name="FileOffset">Where its bytes are in the file, hex: a check on a range the image already covers, the source on an unmapped one.</param>
+/// <param name="Volatile">Whether the bytes change without the program writing them, as a peripheral register's do.</param>
 public sealed record MemoryPlanEntry(
     [property: JsonPropertyName("name"), Description("What the range is called in the memory map.")] string Name,
     [property: JsonPropertyName("start"), Description("Where it starts, hex.")] string Start,
     [property: JsonPropertyName("size"), Description("How many bytes it has, hex.")] string Size,
     [property: JsonPropertyName("permissions"), Description("Some of r, w and x, in that order.")] string Permissions,
-    [property: JsonPropertyName("fileOffset"), Description("Where its bytes are in the file, hex; omit for a window with no bytes.")] string? FileOffset = null)
+    [property: JsonPropertyName("fileOffset"), Description("Where its bytes are in the file, hex; omit for a window with no bytes.")] string? FileOffset = null,
+    [property: JsonPropertyName("volatile"), Description("true where the bytes change without the program writing them, as a peripheral register's do; omit otherwise.")] bool? Volatile = null)
 {
     private static readonly JsonSerializerOptions Line = new()
     {
@@ -32,6 +34,7 @@ public sealed record MemoryPlanEntry(
         Size = Hex(Size, "size"),
         Permissions = Permissions.Trim(),
         FileOffset = FileOffset is null ? null : Hex(FileOffset, "fileOffset"),
+        Volatile = Volatile == true,
     };
 
     private ulong Hex(string text, string field)
@@ -57,6 +60,8 @@ public sealed record MemoryPlanEntry(
                 Size = AddressForm.Normalize(e.Size) ?? "",
                 Permissions = e.Permissions.Trim().ToLowerInvariant(),
                 FileOffset = AddressForm.Normalize(e.FileOffset),
+                // Absent when unset or false, so a plan stated before the field existed keeps its text and its key.
+                Volatile = e.Volatile == true ? true : null,
             })
             .OrderBy(e => e.Start.Length)
             .ThenBy(e => e.Start, StringComparer.Ordinal);
@@ -66,8 +71,17 @@ public sealed record MemoryPlanEntry(
     // A plan given back in a reply. The record's names are the ones open_program takes, and a reply spells fileOffset as
     // file_offset (D55).
     internal static IReadOnlyList<object>? Reply(IReadOnlyList<MemoryPlanEntry>? plan) =>
-        plan?.Select(e => (object)new { name = e.Name, start = e.Start, size = e.Size, permissions = e.Permissions, file_offset = e.FileOffset })
-            .ToList();
+        plan?.Select(e => e.Reply()).ToList();
+
+    private object Reply() => new
+    {
+        name = Name,
+        start = Start,
+        size = Size,
+        permissions = Permissions,
+        file_offset = FileOffset,
+        @volatile = Volatile == true ? (bool?)true : null,
+    };
 
     internal static IReadOnlyList<MemoryPlanEntry>? ParseCanonical(string? text) =>
         string.IsNullOrWhiteSpace(text) ? null : JsonSerializer.Deserialize<List<MemoryPlanEntry>>(text, Line);

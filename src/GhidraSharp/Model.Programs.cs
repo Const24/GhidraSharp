@@ -74,6 +74,48 @@ public sealed record ProgramInfo
     /// <see cref="GhidraClient.OpenProgramAsync"/> takes it back; <c>null</c> for a binary opened without a project.
     /// </summary>
     public string? PathInProject { get; init; }
+
+    /// <summary>
+    /// Blocks of the processor's definition that a raw image's base moved with it, as an import made by a server
+    /// before this was fixed left them, 0.8.0's candidates among them: code that reaches the processor's own addresses
+    /// resolves to the wrong block there, or to none. Empty for a program imported since, for one whose language places
+    /// no blocks, and from an older server. Such a program is cured by importing it again.
+    /// </summary>
+    public IReadOnlyList<DisplacedBlock> DisplacedBlocks { get; init; } = [];
+
+    /// <summary>
+    /// Entry points of the processor's definition that a raw image's base moved with it, as the same imports left
+    /// them, under a language that places no blocks too (ARM's vectors among them): their analysis started at the
+    /// image's words one base away from where the processor has its entry points, and an import made now does not.
+    /// Empty for a program imported since and from an older server. Such a program is cured by importing it again.
+    /// </summary>
+    public IReadOnlyList<DisplacedEntryPoint> DisplacedEntryPoints { get; init; } = [];
+}
+
+/// <summary>A block of the processor's definition that is not where the definition places it.</summary>
+public sealed record DisplacedBlock
+{
+    /// <summary>The block's name, such as a peripheral's.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Where the block starts in this program, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Where the processor's definition starts it, as hex.</summary>
+    public required string DefinedAddress { get; init; }
+}
+
+/// <summary>An entry point of the processor's definition that is not where the definition has it.</summary>
+public sealed record DisplacedEntryPoint
+{
+    /// <summary>The definition's label for it, such as a vector's.</summary>
+    public required string Label { get; init; }
+
+    /// <summary>Where this program has the entry point, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Where the processor's definition has it, as hex; this program has no entry point there.</summary>
+    public required string DefinedAddress { get; init; }
 }
 
 /// <summary>What an import is told beyond where the image runs. Nothing here can be changed by reopening.</summary>
@@ -102,6 +144,33 @@ public sealed record ImportPlan
     /// pointer with that bit set is decoded in that set, which a code seed cannot say.
     /// </summary>
     public IReadOnlyList<PointerTable> PointerTables { get; init; } = [];
+
+    /// <summary>
+    /// Values for fields of the language's context register, set after the memory plan and before anything is decoded:
+    /// where a bit of the context names the instruction set and no language variant starts with it set, as PowerPC's
+    /// <c>vle</c>, this is what makes the import decode in that set. An entry the language does not take refuses the import.
+    /// </summary>
+    public IReadOnlyList<ContextValue> Context { get; init; } = [];
+}
+
+/// <summary>
+/// A value for one field of a language's context register, which decides how bytes decode. It holds from
+/// <see cref="Start"/> to <see cref="End"/>, or everywhere the program has memory when both are <c>null</c>; one stated
+/// for a range stands over one stated everywhere, and two for one field may not overlap.
+/// </summary>
+public sealed record ContextValue
+{
+    /// <summary>The field's name, exactly as the language spells it.</summary>
+    public required string Register { get; init; }
+
+    /// <summary>The field's value. One past the field's width is refused.</summary>
+    public required ulong Value { get; init; }
+
+    /// <summary>Where the value starts to hold, as hex; <c>null</c> with <see cref="End"/> for everywhere.</summary>
+    public string? Start { get; init; }
+
+    /// <summary>The last address the value holds at, as hex.</summary>
+    public string? End { get; init; }
 }
 
 /// <summary>One range of an <see cref="ImportPlan"/>.</summary>
@@ -124,6 +193,13 @@ public sealed record MemoryRange
 
     /// <summary>Some of r, w and x, in that order. Stated every time: read-only changes what decompiled code says.</summary>
     public required string Permissions { get; init; }
+
+    /// <summary>
+    /// Whether the bytes change without the program writing them, as a peripheral register's do. The decompiler then
+    /// keeps every read of the range and every write to it; without it a loop that waits for a register to change
+    /// reads as one that never ends.
+    /// </summary>
+    public bool Volatile { get; init; }
 }
 
 /// <summary>A function an import is to make.</summary>
@@ -201,6 +277,9 @@ public sealed record SeedOutcome
 
     /// <summary>On <c>pointer</c>, the code it leads to, with any instruction-set bit taken off.</summary>
     public string? Target { get; init; }
+
+    /// <summary>On <c>pointer</c>: the code it leads to stands under the instruction set an address's low bit names (ARM's Thumb).</summary>
+    public bool InstructionSetBit { get; init; }
 }
 
 /// <summary>
@@ -304,6 +383,12 @@ public sealed record GhidraMemoryBlock
 
     /// <summary>Whether it shares its addresses with another block, in a space of its own.</summary>
     public bool Overlay { get; init; }
+
+    /// <summary>
+    /// Whether the block is marked as changing without the program writing it, by a memory plan's
+    /// <see cref="MemoryRange.Volatile"/> or by other means. Always <c>false</c> from a server before wire revision 2.
+    /// </summary>
+    public bool Volatile { get; init; }
 }
 
 /// <summary>A program in a project on disk, as <see cref="GhidraClient.ListProjectProgramsAsync"/> lists it.</summary>

@@ -788,6 +788,40 @@ public sealed class GraphToolsTests
         Assert.StartsWith("v2:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_fingerprint_as_an_entry_is_the_flow_bodys_and_says_no_function_holds_it()
+    {
+        await using var server = await FakeServer.StartAsync<HappyFake>();
+
+        var print = await GraphTools.FingerprintFromAddressOf(server.Client, "0x2000", Ct);
+
+        Assert.Equal("00002000", ToolReply.Field(print, "entry"));
+        Assert.Equal(true, ToolReply.Field(print, "no_function"));
+        Assert.Equal(8ul, ToolReply.Field(print, "size"));
+        Assert.Equal(2, ToolReply.Field(print, "instruction_count"));
+        Assert.StartsWith("v2:", (string)ToolReply.Field(print, "code_hash")!, StringComparison.Ordinal);
+        Assert.StartsWith("b1:", (string)ToolReply.Field(print, "instruction_bytes_hash")!, StringComparison.Ordinal);
+        Assert.Equal(2, ToolReply.Field(print, "callee_count"));
+        Assert.Equal(["helper"], (IEnumerable<string>)ToolReply.Field(print, "named_callees")!);
+        Assert.Equal(1, ToolReply.Field(print, "decoded_instructions"));
+        var stop = Assert.Single((IEnumerable<object>)ToolReply.Field(print, "decoding_stopped")!);
+        Assert.Equal("00002012", ToolReply.Field(stop, "at"));
+        Assert.Contains("nothing was written", (string)ToolReply.Field(print, "note")!, StringComparison.Ordinal);
+    }
+
+    // A function's fingerprint carries both hashes, and the bytes one is of the instructions' bytes.
+    [Fact]
+    public async Task A_fingerprint_carries_the_hash_of_its_instruction_bytes()
+    {
+        await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
+
+        var print = await GraphTools.FingerprintOf(server.Client, "0x1000", Ct);
+
+        // In address order, and an instruction that came with no bytes adds none.
+        var expected = "b1:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData([0xE8, 0xFB, 0x0F, 0x00, 0x00, 0xA1, 0x00, 0x40, 0x40, 0x00]))[..16];
+        Assert.Equal(expected, ToolReply.Field(print, "instruction_bytes_hash"));
+    }
+
     // With no masked text every function of one length would hash alike, and equal reads as the same code.
     [Fact]
     public async Task A_fingerprint_from_a_server_older_than_the_client_is_refused()
@@ -1290,8 +1324,16 @@ internal sealed class ListedFunctionFake : CurrentWireFake
             Instructions =
             {
                 new Protocol.Instruction { Representation = "PUSH EBP", MaskedRepresentation = "PUSH EBP" },
-                new Protocol.Instruction { Representation = "CALL 0x00402000", MaskedRepresentation = "CALL ADDR" },
-                new Protocol.Instruction { Representation = "MOV EAX,dword ptr [0x00404000]", MaskedRepresentation = "MOV EAX,dword ptr [ADDR]" },
+                new Protocol.Instruction
+                {
+                    Representation = "CALL 0x00402000", MaskedRepresentation = "CALL ADDR", RawBytes = Google.Protobuf.ByteString.CopyFrom(0xE8, 0xFB, 0x0F, 0x00, 0x00),
+                },
+                new Protocol.Instruction
+                {
+                    Representation = "MOV EAX,dword ptr [0x00404000]",
+                    MaskedRepresentation = "MOV EAX,dword ptr [ADDR]",
+                    RawBytes = Google.Protobuf.ByteString.CopyFrom(0xA1, 0x00, 0x40, 0x40, 0x00),
+                },
                 new Protocol.Instruction { Representation = "LEA EAX,[0x404000]", MaskedRepresentation = "LEA EAX,[0x404000]" },
             },
         });

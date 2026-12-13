@@ -27,6 +27,8 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
             ("memory_plan", MemoryPlanEntry.Canonical(stated.MemoryPlan)),
             ("analyzers", MemoryPlanEntry.CanonicalAnalyzers(stated.AnalyzerOptions)),
             ("seeds", statedSeeds),
+            // Absent when none is stated, as every field is, so an import made before the field existed keeps its tag.
+            ("context", ContextEntry.Canonical(stated.Context)),
         };
         var text = string.Join('\n', fields.Where(f => !string.IsNullOrEmpty(f.Value)).Select(f => $"{f.Name}={f.Value}"));
         return Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..ImportTagLength];
@@ -52,6 +54,9 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
         /// <summary>Analyzers turned on or off for this import, or <c>null</c>.</summary>
         public IReadOnlyDictionary<string, bool>? AnalyzerOptions { get; init; }
 
+        /// <summary>Values the context register's fields were given before anything was decoded, or <c>null</c>.</summary>
+        public IReadOnlyList<ContextEntry>? Context { get; init; }
+
         /// <summary>A seed file the caller named. A request and a journal's import line say this: the store keeps its digest.</summary>
         public string? SeedFile { get; init; }
 
@@ -62,7 +67,7 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
         public bool IsEmpty =>
             LanguageId is null && BaseAddress is null && EntryPoint is null
             && MemoryPlan is null or { Count: 0 } && AnalyzerOptions is null or { Count: 0 }
-            && SeedFile is null && SeedsSha256 is null;
+            && SeedFile is null && SeedsSha256 is null && Context is null or { Count: 0 };
     }
 
     /// <summary>
@@ -108,6 +113,7 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
                 new("memory_plan", MemoryPlanEntry.Canonical(spec.MemoryPlan)),
                 new("analyzers", MemoryPlanEntry.CanonicalAnalyzers(spec.AnalyzerOptions)),
                 new("seeds", spec.SeedsSha256),
+                new("context", ContextEntry.Canonical(spec.Context)),
             ],
             analyzedByServer,
             importedAs,
@@ -130,6 +136,7 @@ public sealed partial class PersistStore(string baseDir) : AnalysisStore(baseDir
             MemoryPlan = MemoryPlanEntry.ParseCanonical(record.GetValueOrDefault("memory_plan")),
             AnalyzerOptions = MemoryPlanEntry.ParseCanonicalAnalyzers(record.GetValueOrDefault("analyzers")),
             SeedsSha256 = record.GetValueOrDefault("seeds"),
+            Context = ContextEntry.ParseCanonical(record.GetValueOrDefault("context")),
         };
     }
 

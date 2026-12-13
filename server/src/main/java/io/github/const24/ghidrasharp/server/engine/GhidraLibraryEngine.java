@@ -18,6 +18,7 @@ import ghidra.app.script.GhidraScriptProvider;
 import ghidra.app.script.GhidraScriptUtil;
 import ghidra.app.script.GhidraState;
 import ghidra.app.script.ScriptControls;
+import ghidra.app.util.PseudoDisassembler;
 import ghidra.app.util.importer.ProgramLoader;
 import ghidra.app.util.opinion.LoadResults;
 import ghidra.app.util.opinion.PeLoader;
@@ -51,6 +52,7 @@ import ghidra.program.model.lang.LanguageDescription;
 import ghidra.program.model.lang.LanguageService;
 import ghidra.program.model.lang.OperandType;
 import ghidra.program.model.lang.Register;
+import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.util.DefaultLanguageService;
 import ghidra.program.model.listing.Bookmark;
 import ghidra.program.model.listing.BookmarkManager;
@@ -106,6 +108,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Iterator;
@@ -145,6 +148,10 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private static final int MAX_LIST_DATA = 10_000;
     // How much memory a value search reads at once; a value that starts in one read and ends in the next is read again.
     private static final int VALUE_SCAN_CHUNK = 1 << 16;
+
+    // Referring places listed on one value match; the match says how many there are.
+    private static final int MAX_VALUE_REFERRERS = 32;
+
     private static final int DEFAULT_TIMEOUT_SECONDS = 60;
     private static final int MAX_TIMEOUT_SECONDS = 600;       // ceiling on the client-supplied decompiler timeout
     private static final int DEFAULT_CALL_SITES = 100;
@@ -291,7 +298,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
                             null,
-                            inProject ? program.getDomainFile().getPathname() : "");
+                            inProject ? program.getDomainFile().getPathname() : "",
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)),
+                            ProcessorDefaults.displacedEntryPoints(program, isRawImage(program)));
                 } finally {
                     // A half-open program is worse than none: it keeps answering queries the caller was
                     // told had failed, and a project acquired before the failure would hold its on-disk
@@ -1150,8 +1159,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return DefineFunctionResult.failure("no program open; call OpenProgram first");
                 }
-                Address entry = parseAddress(address);
-                if (entry == null) {
+                Address asked = parseAddress(address);
+                if (asked == null) {
                     return DefineFunctionResult.failure("bad address: " + address);
                 }
                 String wanted = name == null ? "" : name.trim();
@@ -1159,15 +1168,82 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (badName != null) {
                     return DefineFunctionResult.refused("name_refused", badName);
                 }
-                DefineFunctionResult refused = refusalAt(program, entry);
+                // Null where the address names no instruction set: an even one, or a language that keeps none in the bit.
+                RegisterValue named = PseudoDisassembler.getTargetContextRegisterValueForDisassembly(program, asked);
+                Address entry = FlowBody.entryOf(program, asked);
+                DefineFunctionResult refused = refusalAt(program, entry, named);
                 if (refused != null) {
                     return refused;
                 }
-                return mutate("GhidraSharp define function", () -> defineAt(program, entry, wanted));
+                return mutate("GhidraSharp define function", () -> {
+                    if (named != null) {
+                        PseudoDisassembler.setTargetContextForDisassembly(program, asked);
+                    }
+                    return defineAt(program, entry, wanted);
+                });
             }
         } catch (Exception e) {
             return DefineFunctionResult.failure(describe(e));
         }
+    }
+
+    @Override
+    public PointedFunctionsResult definePointedFunctions(String address, int count) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return PointedFunctionsResult.failure("no program open; call OpenProgram first");
+                }
+                if (parseAddress(address) == null) {
+                    return PointedFunctionsResult.failure("bad address: " + address);
+                }
+                if (count < 1 || count > PointerTables.MOST_POINTERS) {
+                    return PointedFunctionsResult.failure("count is " + count + "; it takes 1 to " + PointerTables.MOST_POINTERS);
+                }
+                long before = program.getModificationNumber();
+                List<SeedOutcome> rows = mutate("GhidraSharp define pointed functions", () -> {
+                    // The import's own steps in its order: the bit into the context, the code decoded, then the functions.
+                    List<PointerTables.Pointed> pointed = PointerTables.read(program, List.of(new PointerTable(address, count)));
+                    decodePointed(program, pointed);
+                    return inTableOrder(pointed, seedPointedFunctions(program, pointed));
+                });
+                return new PointedFunctionsResult(true, "", rows, program.getModificationNumber() != before);
+            }
+        } catch (Exception e) {
+            return PointedFunctionsResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public DefineStructResult defineStruct(
+            String name, List<StructFieldSpec> fields, int size, String cSource, List<String> keepStanding, boolean replace,
+            boolean checkOnly) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return DefineStructResult.failure("no program open; call OpenProgram first");
+                }
+                long before = program.getModificationNumber();
+                DefineStructResult made = mutate("GhidraSharp define struct", () -> StructDefiner.define(
+                        program, name, fields, size, cSource, keepStanding, replace, checkOnly, this::resolveDataType));
+                return made.changedIs(program.getModificationNumber() != before);
+            }
+        } catch (Exception e) {
+            return DefineStructResult.failure(describe(e));
+        }
+    }
+
+    // seedPointedFunctions makes the highest first and gives its rows in that order; a caller reads a table top down.
+    private static List<SeedOutcome> inTableOrder(List<PointerTables.Pointed> pointed, List<SeedOutcome> rows) {
+        Map<String, SeedOutcome> bySlot = new HashMap<>();
+        for (SeedOutcome row : rows) {
+            bySlot.put(row.address(), row);
+        }
+        List<SeedOutcome> ordered = new ArrayList<>(rows.size());
+        for (PointerTables.Pointed at : pointed) {
+            ordered.add(bySlot.get(at.slot()));
+        }
+        return ordered;
     }
 
     @Override
@@ -1280,7 +1356,21 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 bodyRanges(created),
                 instructions,
                 carvedFrom,
-                decodingStops(p, created));
+                decodingStops(p, created),
+                underTheLowBitSet(p, created.getEntryPoint()));
+    }
+
+    // Whether the instruction at entry stands under the instruction set an address's low bit names (ARM's Thumb):
+    // what a journal line needs to make the same function again, whoever decoded the code and by what address.
+    private static boolean underTheLowBitSet(Program p, Address entry) {
+        if ((entry.getOffset() & 1) != 0) {
+            return false;
+        }
+        RegisterValue named =
+                PseudoDisassembler.getTargetContextRegisterValueForDisassembly(p, entry.getNewAddress(entry.getOffset() | 1));
+        var standing = named == null ? null : p.getListing().getInstructionAt(entry);
+        RegisterValue under = standing == null ? null : standing.getRegisterValue(named.getRegister());
+        return under != null && under.getUnsignedValueIgnoreMask().equals(named.getUnsignedValueIgnoreMask());
     }
 
     // The body ends short of a place its flow could not decode, so it reads like a whole function, and only the
@@ -1324,6 +1414,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // given here has to leave the program as it was. Only defineAt's not_a_function comes after decoding, and keeps
     // that code (D113).
     private static DefineFunctionResult refusalAt(Program program, Address entry) {
+        return refusalAt(program, entry, null);
+    }
+
+    // named: the instruction set the address's low bit asked for, null where it asked for none.
+    private static DefineFunctionResult refusalAt(Program program, Address entry, RegisterValue named) {
         MemoryBlock block = program.getMemory().getBlock(entry);
         if (block == null) {
             return DefineFunctionResult.refused("not_in_memory", entry + " is in no memory block");
@@ -1336,8 +1431,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DefineFunctionResult.refused(
                     "unaligned", "instructions on this processor start on a multiple of " + alignment);
         }
+        // A function of the other set than the one asked for is not the function asked for, so the set is asked first.
         if (program.getFunctionManager().getFunctionAt(entry) != null) {
-            return DefineFunctionResult.refused(ALREADY_A_FUNCTION, "a function starts at " + entry);
+            Instruction first = program.getListing().getInstructionAt(entry);
+            DefineFunctionResult otherSet = first == null ? null : otherInstructionSet(first, named, entry);
+            return otherSet != null
+                    ? otherSet
+                    : DefineFunctionResult.refused(ALREADY_A_FUNCTION, "a function starts at " + entry);
         }
         if (program.getListing().getDefinedDataContaining(entry) != null) {
             return DefineFunctionResult.refused(
@@ -1345,14 +1445,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
         var holding = program.getListing().getInstructionContaining(entry);
         if (holding != null) {
-            return holding.getAddress().equals(entry)
-                    ? null
-                    : DefineFunctionResult.refused(
-                            "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
+            if (!holding.getAddress().equals(entry)) {
+                return DefineFunctionResult.refused(
+                        "inside_instruction", entry + " is inside the instruction at " + holding.getAddress());
+            }
+            return otherInstructionSet(holding, named, entry);
         }
         // The decoder the write would use: PseudoDisassembler passed words the listing then refused, leaving a bookmark.
         var decoded = Disassembler.getDisassembler(program, TaskMonitor.DUMMY, DisassemblerMessageListener.IGNORE)
-                .pseudoDisassembleBlock(entry, null, 1);
+                .pseudoDisassembleBlock(entry, named, 1);
         if (decoded == null || decoded.getInstructionAt(entry) == null) {
             return DefineFunctionResult.refused("undecodable", "no instruction decodes at " + entry);
         }
@@ -1361,6 +1462,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 ? null
                 : DefineFunctionResult.refused(
                         "conflict", "the instruction decoded at " + entry + " runs into what stands at " + conflict);
+    }
+
+    // Code is not decoded twice, so a function made of the instruction standing at entry would be of the other set than
+    // the one the address's low bit asked for. Null where it asked for none, or for the set the instruction stands under.
+    private static DefineFunctionResult otherInstructionSet(Instruction standing, RegisterValue named, Address entry) {
+        RegisterValue under = named == null ? null : standing.getRegisterValue(named.getRegister());
+        return under == null || under.combineValues(named).equals(under)
+                ? null
+                : DefineFunctionResult.refused("other_instruction_set", "the instruction that stands at " + entry
+                        + " was decoded under the other instruction set than the address's low bit names");
     }
 
     // What the listing refuses at the write, asked before it: an instruction or its delay slot over code or defined
@@ -1384,7 +1495,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public FindBytesResult findBytes(byte[] pattern, byte[] mask, String start, String end, int limit, int alignment) {
+    public FindBytesResult findBytes(
+            byte[] pattern, byte[] mask, String start, String end, int limit, int alignment, boolean runs) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1450,8 +1562,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             searchedBytes += hit.subtract(low);
                             break search;
                         }
-                        matches.add(matchAt(memory, hit, pattern.length));
-                        at = hit.next();
+                        if (runs) {
+                            // The whole run is one match, so a fill longer than the cap does not end the page.
+                            Run run = runFrom(memory, hit, high, range.getMaxAddress(), pattern, compared, Math.max(alignment, 1));
+                            matches.add(matchAt(memory, hit, pattern.length).inRun(run.count(), run.last().toString()));
+                            at = run.last().next();
+                        } else {
+                            matches.add(matchAt(memory, hit, pattern.length));
+                            at = hit.next();
+                        }
                     }
                     searchedBytes += high.subtract(low) + 1;
                 }
@@ -1464,6 +1583,49 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         } catch (Exception e) {
             return FindBytesResult.failure(describe(e));
         }
+    }
+
+    private record Run(long count, Address last) {
+    }
+
+    // The match starts after first, each one stride after the last, up to high, the last place one may start. Compared
+    // here over chunks and not by a search per start: a fill is a start at every address, millions in one run.
+    private static Run runFrom(
+            Memory memory, Address first, Address high, Address rangeEnd, byte[] pattern, byte[] compared, int stride)
+            throws MemoryAccessException {
+        long count = 1;
+        Address last = first;
+        while (high.subtract(last) >= stride) {
+            Address chunk = last.add(stride);
+            long available = rangeEnd.subtract(chunk) + 1;
+            byte[] bytes = new byte[(int) Math.min(Math.max(VALUE_SCAN_CHUNK, pattern.length), available)];
+            int read = memory.getBytes(chunk, bytes);
+            long room = high.subtract(chunk);
+            boolean ended = false;
+            long at = 0;
+            for (; at + pattern.length <= read; at += stride) {
+                if (at > room || !matchesAt(bytes, (int) at, pattern, compared)) {
+                    ended = true;
+                    break;
+                }
+                last = chunk.add(at);
+                count++;
+            }
+            if (ended || at == 0) {
+                break;
+            }
+        }
+        return new Run(count, last);
+    }
+
+    // As Memory.findBytes compares: a bit takes part where the mask has it set.
+    private static boolean matchesAt(byte[] bytes, int at, byte[] pattern, byte[] compared) {
+        for (int i = 0; i < pattern.length; i++) {
+            if ((bytes[at + i] & compared[i]) != (pattern[i] & compared[i])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private record Coverage(
@@ -1498,7 +1660,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
 
     @Override
     public FindValuesResult findValues(
-            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit) {
+            long minValue, long maxValue, int valueSize, int alignment, String start, String end, int limit, boolean runs) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1542,12 +1704,20 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 List<ValueMatch> matches = new ArrayList<>();
                 long searchedBytes = 0;
                 Address stoppedAt = null;
+                // With runs, the last match is a run still open: how many matches it stands for and where the last starts.
+                long runCount = 0;
+                Address runLast = null;
                 search:
                 for (AddressRange range : walkedByFindBytes(memory).getAddressRanges(true)) {
                     Address low = from != null && from.compareTo(range.getMinAddress()) > 0 ? from : range.getMinAddress();
                     Address high = to != null && to.compareTo(range.getMaxAddress()) < 0 ? to : range.getMaxAddress();
                     if (low.compareTo(high) > 0) {
                         continue;
+                    }
+                    // No run goes on from one range to the next: bytes the search does not walk lie between them.
+                    if (runLast != null) {
+                        matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
+                        runLast = null;
                     }
                     long misaligned = Long.remainderUnsigned(low.getOffset(), step);
                     long toAligned = misaligned == 0 ? 0 : step - misaligned;
@@ -1568,12 +1738,25 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                                 }
                                 long value = valueAt(bytes, at, size, bigEndian);
                                 if (Long.compareUnsigned(value, minValue) >= 0 && Long.compareUnsigned(value, maxValue) <= 0) {
+                                    // Before the cap: a match that goes on with the open run adds no row.
+                                    if (runLast != null && here.subtract(runLast) == step) {
+                                        runCount++;
+                                        runLast = here;
+                                        continue;
+                                    }
                                     if (matches.size() == capped) {
                                         stoppedAt = here;
                                         searchedBytes += here.subtract(low);
                                         break search;
                                     }
+                                    if (runLast != null) {
+                                        matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
+                                    }
                                     matches.add(valueMatchAt(memory, here, value));
+                                    if (runs) {
+                                        runCount = 1;
+                                        runLast = here;
+                                    }
                                 }
                             }
                             if (length == available || at == 0 || at >= available) {
@@ -1583,6 +1766,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         }
                     }
                     searchedBytes += high.subtract(low) + 1;
+                }
+                if (runLast != null) {
+                    matches.set(matches.size() - 1, matches.getLast().inRun(runCount, runLast.toString()));
                 }
                 Coverage covered = coverage(memory, from, to, stoppedAt);
                 return new FindValuesResult(
@@ -1611,6 +1797,16 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         MemoryBlock block = memory.getBlock(at);
         Function fn = program.getFunctionManager().getFunctionContaining(at);
         CodeUnit unit = program.getListing().getCodeUnitContaining(at);
+        List<ValueReferrer> referrers = new ArrayList<>();
+        int referrerCount = 0;
+        // A reference to an instruction is a jump or a call to it, and says nothing of a value in its bytes.
+        if (!(unit instanceof Instruction)) {
+            Address item = unit != null ? unit.getMinAddress() : at;
+            referrerCount = addReferrers(item, referrers);
+            if (!item.equals(at)) {
+                referrerCount += addReferrers(at, referrers);
+            }
+        }
         return new ValueMatch(
                 at.toString(),
                 value,
@@ -1618,7 +1814,31 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 fn != null ? fn.getName() : "",
                 fn != null ? fn.getEntryPoint().toString() : "",
                 codeUnitKind(unit),
-                unit != null ? unit.getMinAddress().toString() : "");
+                unit != null ? unit.getMinAddress().toString() : "",
+                0L,
+                "",
+                referrers,
+                referrerCount);
+    }
+
+    // Counts every reference to the address and keeps the first of them, up to the cap a match's list has.
+    private int addReferrers(Address to, List<ValueReferrer> out) {
+        ReferenceManager references = program.getReferenceManager();
+        if (out.size() < MAX_VALUE_REFERRERS) {
+            for (Reference ref : references.getReferencesTo(to)) {
+                if (out.size() == MAX_VALUE_REFERRERS) {
+                    break;
+                }
+                Address from = ref.getFromAddress();
+                Function holder = from.isMemoryAddress() ? program.getFunctionManager().getFunctionContaining(from) : null;
+                out.add(new ValueReferrer(
+                        from.toString(),
+                        ref.getReferenceType().getName(),
+                        holder != null ? holder.getName() : "",
+                        holder != null ? holder.getEntryPoint().toString() : ""));
+            }
+        }
+        return references.getReferenceCountTo(to);
     }
 
     // The set counts a mapped block as initialized when what it maps is, though the block itself says it is not.
@@ -1823,7 +2043,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public DecodeResult decodeInstructions(String address, int count, String languageId) {
+    public DecodeResult decodeInstructions(String address, int count, String languageId, List<ContextValue> context) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -1833,14 +2053,78 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (at == null) {
                     return DecodeResult.failure("bad address: " + address);
                 }
-                return InstructionDecoder.decode(program, at, count, languageId);
+                return InstructionDecoder.decode(program, at, count, languageId, context);
             }
         } catch (Exception e) {
             return DecodeResult.failure(describe(e));
         }
     }
 
+    @Override
+    public FlowBodyResult flowBodyAt(String address, int maxInstructions) {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return FlowBodyResult.failure("no program open; call OpenProgram first");
+                }
+                Address asked = parseAddress(address);
+                if (asked == null) {
+                    return FlowBodyResult.failure("bad address: " + address);
+                }
+                if (maxInstructions < 0 || maxInstructions > FlowBody.MAX_INSTRUCTIONS) {
+                    return FlowBodyResult.failure("max_instructions " + maxInstructions + " is out of range: 0 for "
+                            + FlowBody.DEFAULT_INSTRUCTIONS + ", at most " + FlowBody.MAX_INSTRUCTIONS);
+                }
+                Address entry = FlowBody.entryOf(program, asked);
+                Function holder = program.getFunctionManager().getFunctionContaining(entry);
+                if (holder != null) {
+                    return FlowBodyResult.heldBy(holder.getEntryPoint().toString());
+                }
+                String refusal = InstructionDecoder.whyNotAnEntry(program, entry);
+                if (refusal != null) {
+                    return FlowBodyResult.failure(refusal);
+                }
+                FlowBody.Walk walk = FlowBody.from(
+                        program, asked, maxInstructions == 0 ? FlowBody.DEFAULT_INSTRUCTIONS : maxInstructions);
+                if (walk.instructions().isEmpty()) {
+                    String why = walk.stops().isEmpty() ? "" : ": " + walk.stops().get(0).reason();
+                    return FlowBodyResult.failure("the bytes at " + entry + " decode to no instruction" + why);
+                }
+                List<InstructionInfo> instructions = new ArrayList<>(walk.instructions().size());
+                int decoded = 0;
+                for (FlowBody.Found f : walk.instructions()) {
+                    Instruction ins = f.instruction();
+                    // What a decoded instruction's operands would refer to once written is where it flows.
+                    instructions.add(toInstruction(ins, List.of(), f.decoded() ? Set.of(ins.getFlows()) : null));
+                    decoded += f.decoded() ? 1 : 0;
+                }
+                List<BodyRange> ranges = new ArrayList<>();
+                for (AddressRange range : walk.body().getAddressRanges()) {
+                    ranges.add(new BodyRange(range.getMinAddress().toString(), range.getMaxAddress().toString()));
+                }
+                List<String> calls = new ArrayList<>();
+                List<String> callEntries = new ArrayList<>();
+                for (Function callee : walk.callees()) {
+                    calls.add(callee.getName());
+                    callEntries.add(edgeEnd(program, callee).getEntryPoint().toString());
+                }
+                List<DecodingStop> stops = new ArrayList<>();
+                for (FlowBody.Stop stop : walk.stops()) {
+                    stops.add(new DecodingStop(stop.address().toString(), stop.reason()));
+                }
+                return new FlowBodyResult(true, "", "", entry.toString(), ranges, walk.body().getNumAddresses(),
+                        instructions, decoded, calls, callEntries, walk.truncated(), stops);
+            }
+        } catch (Exception e) {
+            return FlowBodyResult.failure(describe(e));
+        }
+    }
+
     private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
+        return toInstruction(ins, stackVariables, null);
+    }
+
+    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables, Set<Address> decodedFlows) {
         byte[] bytes;
         try {
             bytes = ins.getBytes();
@@ -1856,13 +2140,14 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 maskedRepresentation(ins),
                 stackVariables,
                 constants(ins),
-                listingOperands(ins));
+                listingOperands(ins, decodedFlows));
     }
 
     // What maskedOperand decides, said of each operand, with what prints before it, so the client can tell which
     // operand a mask of the whole text falls on (B48). A flow reference is what analysis recorded: a register a
     // computed call was resolved through has one, and maskedOperand leaves the register as it is.
-    private static List<ListingOperand> listingOperands(Instruction ins) {
+    // decodedFlows is where an instruction the listing does not hold flows, and null for one it holds.
+    private static List<ListingOperand> listingOperands(Instruction ins, Set<Address> decodedFlows) {
         List<ListingOperand> operands = new ArrayList<>();
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
             List<Object> pieces = ins.getDefaultOperandRepresentationList(operand);
@@ -1874,6 +2159,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             boolean flowTarget = false;
             for (Reference ref : ins.getOperandReferences(operand)) {
                 flowTarget |= ref.getReferenceType().isFlow();
+            }
+            if (decodedFlows != null && pieces != null) {
+                flowTarget |= pieces.stream().anyMatch(decodedFlows::contains);
             }
             String before = ins.getSeparator(operand);
             operands.add(new ListingOperand(
@@ -2044,7 +2332,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             isRawImage(program),
                             program.getListing().getNumInstructions(),
                             report,
-                            program.getDomainFile().getPathname());
+                            program.getDomainFile().getPathname(),
+                            ProcessorDefaults.displacedBy(program, isRawImage(program)),
+                            ProcessorDefaults.displacedEntryPoints(program, isRawImage(program)));
                 } finally {
                     if (!opened) {
                         try {
@@ -2515,7 +2805,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         String entryPoint = plan.entryPoint();
         String base = baseAddress == null ? "" : baseAddress.trim();
         String entry = entryPoint == null ? "" : entryPoint.trim();
-        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()) {
+        if (base.isEmpty() && entry.isEmpty() && !raw && plan.memoryPlan().isEmpty() && plan.pointerTables().isEmpty()
+                && plan.context().isEmpty()) {
             return null;
         }
 
@@ -2526,7 +2817,13 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (at == null) {
                     throw new IllegalArgumentException("bad base_address: " + baseAddress);
                 }
-                p.setImageBase(at, true);
+                // A container's loader placed everything in one layout, which moves as one. A raw image is the file's
+                // bytes alone, and what else is in the program is the processor's, at the processor's addresses.
+                if (raw) {
+                    ProcessorDefaults.rebaseRawImage(p, at, warnings);
+                } else {
+                    p.setImageBase(at, true);
+                }
             }
             if (raw) {
                 // A raw block arrives without the execute permission, and a non-executable block is
@@ -2540,6 +2837,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             }
             // After the execute bit, so that a range can take it back, and before the entry, which decodes under it.
             ImportPlanSteps.applyMemoryPlan(p, plan.memoryPlan(), warnings);
+            // Over the memory the plan left, and before the first instruction: Ghidra refuses a context change where one
+            // stands, and the entry, the seeds and analysis all decode under what is set here.
+            StatedContext.of(p.getLanguage(), plan.context(), text -> parseAddressIn(p, text)).applyTo(p);
             // Read through the plan's ranges, and before the entry, which may be one of the places they lead to.
             pointed.addAll(PointerTables.read(p, plan.pointerTables()));
             // For a raw import the base IS the natural start; a caller whose image opens with a vector
@@ -2578,7 +2878,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return BinaryLoader.BINARY_NAME.equals(p.getExecutableFormat());
     }
 
-    private static boolean holdsFileBytes(MemoryBlock block) {
+    static boolean holdsFileBytes(MemoryBlock block) {
         return block.getSourceInfos().stream().anyMatch(info -> info.getFileBytes().isPresent());
     }
 
@@ -2690,7 +2990,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try {
             for (PointerTables.Pointed at : leading) {
                 String target = at.target().toString();
-                rows.add(seedFunctionAt(p, new LocatedSeed(target, at.target(), "")).ofPointer(at.slot(), target));
+                SeedOutcome row = seedFunctionAt(p, new LocatedSeed(target, at.target(), ""));
+                rows.add(row.ofPointer(at.slot(), target, !"failed".equals(row.outcome()) && underTheLowBitSet(p, at.target())));
             }
         } finally {
             p.endTransaction(tx, true);
@@ -3019,7 +3320,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                             b.isExecute(),
                             holdsFileBytes(b),
                             b.isLoaded(),
-                            b.isOverlay()));
+                            b.isOverlay(),
+                            b.isVolatile()));
                 }
                 return new MemoryBlocksResult(true, out, "");
             }
@@ -3360,9 +3662,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public ApplyDataTypeResult applyDataType(String address, String dataType) {
         try {
             synchronized (lock) {
-                DataTypeFit fit = fitDataType(address, dataType);
+                DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
-                    return ApplyDataTypeResult.failure(fit.refusal());
+                    return ApplyDataTypeResult.failure(fit.refusal(), fit.unknownType());
                 }
 
                 // What the clear takes is almost always the analyzer's, never the agent's — so unlike a
@@ -3387,9 +3689,9 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     public DataTypePreview previewDataType(String address, String dataType) {
         try {
             synchronized (lock) {
-                DataTypeFit fit = fitDataType(address, dataType);
+                DataTypeFit fit = fitToClear(address, dataType);
                 if (fit.refusal() != null) {
-                    return DataTypePreview.failure(fit.refusal());
+                    return DataTypePreview.failure(fit.refusal(), fit.unknownType());
                 }
                 ClearedUnits cleared = clearedBetween(fit.start(), fit.last());
                 return new DataTypePreview(true, "", cleared.replaced(), cleared.displaced(), cleared.firstInstruction());
@@ -3399,10 +3701,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private record DataTypeFit(DataType type, Address start, Address last, String refusal) {
+    // unknownType tells the one refusal a caller acts on apart from the rest: no type has the name or spelling asked for.
+    private record DataTypeFit(DataType type, Address start, Address last, String refusal, boolean unknownType) {
 
         static DataTypeFit refused(String why) {
-            return new DataTypeFit(null, null, null, why);
+            return new DataTypeFit(null, null, null, why, false);
+        }
+
+        static DataTypeFit unknown(String why) {
+            return new DataTypeFit(null, null, null, why, true);
         }
     }
 
@@ -3418,7 +3725,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
         DataType dt = resolveDataType(dataType);
         if (dt == null) {
-            return DataTypeFit.refused("unknown data type: " + dataType);
+            return DataTypeFit.unknown("unknown data type: " + dataType);
         }
         // Sized as createData sizes it, because a string's length is in the bytes it lands on.
         DataTypeInstance placed = DataTypeInstance.getDataTypeInstance(
@@ -3433,7 +3740,35 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DataTypeFit.refused(
                     placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
         }
-        return new DataTypeFit(dt, addr, last, null);
+        return new DataTypeFit(dt, addr, last, null, false);
+    }
+
+    // What a write that clears the place refuses, and its preview alike. Ghidra lays data out over its type's length cut
+    // at the next defined unit, so data just before the place can be held short by a unit the clear takes; createData
+    // then met that data grown into the place, or did not where an earlier read had cached its old length (D-A2-12).
+    private DataTypeFit fitToClear(String address, String dataType) throws Exception {
+        DataTypeFit fit = fitDataType(address, dataType);
+        if (fit.refusal() != null) {
+            return fit;
+        }
+        Listing listing = program.getListing();
+        CodeUnit straddling = listing.getCodeUnitContaining(fit.start());
+        Address cleared = straddling == null ? fit.start() : straddling.getMinAddress();
+        Address before = cleared.previous();
+        Data held = before == null ? null : listing.getDefinedDataContaining(before);
+        if (held == null) {
+            return fit;
+        }
+        int full = held.getDataType().getLength();
+        long room = fit.start().subtract(held.getAddress());
+        if (full <= held.getLength() || full <= room) {
+            return fit;
+        }
+        String at = held.getAddress().toString();
+        return DataTypeFit.refused(nz(held.getDataType().getName()) + " at " + at + " holds " + held.getLength() + " of its "
+                + full + " bytes, cut short by what stands at " + cleared + ", and the clear this takes would let it take all "
+                + full + ", which reach " + fit.start() + ": set_type " + at + " again first to give it its " + full
+                + " bytes, or a type of at most " + room + " bytes there");
     }
 
     @Override
@@ -3741,7 +4076,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 data.isDefined());
     }
 
-    private static String kindOf(DataType dt) {
+    static String kindOf(DataType dt) {
         if (dt instanceof ghidra.program.model.data.Structure) {
             return "Structure";
         }

@@ -33,11 +33,12 @@ public sealed class ClearDataTests
 
         Assert.Equal(("00001100", "dword[4]", 16), Row(fromInside, 0));
         Assert.Empty(await bench.DefinedAsync("1100", "110f"));
-        // At the item's start, where the line that typed it is, so that the fold reads one place and replay one edit.
+        // At the item's start, where the line that typed it is, so that the fold reads one place and replay one edit. Its
+        // length is the byte the clear leaves there, as every set_type line has one.
         var line = (await bench.LinesAsync())[^1];
         Assert.Equal(
-            ("set_type", "1100", "undefined", "dword[4]", "data"),
-            (line.Kind, line.Address, line.New, line.Old, line.Detail("displaced")));
+            ("set_type", "1100", "undefined", "dword[4]", "data", 1),
+            (line.Kind, line.Address, line.New, line.Old, line.Detail("displaced"), line.DetailCount("length")));
 
         // Bytes that hold nothing are no refusal and no line.
         var lines = (await bench.LinesAsync()).Count;
