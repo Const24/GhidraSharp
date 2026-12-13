@@ -394,9 +394,6 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   ARM vector table of branches, and a `pointers` row for a table of addresses, or `define_pointed_functions` on the open
   program.
   ([B57](docs/bridge/decisions.md))
-- **`decompile` and `function` read a bare hexadecimal `nameOrAddress` as an address when no function has that name,** where
-  0.7.0 answered that it found no function of that name: `nameOrAddress: "0000cafe"` now gives the function at `0000cafe`.
-  ([D228](docs/mcp/decisions.md))
 
 #### What reads the markup journal or `markup_history`
 
@@ -1288,6 +1285,9 @@ below says what an older server answers, it is one that reports this client's wi
   block. The image's block now goes to the base and the processor's blocks, labels and entry points stay; one the image lies
   over is not made, and the import's warnings say so. The reported base is still the stated one. A program imported before
   the fix is not repaired: import it again (What you have to change, above). ([B57](docs/bridge/decisions.md))
+- **`decompile` reads a bare hexadecimal `nameOrAddress` as an address when no function has that name,** as `function`
+  already did: 0.7.0's `decompile` answered that it found no function of that name, so `nameOrAddress: "0000cafe"` now gives
+  the function at `0000cafe` there too. ([D228](docs/mcp/decisions.md))
 
 ### Under the hood
 
