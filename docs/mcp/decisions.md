@@ -5986,3 +5986,56 @@ such field, so it leaves before publication, with no line in the changelog of it
 - **What a caller does instead:** read the head with `read_bytes` or `data_at`, or decode it with `decode`, and judge it.
 - **What holds it:** `Sh2ImageTests` still reads `decoded` true and false on the image that opens with a table, and no
   sample on an import that decoded; `ToolsListTests` measures the description without the sentence.
+
+## D222 — a format GhidraSharp writes for a client to parse is contract from its first published version
+
+**Accepted.** Only the wire had a rule: a change to what the proto sends raises the wire revision, and a client refuses a
+server that speaks an older one (B52). A client that parses a file GhidraSharp wrote has no revision to ask, and no rule
+said when such a file may change.
+
+- **What it covers:** every format GhidraSharp writes for a client to read by machine. The TSV files and their headers:
+  `CodeFingerprint.TsvHeader`, which `function_fingerprints` writes too, and the files `BatchExtractor` writes,
+  `index.tsv` under `IndexHeader`, the listing and strings files under `ListingHeader` and `StringsHeader`, the symbols,
+  the anchors and the failures. The masked text a fingerprint hashes. The files the MCP server writes to a program's
+  export folder. The markup journal's line format, which `markup_history` and `replay_markup` read.
+- **From its first published version.** A format binds from the first release that ships it. 0.7.0 shipped the batch's
+  symbols and anchors files and the journal's lines of format 1, which carry no `v`; a format first written in 0.8.0,
+  the fingerprint's TSV among them, may still change until 0.8.0 is published, and binds from then.
+- **A published format changes only with a version:** a line under What you have to change in the release that changes
+  it, and, where the format carries a version of its own, as the journal's `v` does, that version raised. A change with
+  neither, a column renamed, moved or dropped, or a masked text that hashes otherwise, is a defect, and is fixed as one.
+- **Not contract:** the words of a tool's description or note, which are written for a reader, not a parser, and Ghidra's
+  own printing of an operand, which is Ghidra's: a client that parses it couples to Ghidra.
+- Rejected: holding the wire alone. The files outlive the process that wrote them, and their reader is often another
+  program than the one that wrote them.
+
+## D223 — published surface leaves only as a defect, and unpublished surface that fails the bridge's test leaves before publication
+
+**Accepted.** The tests gate what is added, and nothing said when anything may leave. GhidraSharp is a bridge: a surface
+earns its place by giving a caller what Ghidra loads, decodes and analyzes, or by changing the program through Ghidra.
+
+- **Published surface** is anything a release has shipped: for this release, everything 0.7.0 had, its tools, their
+  options and the spellings it took them in, its RPCs, and the client's methods and records. It leaves or changes only
+  as a defect does, with its line in the changelog under What you have to change or Fixed. So 0.7.0's spellings of an
+  option keep binding on the tools that had them.
+- **Unpublished surface**, added since the last release, is held to the bridge's test before the release that would
+  publish it. A reading of raw bytes that is GhidraSharp's own, or a judgment over them that Ghidra does not make
+  (D224), fails it, and leaves before publication. Its lines leave the release's section of the changelog, with no line
+  that it was removed: a user of the last release never had it.
+- **Applied first:** B64, a defect fixed in published surface; B65 and D221, unpublished surface that leaves.
+- Rejected: removing published surface whenever a better shape appears. A caller's code and prompts are written against
+  what was published, and a release that drops a spelling breaks them with no defect to show for it.
+
+## D224 — GhidraSharp reports what Ghidra decodes under named languages, and adds no identification heuristic over raw bytes
+
+**Accepted.** A caller who does not know what an image is asks the bridge to say. Two kinds of answer looked alike: a
+count of what Ghidra's decoder makes of the bytes under a language, and a judgment GhidraSharp made from the bytes
+themselves, as the count of addresses at an entry's head that D221 takes out.
+
+- **What GhidraSharp reports:** what Ghidra decodes under a language the program or the caller names, as counts and
+  samples worded as leads, with what they cannot show: `decode_sample`, `undecodable` and its variants, and
+  `instruction_census`. Each says how far it reaches.
+- **What it does not add:** a heuristic of its own over raw bytes that says what they are, a format, a table, a
+  language or a processor. That answer carries GhidraSharp's own confidence beside Ghidra's, a caller cannot tell the two
+  apart, and each new kind of image would need another rule.
+- **Applied first:** D221.

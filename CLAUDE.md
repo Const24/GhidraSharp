@@ -156,6 +156,15 @@ fail for the reason it names, restore. Two traps:
   default to relax.
 - **Ghidra 12.1 or later, and the JDK it needs** (25 for 12.2 and later, 21 for 12.1.x), are hard
   prerequisites, as for any Ghidra tool. Do not engineer them away.
+- **A format GhidraSharp writes for a client to parse is contract from the release that first ships it:**
+  the TSV headers and the batch's files, the masked text a fingerprint hashes, the export files and the
+  markup journal's lines. A published one changes only with a What you have to change line and, where it
+  carries a version of its own, that version raised ([D222](docs/mcp/decisions.md)).
+- **Published surface leaves or changes only as a defect,** with its changelog line, and 0.7.0's option
+  spellings keep binding. Unpublished surface that gives a caller more than Ghidra loads, decodes or
+  analyzes leaves before the release that would publish it ([D223](docs/mcp/decisions.md)).
+- **GhidraSharp reports what Ghidra decodes under named languages,** as counts and samples worded as
+  leads, and adds no identification heuristic of its own over raw bytes ([D224](docs/mcp/decisions.md)).
 
 ## Hygiene
 
