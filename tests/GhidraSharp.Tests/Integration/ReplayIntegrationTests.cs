@@ -793,14 +793,11 @@ public sealed class ReplayIntegrationTests
         var files = MarkupJournalFiles.Of(bench);
         var opened = File.ReadAllLines(files.Flat).Length;
         await OlderJournals.OlderTypesAsync(bench);
-        if (writer == OlderJournals.Rc2)
-        {
-            await OlderJournals.OlderClearsAsync(bench);
-        }
+        await OlderJournals.OlderClearsAsync(bench);
         var kinds = KindsOf(OlderJournals.Rewrite(files, opened, writer));
         var typeLines = kinds.Where(kind => kind == "set_type").ToList();
         var replayed = kinds.Where(kind => kind != "set_type").CountBy(kind => kind).ToDictionary();
-        Assert.Equal(writer == OlderJournals.Rc2 ? 4 : 3, replayed.Count);
+        Assert.Equal(4, replayed.Count);
         var live = await FieldStateAsync(bench);
 
         foreach (var dryRun in new[] { true, false })
