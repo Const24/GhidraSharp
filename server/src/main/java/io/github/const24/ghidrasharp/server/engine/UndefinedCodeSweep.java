@@ -95,7 +95,8 @@ final class UndefinedCodeSweep {
                 } else if (nextStart.isEmpty()) {
                     nextStart = run.address();
                     if (!countAll) {
-                        // A page costs what its runs cost to find: counting on took every page to the call's budget.
+                        // A page costs what its runs and the next cost to find, the call's budget at most: counting on took
+                        // every page to the call's budget.
                         return new UndefinedCodeResult(true, "", rows, nextStart, total, false, nextStart);
                     }
                 }
