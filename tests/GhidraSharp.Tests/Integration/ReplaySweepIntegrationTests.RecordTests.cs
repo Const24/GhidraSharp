@@ -133,12 +133,12 @@ public sealed partial class ReplaySweepIntegrationTests
         var tsv = Path.Combine(Directory.CreateTempSubdirectory("ghs_sweep_roles_").FullName, "roles.tsv");
 
         // The twin and the canary refuse their last calls, which would pair them; the row of the twin's sequence refuses none.
-        var outcomes = await SweepAsync(
+        var outcomes = (await SweepAsync(
             [new("R8 T0", "twin", "list"), new("R4 T0", "canary", "list"), new("R8 T0", RowRole, "list")],
             parallel: 1,
             tsv,
             "roles",
-            (take, order) => Task.FromResult(Synthetic(take.Sequence, take.Role == RowRole ? [] : [1], order)));
+            (take, order, _) => Task.FromResult(Synthetic(take.Sequence, take.Role == RowRole ? [] : [1], order)))).Outcomes;
 
         var (sequence, row) = Assert.Single(outcomes);
         Assert.Equal(("R8 T0", 0), (sequence, row.Refused.Count));
@@ -158,7 +158,7 @@ public sealed partial class ReplaySweepIntegrationTests
             parallel: 1,
             tsv,
             "p0",
-            (take, order) => Task.FromResult(Synthetic(take.Sequence, take.Sequence == "R8 T0" ? [1] : [], order, live: take.Sequence)));
+            (take, order, _) => Task.FromResult(Synthetic(take.Sequence, take.Sequence == "R8 T0" ? [1] : [], order, live: take.Sequence)));
 
         var records = ReadRecords(await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct));
         var p0 = Assert.Single(records, record => record.Kind == P0Record);

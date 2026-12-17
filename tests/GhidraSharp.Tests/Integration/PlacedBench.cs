@@ -13,13 +13,16 @@ internal sealed class PlacedBench : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _work = Directory.CreateTempSubdirectory("ghs_placed_").FullName;
-    private readonly GhidraServerOptions _options = ToolBench.RealEngine();
+    private readonly Func<GhidraServerOptions> _options;
     private readonly PersistStore _store;
     private readonly string _language;
     private readonly string _placedAt;
 
-    public PlacedBench(byte[] image, string language, string placedAt)
+    // The options are each session manager's, the first's and each rebuild's, so that each half can run on servers of its
+    // own: a real engine started for each unless given.
+    public PlacedBench(byte[] image, string language, string placedAt, Func<GhidraServerOptions>? options = null)
     {
+        _options = options ?? ToolBench.RealEngine;
         _language = language;
         _placedAt = placedAt;
         _store = new PersistStore(Path.Combine(_work, "store"));
@@ -42,7 +45,7 @@ internal sealed class PlacedBench : IAsyncDisposable
     public string ProgramId { get; private set; } = "";
 
     private SessionManager NewSessions() =>
-        new(2, _options, _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+        new(2, _options(), _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
 
     /// <summary>Opens the image where the bench places it; <paramref name="open"/> states anything more an import takes.</summary>
     public async Task<object> OpenAsync(bool writable = true, string? seeds = null, Func<string, string, string, Task<object>>? open = null)
@@ -61,9 +64,14 @@ internal sealed class PlacedBench : IAsyncDisposable
     }
 
     /// <summary>The store entry deleted by hand, as a store goes, and the image opened again from what the journal kept.</summary>
-    public async Task<object> RebuildAsync()
+    /// <param name="released">Called once the sessions that held the program are gone and before the entry is deleted.</param>
+    public async Task<object> RebuildAsync(Func<Task>? released = null)
     {
         await Sessions.DisposeAsync();
+        if (released is not null)
+        {
+            await released();
+        }
         Directory.Delete(_store.DirectoryFor(Sha), recursive: true);
         Sessions = NewSessions();
         var opened = await ProgramTools.OpenProgram(Sessions, Journal, Image, writable: true, ct: Ct);

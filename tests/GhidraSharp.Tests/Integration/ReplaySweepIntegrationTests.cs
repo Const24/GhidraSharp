@@ -234,7 +234,7 @@ public sealed partial class ReplaySweepIntegrationTests
             await SetTypeAsync(live.Bench, at, type);
             return true;
         }
-        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        catch (GhidraException e) when (Refused(e))
         {
             return false;
         }
@@ -254,7 +254,7 @@ public sealed partial class ReplaySweepIntegrationTests
             await AnnotationTools.ClearData(live.Bench.Sessions, live.Bench.Journal, live.Bench.ProgramId, at, ct: Ct);
             return true;
         }
-        catch (Exception e) when (e is McpException or (GhidraException and not GhidraServerDiedException))
+        catch (Exception e) when (e is McpException or GhidraException && Refused(e))
         {
             return false;
         }
@@ -332,10 +332,26 @@ public sealed partial class ReplaySweepIntegrationTests
             ? Path.GetFullPath(named)
             : Path.Combine(SuiteTemp.Machine, $"replay-sweep-{DateTime.UtcNow:yyyyMMdd'T'HHmmss'Z'}.tsv");
 
-        var population = Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_LIST") is { Length: > 0 } list
+        var population = (Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_LIST") is { Length: > 0 } list
             ? Tiered("list", Listed(await File.ReadAllLinesAsync(list, Ct)))
-            : Population(seed);
-        var outcomes = await SweepAsync(population.Select(row => new Take(row.Sequence, RowRole, row.Tier)), parallel, tsv, $"seed {seed}, commit {Commit()}");
+            : Population(seed)).ToList();
+        var orderSeed = int.TryParse(Environment.GetEnvironmentVariable(OrderSeedVariable), out var ordered) ? ordered : (int?)null;
+        var takes = population.Select(row => new Take(row.Sequence, RowRole, row.Tier)).ToList();
+        var header = $"seed {seed}, commit {Commit()}";
+        KeptRules? kept = null;
+        if (Environment.GetEnvironmentVariable(ServersVariable) is { Length: > 0 } servers && servers != ColdServers)
+        {
+            Assert.True(servers == KeptServers, $"{ServersVariable} takes {ColdServers} or {KeptServers}, not '{servers}'");
+            var tierOf = population.GroupBy(row => row.Sequence, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Tier, StringComparer.Ordinal);
+            takes.AddRange(Twinned([.. population.Select(row => row.Sequence)], orderSeed ?? seed).Select(sequence => new Take(sequence, TwinRole, tierOf[sequence])));
+            var heap = Number("GHIDRASHARP_REPLAY_SWEEP_KEPT_HEAP_MB", KeptHeapMb);
+            var every = Number("GHIDRASHARP_REPLAY_SWEEP_RECYCLE", RecycleEvery);
+            var bound = (Number("GHIDRASHARP_REPLAY_SWEEP_MEMORY_GIB", 24) * (1L << 30) / parallel) - (Number("GHIDRASHARP_REPLAY_SWEEP_TWIN_PEAK_MB", TwinPeakMb) * (1L << 20));
+            kept = new(every, bound, async () => await KeptPair.StartAsync(heap));
+            header += FormattableString.Invariant($", a pair recycled every {every} rows or past {Mb(bound)} MB, kept heap {heap} MB");
+        }
+        var swept = await SweepAsync(takes, parallel, tsv, header, kept: kept, orderSeed: orderSeed);
+        var outcomes = swept.Outcomes;
         var failing = outcomes.Values
             .Select(outcome => (Outcome: outcome, Verdict: Judge(outcome, PartnerOf(outcome) is { } before ? outcomes.GetValueOrDefault(before) : null)))
             .Where(judged => judged.Verdict.Broken.Count > 0)
@@ -358,9 +374,10 @@ public sealed partial class ReplaySweepIntegrationTests
 
         var byProperty = failing.SelectMany(judged => judged.Verdict.Broken).GroupBy(p => p).OrderBy(p => p.Key, StringComparer.Ordinal);
         Assert.True(
-            failing.Count == 0 && misread.Count == 0,
+            failing.Count == 0 && misread.Count == 0 && swept.TwinMismatches == 0 && swept.CanaryMismatches == 0,
             $"{failing.Count} of {outcomes.Count} sequences break a property ({string.Join(", ", byProperty.Select(p => $"{p.Key} {p.Count()}"))}), "
-            + $"each in {tsv}; the layout model misreads {misread.Count}, each in {tsv}.model.tsv");
+            + $"each in {tsv}; the layout model misreads {misread.Count}, each in {tsv}.model.tsv; {swept.TwinMismatches} twins and "
+            + $"{swept.CanaryMismatches} canaries differ from the cold takes beside them, each in {tsv}.log");
     }
 
     private static int Number(string variable, int otherwise) =>
@@ -741,73 +758,120 @@ public sealed partial class ReplaySweepIntegrationTests
         return outcome;
     }
 
-    private static async Task<Outcome> TakeAndReplayAsync(string sequence, int order = 0, string tier = "named")
+    // A take on the halves given, its own JVMs unless given: the calls live, the journal replayed on the live program and
+    // on a rebuilt store, each half checked at its end (c), the boundary between them where the halves have one (d), and
+    // every phase watched for an engine that answers nothing (i).
+    private static async Task<Outcome> TakeAndReplayAsync(string sequence, int order = 0, string tier = "named", Halves? halves = null, Faults? faults = null)
     {
+        halves ??= new ColdHalves();
+        faults ??= Faults.None;
         var outcome = Outcome.Of(sequence, order, tier);
         var clock = Stopwatch.StartNew();
         var laps = new List<long>();
-        await using var bench = Bench();
-        await bench.OpenAsync();
-        laps.Add(clock.ElapsedMilliseconds);
-        var live = new Live(bench);
-        var made = new HashSet<string>(StringComparer.Ordinal);
-        for (var call = 0; call < outcome.Calls.Length; call++)
+        await using var bench = Bench(halves.Options);
+        using var watch = new Watchdog(StallLimit, () => halves.KillAsync(bench));
+        try
         {
-            var step = Steps[outcome.Calls[call]];
-            var lines = await JournalLinesAsync(bench);
-            if (await step.TakeAsync(live))
+            await bench.OpenAsync();
+            halves.Opened(bench);
+            watch.Beat();
+            laps.Add(clock.ElapsedMilliseconds);
+            var live = new Live(bench);
+            var made = new HashSet<string>(StringComparer.Ordinal);
+            for (var call = 0; call < outcome.Calls.Length; call++)
             {
-                made.UnionWith(step.Makes);
-            }
-            else
-            {
-                outcome.Refused.Add(call);
-                if (!step.Needs.All(made.Contains))
+                if (faults.BeforeCall is { } before)
                 {
-                    outcome.Wanting.Add(call);
+                    await before(call, bench);
                 }
-                var after = await JournalLinesAsync(bench);
-                if (after != lines)
+                var step = Steps[outcome.Calls[call]];
+                var lines = await JournalLinesAsync(bench);
+                if (await step.TakeAsync(live))
                 {
-                    outcome.JournalWrites.Add($"{outcome.Calls[call]} at {call + 1} was refused and the journal went from {lines} lines to {after}");
+                    made.UnionWith(step.Makes);
                 }
+                else
+                {
+                    outcome.Refused.Add(call);
+                    if (!step.Needs.All(made.Contains))
+                    {
+                        outcome.Wanting.Add(call);
+                    }
+                    var after = await JournalLinesAsync(bench);
+                    if (after != lines)
+                    {
+                        outcome.JournalWrites.Add($"{outcome.Calls[call]} at {call + 1} was refused and the journal went from {lines} lines to {after}");
+                    }
+                }
+                if (faults.AfterCall is { } afterCall)
+                {
+                    await afterCall(call, bench);
+                }
+                watch.Beat();
             }
-        }
-        var journal = await bench.Journal.ReadAsync(bench.Sha, Ct);
-        await ResolveAsync(bench, outcome, journal.Select(entry => entry.Address).Concat(AnnotationPlaces));
-        var annotated = AnnotationPlaces.Concat(journal.Where(line => line.Kind == MarkupEntry.BookmarkKind && line.Actor == MarkupEntry.Agent).Select(line => line.Address))
-            .Select(outcome.KeyOf)
-            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        outcome.Live = await StandingAsync(bench, Places);
-        outcome.LiveAnnotations = await AnnotationsAsync(bench, annotated);
-        outcome.OnLiveDry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
-        outcome.OnLiveWet = Report.Of(await bench.ReplayAsync());
-        outcome.OnLive = await StandingAsync(bench, Places);
-        outcome.OnLiveAnnotations = await AnnotationsAsync(bench, annotated);
-        var liveJvm = JvmOf(bench);
-        laps.Add(clock.ElapsedMilliseconds);
+            var journal = await bench.Journal.ReadAsync(bench.Sha, Ct);
+            await ResolveAsync(bench, outcome, journal.Select(entry => entry.Address).Concat(AnnotationPlaces));
+            var annotated = AnnotationPlaces.Concat(journal.Where(line => line.Kind == MarkupEntry.BookmarkKind && line.Actor == MarkupEntry.Agent).Select(line => line.Address))
+                .Select(outcome.KeyOf)
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            outcome.Live = await StandingAsync(bench, Places);
+            outcome.LiveAnnotations = await AnnotationsAsync(bench, annotated);
+            watch.Beat();
+            outcome.OnLiveDry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
+            outcome.OnLiveWet = Report.Of(await bench.ReplayAsync());
+            outcome.OnLive = await StandingAsync(bench, Places);
+            outcome.OnLiveAnnotations = await AnnotationsAsync(bench, annotated);
+            await halves.EndAsync(bench);
+            watch.Beat();
+            laps.Add(clock.ElapsedMilliseconds);
 
-        await bench.RebuildAsync();
-        laps.Add(clock.ElapsedMilliseconds);
-        outcome.Dry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
-        outcome.Wet = Report.Of(await bench.ReplayAsync());
-        outcome.Replayed = await StandingAsync(bench, Places);
-        outcome.ReplayedAnnotations = await AnnotationsAsync(bench, annotated);
-        outcome.Second = Report.Of(await bench.ReplayAsync());
-        outcome.AfterSecond = await StandingAsync(bench, Places);
-        outcome.AfterSecondAnnotations = await AnnotationsAsync(bench, annotated);
-        await ResolveAsync(bench, outcome, new[] { outcome.Dry, outcome.Wet, outcome.Second, outcome.OnLiveDry, outcome.OnLiveWet }
-            .SelectMany(report => report.Rows).Select(row => row.Address));
-        outcome.Journal = await bench.Journal.ReadAsync(bench.Sha, Ct);
-        outcome.Pair = $"live {liveJvm}, rebuild {JvmOf(bench)}";
+            if (faults.BeforeRebuild is { } rebuilding)
+            {
+                await rebuilding(bench);
+            }
+            await bench.RebuildAsync(halves.ReleasedAsync);
+            halves.Opened(bench);
+            watch.Beat();
+            laps.Add(clock.ElapsedMilliseconds);
+            outcome.Dry = Report.Of(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct));
+            outcome.Wet = Report.Of(await bench.ReplayAsync());
+            outcome.Replayed = await StandingAsync(bench, Places);
+            outcome.ReplayedAnnotations = await AnnotationsAsync(bench, annotated);
+            watch.Beat();
+            outcome.Second = Report.Of(await bench.ReplayAsync());
+            outcome.AfterSecond = await StandingAsync(bench, Places);
+            outcome.AfterSecondAnnotations = await AnnotationsAsync(bench, annotated);
+            await ResolveAsync(bench, outcome, new[] { outcome.Dry, outcome.Wet, outcome.Second, outcome.OnLiveDry, outcome.OnLiveWet }
+                .SelectMany(report => report.Rows).Select(row => row.Address));
+            outcome.Journal = await bench.Journal.ReadAsync(bench.Sha, Ct);
+            if (faults.RebuildEnding is { } ending)
+            {
+                await ending(bench);
+            }
+            await halves.EndAsync(bench);
+            watch.Beat();
+        }
+        catch (Exception e) when (e is not JvmCheckException && (e is not OperationCanceledException || watch.Fired))
+        {
+            if (watch.Fired)
+            {
+                throw new StalledTakeException($"No engine answer for {StallLimit.TotalSeconds:0} s: the take's JVMs were killed", e);
+            }
+            // (c) first: a JVM's death or a session's new JVM names the error, and the failure the half met is inside it.
+            await halves.EndAsync(bench, e);
+            throw;
+        }
+        finally
+        {
+            halves.Release();
+        }
+        outcome.Servers = halves.Servers;
+        outcome.Pair = halves.Pair;
+        outcome.IndexOnPair = halves.IndexOnPair;
         laps.Add(clock.ElapsedMilliseconds);
         outcome.Times = $"open {laps[0]} calls {laps[1] - laps[0]} rebuild {laps[2] - laps[1]} replays {laps[3] - laps[2]} ms";
         return outcome;
     }
-
-    // The process of the JVM the bench's program is open in, read off the session and never off the program.
-    private static int? JvmOf(PlacedBench bench) =>
-        bench.Sessions.OpenSessions().FirstOrDefault(session => session.ProgramId == bench.ProgramId)?.Server?.ProcessId;
 
     // Each address not yet resolved, as the program resolves it (P7): the engine's print of it in AddressForm's form. Text
     // the engine refuses as an address keys itself.
@@ -820,7 +884,7 @@ public sealed partial class ReplaySweepIntegrationTests
                 var described = await bench.WithClientAsync(client => client.DescribeAddressAsync(address, Ct));
                 outcome.Resolved[address] = AddressForm.Normalize(described.Address) ?? address;
             }
-            catch (GhidraException error) when (error is not GhidraServerDiedException)
+            catch (GhidraException error) when (Refused(error))
             {
                 outcome.Resolved[address] = address;
             }
@@ -987,136 +1051,308 @@ public sealed partial class ReplaySweepIntegrationTests
     private const string RowRole = "row";
     private const string ColdServers = "cold";
 
+    // What a sweep took, and how many of a kept run's twins and canaries differed from the cold takes they stand beside.
+    private sealed record Swept(ConcurrentDictionary<string, Outcome> Outcomes, int TwinMismatches, int CanaryMismatches);
+
     // Each take on a bench of its own, at most `parallel` at once, and for each refused call of a row the sequences through
     // it and before it taken too, ahead of the rest, where the sweep holds no such row. The log names the seed and the
     // commit, then each take as it is scheduled, a row's with no role column, then a row line for each row as it ends with
     // its whole verdict, P0 by its partner and the layout model's reading included, or with the partner its P0 awaits, and
     // its record's digest last, and a P0 line with the verdict once that partner ends; another take's line starts with its
-    // role. Every take appends its own record to <tsv>.rows.tsv as it ends, judged with no partner, and a row whose
-    // partner has ended a P0 record too, from the two own records. What a stopped sweep left is Unfinished's list, which
-    // GHIDRASHARP_REPLAY_SWEEP_LIST takes. `take` stands in for a real one in the tests that start no JVM.
-    private static async Task<ConcurrentDictionary<string, Outcome>> SweepAsync(
-        IEnumerable<Take> population, int parallel, string tsv, string header, Func<Take, int, Task<Outcome>>? take = null)
+    // role, and a memory line follows every take. Every take appends its own record to <tsv>.rows.tsv as it ends, judged
+    // with no partner, and a row whose partner has ended a P0 record too, from the two own records. What a stopped sweep
+    // left is Unfinished's list, which GHIDRASHARP_REPLAY_SWEEP_LIST takes. An order seed orders the queue once it is
+    // scheduled. Kept, each bench serves its rows from a pair of JVMs it keeps (KeptRules), a twin on JVMs of its own.
+    // `take` stands in for a real one in the tests that start no JVM.
+    private static async Task<Swept> SweepAsync(
+        IEnumerable<Take> population,
+        int parallel,
+        string tsv,
+        string header,
+        Func<Take, int, Halves, Task<Outcome>>? take = null,
+        KeptRules? kept = null,
+        int? orderSeed = null)
     {
-        take ??= (taken, order) => TakeAndReplayAsync(taken.Sequence, order, taken.Tier);
+        take ??= (taken, order, halves) => TakeAndReplayAsync(taken.Sequence, order, taken.Tier, halves);
         var (log, records) = (tsv + ".log", tsv + RecordsSuffix);
         var outcomes = new ConcurrentDictionary<string, Outcome>(StringComparer.Ordinal);
         var raws = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var twins = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var references = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        var rulings = ReadRulings(File.ReadAllLines(RulingsFile));
         var scheduled = new Dictionary<string, (int Order, string Tier)>(StringComparer.Ordinal);
-        var queue = new Queue<(Take Take, int Order)>();
+        var queued = new List<(Take Take, int Order)>();
         var partners = new Queue<string>();
         var awaiting = new Dictionary<string, List<Outcome>>(StringComparer.Ordinal);
         var lines = new List<string>();
         var others = 0;
+        var (twinMismatches, canaryMismatches) = (0, 0);
         foreach (var item in population)
         {
             if (item.Role != RowRole)
             {
-                queue.Enqueue((item, others++));
+                queued.Add((item, others++));
                 lines.Add($"scheduled\t{item.Sequence}\t{item.Tier}\t{item.Role}");
             }
             else if (scheduled.TryAdd(item.Sequence, (scheduled.Count, item.Tier)))
             {
-                queue.Enqueue((item, scheduled.Count - 1));
+                queued.Add((item, scheduled.Count - 1));
                 lines.Add($"scheduled\t{item.Sequence}\t{item.Tier}");
             }
         }
+        // (g) The order the takes run in, once they are scheduled: their tiers and orders are the population's at any seed.
+        if (orderSeed is { } shuffle)
+        {
+            new Random(shuffle).Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(queued));
+        }
+        var queue = new Queue<(Take Take, int Order)>(queued);
         var tiers = scheduled.Values.GroupBy(entry => entry.Tier).Select(group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Count()}"));
         var pending = queue.Count;
         var done = 0;
         var gate = new object();
-        await File.WriteAllLinesAsync(log, [$"{scheduled.Count} sequences ({string.Join(", ", tiers)}), {parallel} benches at once, {header}", .. lines], Ct);
+        var servers = kept is null ? ColdServers : KeptServers;
+        await File.WriteAllLinesAsync(
+            log,
+            [$"{scheduled.Count} sequences ({string.Join(", ", tiers)}), {parallel} benches at once, {header}, servers {servers}, order seed {orderSeed?.ToString(CultureInfo.InvariantCulture) ?? "none"}", .. lines],
+            Ct);
         await File.WriteAllLinesAsync(records, [RecordHeader], Ct);
 
-        await Task.WhenAll(Enumerable.Range(0, parallel).Select(_ => Task.Run(WorkAsync, Ct)));
-        return outcomes;
-
-        async Task WorkAsync()
+        if (kept is not null)
         {
-            while (true)
+            // Each canary a kept pair takes is judged against the same sequence taken cold, here, once.
+            foreach (var canary in CanaryPair)
             {
-                (Take Take, int Order)? next;
-                lock (gate)
+                var reference = new Take(canary, CanaryRole, "reference");
+                Write(reference, await RunAsync(reference, -1, new ColdHalves()));
+            }
+        }
+        await Task.WhenAll(Enumerable.Range(0, parallel).Select(bench => Task.Run(() => WorkAsync(bench), Ct)));
+        return new(outcomes, twinMismatches, canaryMismatches);
+
+        async Task WorkAsync(int bench)
+        {
+            Pair? pair = null;
+            try
+            {
+                while (true)
                 {
-                    if (pending == 0)
+                    (Take Take, int Order)? next;
+                    lock (gate)
                     {
-                        return;
+                        if (pending == 0)
+                        {
+                            return;
+                        }
+                        next = partners.TryDequeue(out var paired) ? (new Take(paired, RowRole, "partner"), scheduled[paired].Order)
+                            : queue.TryDequeue(out var queuedTake) ? queuedTake
+                            : null;
                     }
-                    next = partners.TryDequeue(out var paired) ? (new Take(paired, RowRole, "partner"), scheduled[paired].Order)
-                        : queue.TryDequeue(out var queued) ? queued
-                        : null;
-                }
-                if (next is null)
-                {
-                    await Task.Delay(250, Ct);
-                    continue;
-                }
-                var (taken, order) = next.Value;
-                var sequence = taken.Sequence;
-                var clock = Stopwatch.StartNew();
-                Outcome outcome;
-                try
-                {
-                    outcome = await take(taken, order);
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    outcome = Outcome.Of(sequence, order, taken.Tier);
-                    outcome.Error = $"{e.GetType().Name}: {e.Message}";
-                    outcome.ErrorClass = e.GetType().FullName;
-                }
-                outcome.Role = taken.Role;
-                var misread = ModelMisreads(outcome) ?? "";
-                var raw = Raw(outcome);
-                var digest = Digest(raw);
-                lock (gate)
-                {
-                    var written = new List<string>();
-                    var recorded = new List<string> { OwnRecordLine(outcome, digest, raw) };
-                    if (taken.Role != RowRole)
+                    if (next is null)
                     {
-                        written.Add(string.Join('\t', taken.Role, sequence, Marked(outcome), digest, clock.ElapsedMilliseconds, outcome.Times));
+                        await Task.Delay(250, Ct);
+                        continue;
+                    }
+                    var (taken, order) = next.Value;
+                    if (kept is null || taken.Role == TwinRole)
+                    {
+                        Write(taken, await RunAsync(taken, order, new ColdHalves()));
                     }
                     else
                     {
-                        outcomes[sequence] = outcome;
-                        raws[sequence] = raw;
-                        foreach (var paired in RefusalPairs(outcome).SelectMany(pair => new[] { pair.Through, pair.Before }))
+                        pair = await ReadiedAsync(bench, pair);
+                        var run = await RunOnAsync(pair, taken, order);
+                        Write(taken, run);
+                        if (run.Outcome.Error is not null)
                         {
-                            if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
-                            {
-                                pending++;
-                                partners.Enqueue(paired);
-                                written.Add($"scheduled\t{paired}\tpartner");
-                            }
-                        }
-                        var partner = PartnerOf(outcome);
-                        var before = partner is null ? null : outcomes.GetValueOrDefault(partner);
-                        if (partner is not null && before is null)
-                        {
-                            (awaiting.TryGetValue(partner, out var waiting) ? waiting : awaiting[partner] = []).Add(outcome);
-                        }
-                        else if (partner is not null)
-                        {
-                            recorded.Add(P0RecordLine(raw, raws[partner]));
-                        }
-                        var verdict = Judge(outcome, before);
-                        var p0 = partner is null ? "" : before is null ? $"P0 awaits '{partner}'" : $"with '{partner}'";
-                        written.Add(string.Join('\t', "row", ++done, sequence, Marked(outcome), taken.Tier, string.Join(',', verdict.Broken), misread, p0,
-                            clock.ElapsedMilliseconds, outcome.Times, digest));
-                        if (awaiting.Remove(sequence, out var earlier))
-                        {
-                            written.AddRange(earlier.Select(waited => string.Join('\t',
-                                "P0", waited.Sequence, Marked(waited), waited.Tier, string.Join(',', Judge(waited, outcome).Broken), $"with '{sequence}'")));
-                            recorded.AddRange(earlier.Select(waited => P0RecordLine(raws[waited.Sequence], raw)));
+                            // (e) A kept take that erred: its pair goes, and the row is taken again cold, both takes recorded.
+                            pair = await RecycleAsync(bench, pair, "forced: an error row");
+                            var again = taken with { Role = RetakeRole };
+                            Write(again, await RunAsync(again, order, new ColdHalves()));
                         }
                     }
-                    // The record first: a run cut between the two writes has the take's record, which is what finishes it.
-                    File.AppendAllLines(records, recorded);
-                    File.AppendAllLines(log, written);
-                    pending--;
+                    lock (gate)
+                    {
+                        pending--;
+                    }
                 }
             }
+            finally
+            {
+                if (pair is not null)
+                {
+                    await pair.DisposeAsync();
+                }
+            }
+        }
+
+        async Task<(Outcome Outcome, long Ms, Halves Halves)> RunAsync(Take taken, int order, Halves halves)
+        {
+            var clock = Stopwatch.StartNew();
+            Outcome outcome;
+            try
+            {
+                outcome = await take(taken, order, halves);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !Ct.IsCancellationRequested)
+            {
+                outcome = Outcome.Of(taken.Sequence, order, taken.Tier);
+                outcome.Error = $"{e.GetType().Name}: {e.Message}" + (e.InnerException is { } inner ? $" <- {inner.GetType().Name}: {inner.Message}" : "");
+                outcome.ErrorClass = e.GetType().FullName;
+            }
+            outcome.Role = taken.Role;
+            outcome.Servers = halves.Servers;
+            outcome.Pair = halves.Pair;
+            outcome.IndexOnPair = halves.IndexOnPair;
+            return (outcome, clock.ElapsedMilliseconds, halves);
+        }
+
+        Task<(Outcome Outcome, long Ms, Halves Halves)> RunOnAsync(Pair pair, Take taken, int order)
+        {
+            pair.Rows += taken.Role == RowRole ? 1 : 0;
+            return RunAsync(taken, order, pair.Next());
+        }
+
+        // (d) between rows, (e) the recycle by N or by memory with T0 taken first, and a fresh pair's canary pair (f).
+        async Task<Pair> ReadiedAsync(int bench, Pair? pair)
+        {
+            if (pair is not null)
+            {
+                if (await pair.ReadyAsync() is { } problem)
+                {
+                    pair = await RecycleAsync(bench, pair, $"forced: {problem}");
+                }
+                else if (pair.Rows >= kept.RecycleEvery || pair.PrivateBytes > kept.PairBound)
+                {
+                    var why = pair.Rows >= kept.RecycleEvery
+                        ? $"planned: {pair.Rows} rows"
+                        : $"planned: {Mb(pair.PrivateBytes)} MB past {Mb(kept.PairBound)} MB";
+                    var canary = new Take(Canary, CanaryRole, "before recycle");
+                    Write(canary, await RunOnAsync(pair, canary, -1));
+                    pair = await RecycleAsync(bench, pair, why);
+                }
+            }
+            for (var attempt = 1; pair is null; attempt++)
+            {
+                pair = await kept.StartPair();
+                Log($"pair\t{bench}\tstarted\t{pair.Name}");
+                foreach (var sequence in CanaryPair)
+                {
+                    var canary = new Take(sequence, CanaryRole, "fresh");
+                    var run = await RunOnAsync(pair, canary, -1);
+                    Write(canary, run);
+                    if (run.Outcome.Error is not null)
+                    {
+                        pair = await RecycleAsync(bench, pair, "forced: a canary erred");
+                        if (attempt == 3)
+                        {
+                            throw new InvalidOperationException($"Three fresh pairs in a row failed their canaries: {run.Outcome.Error}");
+                        }
+                        break;
+                    }
+                }
+            }
+            return pair;
+        }
+
+        async Task<Pair?> RecycleAsync(int bench, Pair pair, string why)
+        {
+            Log($"recycle\t{bench}\t{why}\t{pair.Name}\t{pair.Rows} rows\t{pair.Takes} takes");
+            await pair.DisposeAsync();
+            return null;
+        }
+
+        void Log(string line)
+        {
+            lock (gate)
+            {
+                File.AppendAllLines(log, [line]);
+            }
+        }
+
+        void Write(Take taken, (Outcome Outcome, long Ms, Halves Halves) run)
+        {
+            var (outcome, ms, halves) = run;
+            var sequence = taken.Sequence;
+            var misread = ModelMisreads(outcome) ?? "";
+            var raw = Raw(outcome);
+            var digest = Digest(raw);
+            lock (gate)
+            {
+                var written = new List<string>();
+                var recorded = new List<string> { OwnRecordLine(outcome, digest, raw) };
+                if (taken.Role != RowRole)
+                {
+                    written.Add(string.Join('\t', taken.Role, sequence, Marked(outcome), digest, ms, outcome.Times));
+                    if (taken.Role == TwinRole)
+                    {
+                        twins[sequence] = raw;
+                        if (raws.TryGetValue(sequence, out var row))
+                        {
+                            written.Add(Twin(sequence, row, raw));
+                        }
+                    }
+                    else if (taken.Role == CanaryRole && outcome.Servers == ColdServers)
+                    {
+                        references[sequence] = raw;
+                    }
+                    else if (taken.Role == CanaryRole)
+                    {
+                        var unruled = references.TryGetValue(sequence, out var cold) ? Unruled(sequence, cold, raw, rulings) : ["no cold take"];
+                        canaryMismatches += unruled.Count > 0 ? 1 : 0;
+                        written.Add(string.Join('\t', "canary", sequence, taken.Tier, outcome.Pair, outcome.IndexOnPair, unruled.Count == 0 ? "equal" : "differs", string.Join(", ", unruled)));
+                    }
+                }
+                else
+                {
+                    outcomes[sequence] = outcome;
+                    raws[sequence] = raw;
+                    foreach (var paired in RefusalPairs(outcome).SelectMany(pair => new[] { pair.Through, pair.Before }))
+                    {
+                        if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
+                        {
+                            pending++;
+                            partners.Enqueue(paired);
+                            written.Add($"scheduled\t{paired}\tpartner");
+                        }
+                    }
+                    var partner = PartnerOf(outcome);
+                    var before = partner is null ? null : outcomes.GetValueOrDefault(partner);
+                    if (partner is not null && before is null)
+                    {
+                        (awaiting.TryGetValue(partner, out var waiting) ? waiting : awaiting[partner] = []).Add(outcome);
+                    }
+                    else if (partner is not null)
+                    {
+                        recorded.Add(P0RecordLine(raw, raws[partner]));
+                    }
+                    var verdict = Judge(outcome, before);
+                    var p0 = partner is null ? "" : before is null ? $"P0 awaits '{partner}'" : $"with '{partner}'";
+                    written.Add(string.Join('\t', "row", ++done, sequence, Marked(outcome), taken.Tier, string.Join(',', verdict.Broken), misread, p0,
+                        ms, outcome.Times, digest));
+                    if (awaiting.Remove(sequence, out var earlier))
+                    {
+                        written.AddRange(earlier.Select(waited => string.Join('\t',
+                            "P0", waited.Sequence, Marked(waited), waited.Tier, string.Join(',', Judge(waited, outcome).Broken), $"with '{sequence}'")));
+                        recorded.AddRange(earlier.Select(waited => P0RecordLine(raws[waited.Sequence], raw)));
+                    }
+                    if (twins.TryGetValue(sequence, out var twin))
+                    {
+                        written.Add(Twin(sequence, raw, twin));
+                    }
+                }
+                written.Add(string.Join('\t', "memory", taken.Role, sequence, outcome.Servers, outcome.Pair, outcome.IndexOnPair, halves.Memory));
+                // The record first: a run cut between the two writes has the take's record, which is what finishes it.
+                File.AppendAllLines(records, recorded);
+                File.AppendAllLines(log, written);
+            }
+        }
+
+        // A twin against its row, inline: one line for each, and a difference fails the run.
+        string Twin(string sequence, JsonObject row, JsonObject twin)
+        {
+            var unruled = Unruled(sequence, row, twin, rulings);
+            twinMismatches += unruled.Count > 0 ? 1 : 0;
+            return string.Join('\t', "twin", sequence, unruled.Count == 0 ? "equal" : "differs", string.Join(", ", unruled));
         }
     }
 

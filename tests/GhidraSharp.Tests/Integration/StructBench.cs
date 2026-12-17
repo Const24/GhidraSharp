@@ -19,8 +19,9 @@ internal static class StructBench
     public static readonly StructFieldEntry[] ThreeShorts = [new(0, "short", "a"), new(2, "short", "b"), new(4, "short", "c")];
     public static readonly StructFieldEntry[] AnIntAndAShort = [new(0, "int", "id"), new(4, "short", "c")];
 
-    // The SH-2 image with a reader of the second record's middle word, and sixteen records of three words at 0x20a0.
-    public static PlacedBench Bench()
+    // The SH-2 image with a reader of the second record's middle word, and sixteen records of three words at 0x20a0, on the
+    // servers the options name, a real engine started for each session manager unless given.
+    public static PlacedBench Bench(Func<GhidraServerOptions>? options = null)
     {
         var image = Sh2Image.Build();
         // The table's address is built from immediates: one read from a pool in writable memory is no constant to the decompiler.
@@ -35,7 +36,7 @@ internal static class StructBench
             BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(0xA2 + (6 * record)), (ushort)(0x100 + record));
             BinaryPrimitives.WriteUInt16BigEndian(image.AsSpan(0xA4 + (6 * record)), (ushort)(0x200 + record));
         }
-        return new PlacedBench(image, Sh2Image.Language, Sh2Image.Base);
+        return new PlacedBench(image, Sh2Image.Language, Sh2Image.Base, options);
     }
 
     public static Task<object> DefineAsync(
