@@ -600,30 +600,48 @@ public sealed partial class ReplaySweepIntegrationTests
         }
     }
 
-    // A differing row's ruling from its retakes (D232): cold noise where a field flips between the row's cold takes; else
-    // blocking where some kept take, the history replay included, differs from cold; else unreproduced, which goes to the
-    // owner where the difference touches Marked, the broken list, misread or P0. Which record the retakes match is said apart.
+    // A differing row's ruling from its retakes (D232), field by field: cold noise where the field flips between the row's
+    // cold takes, which a ruling names for that field alone; else blocking where some kept take, the history replay
+    // included, holds it otherwise than cold; else unreproduced. The row blocks where a field does, and where it is
+    // unreproduced and its difference touches Marked, the broken list, misread or P0, which goes to the owner. Which
+    // record the retakes match is said apart.
     private static string? RulingOf(string sequence, Recorded cold, Recorded kept, IReadOnlyList<Recorded> retakes, IReadOnlyList<Ruling> rulings, bool p0, out bool blocks)
     {
         blocks = false;
         var own = retakes.Where(record => record.Kind == OwnRecord && record.Sequence == sequence).ToList();
         var history = own.LastOrDefault(record => record.Role == HistoryRole);
-        if (history is null && !own.Any(record => record.Role == RetakeRole))
+        var colds = own.Where(record => record is { Role: RetakeRole, Servers: ColdServers }).Select(record => record.Fields).ToList();
+        var kepts = own.Where(record => record is { Role: RetakeRole, Servers: KeptServers }).Select(record => record.Fields).Concat(history is null ? [] : [history.Fields]).ToList();
+        if (colds.Count == 0 && kepts.Count == 0)
         {
             return null;
         }
-        var colds = own.Where(record => record is { Role: RetakeRole, Servers: ColdServers }).Select(record => record.Fields).ToList();
-        var kepts = own.Where(record => record is { Role: RetakeRole, Servers: KeptServers }).Select(record => record.Fields).Concat(history is null ? [] : [history.Fields]).ToList();
+        Dictionary<string, string> ValuesOf(JsonObject raw) => Leaves(Judged(raw), "").ToDictionary(StringComparer.Ordinal);
+        var coldValues = ValuesOf(cold.Fields);
+        var (coldTakes, keptTakes) = (colds.Select(ValuesOf).ToList(), kepts.Select(ValuesOf).ToList());
+        var fields = Unruled(sequence, cold.Fields, kept.Fields, rulings)
+            .Select(path =>
+            {
+                var at = coldValues.GetValueOrDefault(path);
+                var ruling = coldTakes.Any(take => take.GetValueOrDefault(path) != at) ? "cold-noise"
+                    : keptTakes.Any(take => take.GetValueOrDefault(path) != at) ? "blocking"
+                    : "unreproduced";
+                return (Path: path, Ruling: ruling);
+            })
+            .ToList();
+        var row = fields.Any(field => field.Ruling == "blocking") ? "blocking"
+            : fields.Count > 0 && fields.All(field => field.Ruling == "cold-noise") ? "cold-noise"
+            : "unreproduced";
         bool Same(JsonObject a, JsonObject b) => Unruled(sequence, a, b, rulings).Count == 0;
-        var coldFlip = colds.Any(other => !Same(cold.Fields, other));
-        var keptDiffers = kepts.Any(take => !Same(cold.Fields, take));
         var all = colds.Concat(kepts).ToList();
         var matches = all.All(take => Same(cold.Fields, take)) ? "cold" : all.All(take => Same(kept.Fields, take)) ? "kept" : "neither";
         var (c, k) = (OutcomeOf(cold.Fields), OutcomeOf(kept.Fields));
         var verdict = p0 || Marked(c) != Marked(k) || !Judge(c, null).Broken.SequenceEqual(Judge(k, null).Broken) || ModelMisreads(c) != ModelMisreads(k);
-        var ruling = coldFlip ? "cold-noise" : keptDiffers ? "blocking" : "unreproduced";
-        blocks = ruling == "blocking" || (ruling == "unreproduced" && verdict);
-        return string.Join('\t', "ruling", sequence, ruling, $"matches {matches}", $"cold flip {coldFlip}", $"history {(history is null ? "none" : Same(cold.Fields, history.Fields) ? "agrees with cold" : "differs from cold")}",
-            $"cold takes {colds.Count + 1}, kept takes {kepts.Count + 1}", verdict ? "touches the verdict: to the owner" : "");
+        blocks = row == "blocking" || (row == "unreproduced" && verdict);
+        return string.Join('\t', "ruling", sequence, row, $"matches {matches}",
+            $"history {(history is null ? "none" : Same(cold.Fields, history.Fields) ? "agrees with cold" : "differs from cold")}",
+            $"cold takes {colds.Count + 1}, kept takes {kepts.Count + 1}",
+            string.Join(", ", fields.Select(field => $"{FieldOf(field.Path)} {field.Ruling}").Distinct(StringComparer.Ordinal)),
+            verdict ? "touches the verdict: to the owner" : "");
     }
 }

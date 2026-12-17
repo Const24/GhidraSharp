@@ -68,12 +68,13 @@ internal sealed class PlacedBench : IAsyncDisposable
     public async Task<object> RebuildAsync(Func<Task>? released = null)
     {
         await Sessions.DisposeAsync();
+        // The next sessions before anything can fail, so the bench stays one its dispose can end.
+        Sessions = NewSessions();
         if (released is not null)
         {
             await released();
         }
         Directory.Delete(_store.DirectoryFor(Sha), recursive: true);
-        Sessions = NewSessions();
         var opened = await ProgramTools.OpenProgram(Sessions, Journal, Image, writable: true, ct: Ct);
         ProgramId = (string)ToolReply.Field(opened, "program_id")!;
         return opened;
