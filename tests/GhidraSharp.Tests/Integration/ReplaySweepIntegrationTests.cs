@@ -1195,9 +1195,7 @@ public sealed partial class ReplaySweepIntegrationTests
             }
             catch (Exception e) when (e is not OperationCanceledException || !Ct.IsCancellationRequested)
             {
-                outcome = Outcome.Of(taken.Sequence, order, taken.Tier);
-                outcome.Error = $"{e.GetType().Name}: {e.Message}" + (e.InnerException is { } inner ? $" <- {inner.GetType().Name}: {inner.Message}" : "");
-                outcome.ErrorClass = e.GetType().FullName;
+                outcome = Errored(taken, order, e);
             }
             outcome.Role = taken.Role;
             outcome.Servers = halves.Servers;

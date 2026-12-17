@@ -473,8 +473,10 @@ public sealed partial class ReplaySweepIntegrationTests
     }
 
     // Two runs' records compared as a release check compares a cold and a kept whole run, under the rules and
-    // ReplaySweepRulings.txt: GHIDRASHARP_REPLAY_SWEEP_COMPARE names the two record files, the path separator between them.
-    // The comparison goes to <first>.compare.tsv, and each file's records cut to the digest's fields to <file>.cut.tsv.
+    // ReplaySweepRulings.txt: GHIDRASHARP_REPLAY_SWEEP_COMPARE names the cold run's record file and the kept run's, the
+    // path separator between them. Where the kept run's retakes stand beside it (A_row_of_a_kept_run_is_taken_again_on_demand),
+    // each differing row is ruled from them. The comparison goes to <first>.compare.tsv, and each file's records cut to the
+    // digest's fields to <file>.cut.tsv.
     [Fact]
     public async Task Two_runs_records_agree_under_the_rules()
     {
@@ -482,12 +484,42 @@ public sealed partial class ReplaySweepIntegrationTests
         var files = Environment.GetEnvironmentVariable(CompareVariable)!.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         Assert.True(files.Length == 2, $"{CompareVariable} names two record files, '{Path.PathSeparator}' between them");
         var (left, right) = (ReadRecords(await File.ReadAllLinesAsync(files[0], Ct)), ReadRecords(await File.ReadAllLinesAsync(files[1], Ct)));
-        var comparison = Compare(left, right, ReadRulings(await File.ReadAllLinesAsync(RulingsFile, Ct)));
+        var rulings = ReadRulings(await File.ReadAllLinesAsync(RulingsFile, Ct));
+        var comparison = Compare(left, right, rulings);
+        var lines = comparison.Lines.ToList();
+        var blocking = comparison.Differing;
+        var retakesFile = (files[1].EndsWith(RecordsSuffix, StringComparison.Ordinal) ? files[1][..^RecordsSuffix.Length] : files[1]) + RetakesSuffix;
+        if (File.Exists(retakesFile))
+        {
+            var retakes = ReadRecords(await File.ReadAllLinesAsync(retakesFile, Ct));
+            var (colds, kepts) = (RowRecords(left), RowRecords(right));
+            var unreproduced = 0;
+            blocking = 0;
+            foreach (var sequence in comparison.Lines.Where(line => line.StartsWith("differs\t", StringComparison.Ordinal)).Select(line => line.Split('\t')[1]).Distinct(StringComparer.Ordinal))
+            {
+                var p0 = comparison.Lines.Any(line => line.StartsWith($"differs\t{sequence}\tP0", StringComparison.Ordinal));
+                var ruled = RulingOf(sequence, colds[sequence], kepts[sequence], retakes, rulings, p0, out var blocks);
+                lines.Add(ruled ?? $"ruling\t{sequence}\tunruled\tno retake of it stands beside the kept run");
+                blocking += ruled is null || blocks ? 1 : 0;
+                unreproduced += ruled?.Contains("\tunreproduced\t", StringComparison.Ordinal) == true ? 1 : 0;
+            }
+            if (unreproduced > 5)
+            {
+                lines.Add($"ruling\t\tblocking\t{unreproduced} rows unreproduced, more than 5");
+                blocking++;
+            }
+        }
         await File.WriteAllLinesAsync(files[0] + ".cut.tsv", CutLines(left), Ct);
         await File.WriteAllLinesAsync(files[1] + ".cut.tsv", CutLines(right), Ct);
-        await File.WriteAllLinesAsync(files[0] + ".compare.tsv", [$"# {files[0]} against {files[1]}", .. comparison.Lines], Ct);
-        Assert.True(comparison.Agree, $"{comparison.Summary}, each in {files[0]}.compare.tsv");
+        await File.WriteAllLinesAsync(files[0] + ".compare.tsv", [$"# {files[0]} against {files[1]}", .. lines], Ct);
+        Assert.True(
+            blocking == 0 && comparison is { SetBreaks: 0, Leaks: 0, Impure: 0 },
+            $"{comparison.Summary}, {blocking} rows block, each in {files[0]}.compare.tsv");
     }
+
+    private static Dictionary<string, Recorded> RowRecords(IReadOnlyList<Recorded> records) =>
+        records.Where(record => record is { Kind: OwnRecord, Role: RowRole }).GroupBy(record => record.Sequence, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
     // The list that finishes a stopped run, for GHIDRASHARP_REPLAY_SWEEP_LIST to take at the same commit and seed:
     // GHIDRASHARP_REPLAY_SWEEP_UNFINISHED names the stopped run's TSV, and the list goes to <tsv>.unfinished.txt.
@@ -498,5 +530,100 @@ public sealed partial class ReplaySweepIntegrationTests
         var tsv = Environment.GetEnvironmentVariable(UnfinishedVariable)!;
         var unfinished = Unfinished(await File.ReadAllLinesAsync(tsv + ".log", Ct), await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct));
         await File.WriteAllLinesAsync(tsv + ".unfinished.txt", unfinished, Ct);
+    }
+
+    private const string RetakeVariable = "GHIDRASHARP_REPLAY_SWEEP_RETAKE";
+    private const string RetakesSuffix = ".retakes" + RecordsSuffix;
+
+    // A take's error as a row records it: its class, and its words with those of the failure inside it.
+    private static Outcome Errored(Take take, int order, Exception e)
+    {
+        var outcome = Outcome.Of(take.Sequence, order, take.Tier);
+        outcome.Error = $"{e.GetType().Name}: {e.Message}" + (e.InnerException is { } inner ? $" <- {inner.GetType().Name}: {inner.Message}" : "");
+        outcome.ErrorClass = e.GetType().FullName;
+        return outcome;
+    }
+
+    // A row of a kept run taken again for a comparison's ruling, as a release check asks: GHIDRASHARP_REPLAY_SWEEP_RETAKE
+    // names the run's TSV and the row, the path separator between them. First its history, every take its pair served
+    // since the pair started with the row last, replayed in order on a fresh pair (role history); then the row alone three
+    // times cold and three times kept, each kept take on a fresh pair (role retake). The records go to <tsv>.retakes.rows.tsv.
+    [Fact]
+    public async Task A_row_of_a_kept_run_is_taken_again_on_demand()
+    {
+        Prerequisite.OptIn(RetakeVariable, "A row of a kept run taken again");
+        var named = Environment.GetEnvironmentVariable(RetakeVariable)!.Split(Path.PathSeparator, 2);
+        Assert.True(named.Length == 2, $"{RetakeVariable} names a run's TSV and a row, '{Path.PathSeparator}' between them");
+        var (tsv, sequence) = (named[0], named[1]);
+        var taken = ReadRecords(await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct)).Where(record => record.Kind == OwnRecord).Select(record => OutcomeOf(record.Fields)).ToList();
+        var row = Assert.Single(taken, outcome => outcome.Role == RowRole && outcome.Sequence == sequence);
+        Assert.True(row.Servers == KeptServers, $"'{sequence}' was taken {row.Servers}, and only a kept row has a pair's history");
+        var history = taken.Where(outcome => outcome.Servers == KeptServers && outcome.Pair == row.Pair && outcome.IndexOnPair <= row.IndexOnPair)
+            .OrderBy(outcome => outcome.IndexOnPair).Select(outcome => outcome.Sequence).ToList();
+        var retakes = tsv + RetakesSuffix;
+        await File.WriteAllLinesAsync(retakes, [RecordHeader], Ct);
+
+        await using (var pair = await KeptPair.StartAsync(KeptHeapMb))
+        {
+            foreach (var earlier in history)
+            {
+                await AppendAsync(new Take(earlier, HistoryRole, "history"), pair.Next());
+            }
+        }
+        for (var cold = 0; cold < 3; cold++)
+        {
+            await AppendAsync(new Take(sequence, RetakeRole, "retake"), new ColdHalves());
+        }
+        for (var kept = 0; kept < 3; kept++)
+        {
+            await using var pair = await KeptPair.StartAsync(KeptHeapMb);
+            await AppendAsync(new Take(sequence, RetakeRole, "retake"), pair.Next());
+        }
+
+        async Task AppendAsync(Take take, Halves halves)
+        {
+            Outcome outcome;
+            try
+            {
+                outcome = await TakeAndReplayAsync(take.Sequence, 0, take.Tier, halves);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                outcome = Errored(take, 0, e);
+            }
+            outcome.Role = take.Role;
+            outcome.Servers = halves.Servers;
+            outcome.Pair = halves.Pair;
+            outcome.IndexOnPair = halves.IndexOnPair;
+            var raw = Raw(outcome);
+            await File.AppendAllLinesAsync(retakes, [OwnRecordLine(outcome, Digest(raw), raw)], Ct);
+        }
+    }
+
+    // A differing row's ruling from its retakes (D232): cold noise where a field flips between the row's cold takes; else
+    // blocking where some kept take, the history replay included, differs from cold; else unreproduced, which goes to the
+    // owner where the difference touches Marked, the broken list, misread or P0. Which record the retakes match is said apart.
+    private static string? RulingOf(string sequence, Recorded cold, Recorded kept, IReadOnlyList<Recorded> retakes, IReadOnlyList<Ruling> rulings, bool p0, out bool blocks)
+    {
+        blocks = false;
+        var own = retakes.Where(record => record.Kind == OwnRecord && record.Sequence == sequence).ToList();
+        var history = own.LastOrDefault(record => record.Role == HistoryRole);
+        if (history is null && !own.Any(record => record.Role == RetakeRole))
+        {
+            return null;
+        }
+        var colds = own.Where(record => record is { Role: RetakeRole, Servers: ColdServers }).Select(record => record.Fields).ToList();
+        var kepts = own.Where(record => record is { Role: RetakeRole, Servers: KeptServers }).Select(record => record.Fields).Concat(history is null ? [] : [history.Fields]).ToList();
+        bool Same(JsonObject a, JsonObject b) => Unruled(sequence, a, b, rulings).Count == 0;
+        var coldFlip = colds.Any(other => !Same(cold.Fields, other));
+        var keptDiffers = kepts.Any(take => !Same(cold.Fields, take));
+        var all = colds.Concat(kepts).ToList();
+        var matches = all.All(take => Same(cold.Fields, take)) ? "cold" : all.All(take => Same(kept.Fields, take)) ? "kept" : "neither";
+        var (c, k) = (OutcomeOf(cold.Fields), OutcomeOf(kept.Fields));
+        var verdict = p0 || Marked(c) != Marked(k) || !Judge(c, null).Broken.SequenceEqual(Judge(k, null).Broken) || ModelMisreads(c) != ModelMisreads(k);
+        var ruling = coldFlip ? "cold-noise" : keptDiffers ? "blocking" : "unreproduced";
+        blocks = ruling == "blocking" || (ruling == "unreproduced" && verdict);
+        return string.Join('\t', "ruling", sequence, ruling, $"matches {matches}", $"cold flip {coldFlip}", $"history {(history is null ? "none" : Same(cold.Fields, history.Fields) ? "agrees with cold" : "differs from cold")}",
+            $"cold takes {colds.Count + 1}, kept takes {kepts.Count + 1}", verdict ? "touches the verdict: to the owner" : "");
     }
 }
