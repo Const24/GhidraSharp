@@ -77,15 +77,15 @@ cmd.exe, below.
   matches every line, and a line starting with `(?i)` matches none. So the scan first derives an
   extended-regex list from it and checks that no line uses a form grep reads otherwise, then sees a
   sentinel hit: text that one of its patterns is known to match, written in a case other than the
-  pattern's. It makes the release's annotated tag, `GhidraSharp X.Y.Z` as its message, as earlier tags
-  were, and only then scans the commits and the tag:
+  pattern's. The maintainer then makes the release's annotated tag in cmd.exe at the clone's root,
+  `git tag -a vX.Y.Z -m "GhidraSharp X.Y.Z"`, as earlier tags were; only then are the commits and the tag scanned:
 
   ```sh
   export LC_ALL=C.UTF-8
   sed -e '1s/^\xEF\xBB\xBF//' -e 's/^[[:space:]]*//' -e '/^#/d' -e 's/^(?i)//' -e 's/[[:space:]]*$//' -e '/^$/d' <list> > <scratch>/terms.ere
   grep -n -E '\(\?|[\][ac-zA-Z]' <scratch>/terms.ere
   echo '<sentinel>' | grep -a -i -E -f <scratch>/terms.ere
-  git tag -a vX.Y.Z -m 'GhidraSharp X.Y.Z'
+  # here the maintainer makes the tag in cmd.exe, as the paragraph above says
   git fetch && git -c core.quotePath=false log -p -m --text --format=fuller origin/main..HEAD | grep -a -n -i -E -f <scratch>/terms.ere
   git cat-file -p vX.Y.Z | grep -a -n -i -E -f <scratch>/terms.ere
   ```
@@ -106,13 +106,13 @@ cmd.exe, below.
   name and the list cannot match it. The tag carries a message and a tagger of its own, which the last
   command reads. A hit in a commit is removed by rewriting the unpushed commit that carries it: a follow-up
   commit leaves that commit inside `origin/main..HEAD`, and the scan hits again. Any change to HEAD after
-  the tag, that rewrite too, means the tag is deleted with `git tag -d vX.Y.Z`, and the server dist
+  the tag, that rewrite too, means the maintainer deletes the tag with `git tag -d vX.Y.Z`, and the server dist
   (`installDist` and the major-65 check), the pack with its `/_/` path check, its install
   rehearsal and the scan run again on the new HEAD, with the tests and `bench/verify.py` too where the change touched code: each package
   records the commit it was built from and carries the README, so a package from before the fix points at
   a commit the remote never gets, and may carry the term itself; and the server package and the tool pack
   whatever dist they find. A hit in the tag itself, its tagger, leaves HEAD as it is: the identity is fixed, the
-  tag deleted and made again, and its scan run again.
+  tag deleted and made again by the maintainer, and its scan run again.
 
 ## Going out, in order
 
@@ -128,7 +128,7 @@ set PACK=FULL-PATH-OF-THE-SCRATCH-PACK-FOLDER
 set NUGET_API_KEY=PASTE-THE-KEY-HERE
 ```
 
-1. `git push` main and the `v%VERSION%` tag the scan made and read. Each package records the commit it
+1. `git push` main and the `v%VERSION%` tag the scan read. Each package records the commit it
    was built from, and the Release below needs the tag on the remote.
 
    ```bat
