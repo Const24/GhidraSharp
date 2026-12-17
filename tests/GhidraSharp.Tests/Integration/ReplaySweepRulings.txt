@@ -1,0 +1,3 @@
+# (row, field) pairs a comparison of two runs' records excuses, each ruled cold nondeterminism: the field flipped between
+# two cold runs of one list at one commit, so it may differ on that row and on no other. One pair a line, its sequence,
+# the field as the comparison names it and why, a tab between each; a line starting with # is a comment.

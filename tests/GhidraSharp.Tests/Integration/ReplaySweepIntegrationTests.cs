@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
@@ -14,12 +16,12 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// Sequences of define_struct, set_type, clear_data, bookmark and comment calls taken live on the struct bench, each
 /// journal replayed on the live program and on a rebuilt store, and judged by eight properties: a release check, run
 /// with GHIDRASHARP_REPLAY_SWEEP before a release candidate, its named rows and a population in tiers, with a failing
-/// sequence's row written to a TSV (D216).
+/// sequence's row written to a TSV (D216), and every take's record to the file beside it.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Release")]
 [Collection("Ghidra servers")]
-public sealed class ReplaySweepIntegrationTests
+public sealed partial class ReplaySweepIntegrationTests
 {
     // P0 a refused live call changes neither the program nor the journal. P1 dry and wet complete and report no failed,
     // conflict, unmapped, refused or other_form row. P2 wet leaves each place and type as live left it. P3 dry's report is
@@ -333,7 +335,7 @@ public sealed class ReplaySweepIntegrationTests
         var population = Environment.GetEnvironmentVariable("GHIDRASHARP_REPLAY_SWEEP_LIST") is { Length: > 0 } list
             ? Tiered("list", Listed(await File.ReadAllLinesAsync(list, Ct)))
             : Population(seed);
-        var outcomes = await SweepAsync(population, parallel, tsv + ".log", $"seed {seed}, commit {Commit()}");
+        var outcomes = await SweepAsync(population.Select(row => new Take(row.Sequence, RowRole, row.Tier)), parallel, tsv, $"seed {seed}, commit {Commit()}");
         var failing = outcomes.Values
             .Select(outcome => (Outcome: outcome, Verdict: Judge(outcome, PartnerOf(outcome) is { } before ? outcomes.GetValueOrDefault(before) : null)))
             .Where(judged => judged.Verdict.Broken.Count > 0)
@@ -600,7 +602,23 @@ public sealed class ReplaySweepIntegrationTests
         // A call spells its address otherwise than the alphabet does, which P7 takes.
         public bool Spelled => SpelledIn(Calls);
 
+        // The error as the TSV gives it, its class and its words; the record's digest holds the class alone, as the words
+        // name the run's own paths and processes.
         public string? Error { get; set; }
+
+        public string? ErrorClass { get; set; }
+
+        // The journal's lines once the take ends, the replays' and the rebuild's import among them.
+        public IReadOnlyList<MarkupEntry> Journal { get; set; } = [];
+
+        // What the take was (Take) and the servers it ran on; a cold take's JVMs are its own, at index 0 on them.
+        public string Role { get; set; } = RowRole;
+
+        public string Servers { get; set; } = ColdServers;
+
+        public string Pair { get; set; } = "";
+
+        public int IndexOnPair { get; set; }
 
         public string Times { get; set; } = "";
     }
@@ -609,10 +627,16 @@ public sealed class ReplaySweepIntegrationTests
     {
         public static readonly Report None = new(false, [], []);
 
+        // How the rebuilt project's import compares with the one before it, as the reply gives it; null on the live program.
+        public JsonNode? Baseline { get; init; }
+
         public static Report Of(object report) => new(
             (bool)ToolReply.Field(report, "completed")!,
             ReplaySweepIntegrationTests.Buckets.ToDictionary(bucket => bucket, bucket => Bucket(report, bucket), StringComparer.Ordinal),
-            ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items);
+            ((Page<ReplayRow>)ToolReply.Field(report, "rows")!).Items)
+        {
+            Baseline = ToolReply.Field(report, "baseline") is { } baseline ? JsonSerializer.SerializeToNode(baseline, baseline.GetType(), RecordJson) : null,
+        };
 
         public int Total(string bucket) => Buckets.GetValueOrDefault(bucket, []).Values.Sum();
 
@@ -760,6 +784,7 @@ public sealed class ReplaySweepIntegrationTests
         outcome.OnLiveWet = Report.Of(await bench.ReplayAsync());
         outcome.OnLive = await StandingAsync(bench, Places);
         outcome.OnLiveAnnotations = await AnnotationsAsync(bench, annotated);
+        var liveJvm = JvmOf(bench);
         laps.Add(clock.ElapsedMilliseconds);
 
         await bench.RebuildAsync();
@@ -773,10 +798,16 @@ public sealed class ReplaySweepIntegrationTests
         outcome.AfterSecondAnnotations = await AnnotationsAsync(bench, annotated);
         await ResolveAsync(bench, outcome, new[] { outcome.Dry, outcome.Wet, outcome.Second, outcome.OnLiveDry, outcome.OnLiveWet }
             .SelectMany(report => report.Rows).Select(row => row.Address));
+        outcome.Journal = await bench.Journal.ReadAsync(bench.Sha, Ct);
+        outcome.Pair = $"live {liveJvm}, rebuild {JvmOf(bench)}";
         laps.Add(clock.ElapsedMilliseconds);
         outcome.Times = $"open {laps[0]} calls {laps[1] - laps[0]} rebuild {laps[2] - laps[1]} replays {laps[3] - laps[2]} ms";
         return outcome;
     }
+
+    // The process of the JVM the bench's program is open in, read off the session and never off the program.
+    private static int? JvmOf(PlacedBench bench) =>
+        bench.Sessions.OpenSessions().FirstOrDefault(session => session.ProgramId == bench.ProgramId)?.Server?.ProcessId;
 
     // Each address not yet resolved, as the program resolves it (P7): the engine's print of it in AddressForm's form. Text
     // the engine refuses as an address keys itself.
@@ -947,34 +978,55 @@ public sealed class ReplaySweepIntegrationTests
         verdict.Detail.ReplaceLineEndings(" ").Replace('\t', ' '),
     ];
 
-    // Each sequence on a bench of its own, at most `parallel` at once, and for each refused call the sequences through it
-    // and before it taken too, ahead of the rest, where the sweep holds no such sequence. The log names the seed and the
-    // commit, then each sequence as it is scheduled, then a row line for each as it ends with its whole verdict, P0 by its
-    // partner and the layout model's reading included, or with the partner its P0 awaits, and a P0 line with the verdict
-    // once that partner ends. What a stopped sweep left is the sequences scheduled with no row line and those whose P0 still
-    // awaits: GHIDRASHARP_REPLAY_SWEEP_LIST takes them.
+    // One take of a sequence. A row is the population's own take, one a sequence a run: only a row schedules the partners
+    // of its refused calls and enters the verdicts, the TSV, model.tsv and the P0 records. Every other role is a take of a
+    // row's sequence beside it, which writes its own record and nothing else: a twin or a canary is read by an inline
+    // compare alone, a retake or a history replay by a comparison's rulings alone.
+    private sealed record Take(string Sequence, string Role, string Tier);
+
+    private const string RowRole = "row";
+    private const string ColdServers = "cold";
+
+    // Each take on a bench of its own, at most `parallel` at once, and for each refused call of a row the sequences through
+    // it and before it taken too, ahead of the rest, where the sweep holds no such row. The log names the seed and the
+    // commit, then each take as it is scheduled, a row's with no role column, then a row line for each row as it ends with
+    // its whole verdict, P0 by its partner and the layout model's reading included, or with the partner its P0 awaits, and
+    // its record's digest last, and a P0 line with the verdict once that partner ends; another take's line starts with its
+    // role. Every take appends its own record to <tsv>.rows.tsv as it ends, judged with no partner, and a row whose
+    // partner has ended a P0 record too, from the two own records. What a stopped sweep left is Unfinished's list, which
+    // GHIDRASHARP_REPLAY_SWEEP_LIST takes. `take` stands in for a real one in the tests that start no JVM.
     private static async Task<ConcurrentDictionary<string, Outcome>> SweepAsync(
-        IEnumerable<(string Sequence, string Tier)> population, int parallel, string log, string header)
+        IEnumerable<Take> population, int parallel, string tsv, string header, Func<Take, int, Task<Outcome>>? take = null)
     {
+        take ??= (taken, order) => TakeAndReplayAsync(taken.Sequence, order, taken.Tier);
+        var (log, records) = (tsv + ".log", tsv + RecordsSuffix);
         var outcomes = new ConcurrentDictionary<string, Outcome>(StringComparer.Ordinal);
+        var raws = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var scheduled = new Dictionary<string, (int Order, string Tier)>(StringComparer.Ordinal);
-        var queue = new Queue<string>();
+        var queue = new Queue<(Take Take, int Order)>();
         var partners = new Queue<string>();
         var awaiting = new Dictionary<string, List<Outcome>>(StringComparer.Ordinal);
         var lines = new List<string>();
-        foreach (var (sequence, tier) in population)
+        var others = 0;
+        foreach (var item in population)
         {
-            if (scheduled.TryAdd(sequence, (scheduled.Count, tier)))
+            if (item.Role != RowRole)
             {
-                queue.Enqueue(sequence);
-                lines.Add($"scheduled\t{sequence}\t{tier}");
+                queue.Enqueue((item, others++));
+                lines.Add($"scheduled\t{item.Sequence}\t{item.Tier}\t{item.Role}");
+            }
+            else if (scheduled.TryAdd(item.Sequence, (scheduled.Count, item.Tier)))
+            {
+                queue.Enqueue((item, scheduled.Count - 1));
+                lines.Add($"scheduled\t{item.Sequence}\t{item.Tier}");
             }
         }
         var tiers = scheduled.Values.GroupBy(entry => entry.Tier).Select(group => string.Create(CultureInfo.InvariantCulture, $"{group.Key} {group.Count()}"));
-        var pending = scheduled.Count;
+        var pending = queue.Count;
         var done = 0;
         var gate = new object();
         await File.WriteAllLinesAsync(log, [$"{scheduled.Count} sequences ({string.Join(", ", tiers)}), {parallel} benches at once, {header}", .. lines], Ct);
+        await File.WriteAllLinesAsync(records, [RecordHeader], Ct);
 
         await Task.WhenAll(Enumerable.Range(0, parallel).Select(_ => Task.Run(WorkAsync, Ct)));
         return outcomes;
@@ -983,65 +1035,84 @@ public sealed class ReplaySweepIntegrationTests
         {
             while (true)
             {
-                string? sequence;
-                (int Order, string Tier) entry = (0, "");
+                (Take Take, int Order)? next;
                 lock (gate)
                 {
                     if (pending == 0)
                     {
                         return;
                     }
-                    sequence = partners.Count > 0 ? partners.Dequeue() : queue.Count > 0 ? queue.Dequeue() : null;
-                    if (sequence is not null)
-                    {
-                        entry = scheduled[sequence];
-                    }
+                    next = partners.TryDequeue(out var paired) ? (new Take(paired, RowRole, "partner"), scheduled[paired].Order)
+                        : queue.TryDequeue(out var queued) ? queued
+                        : null;
                 }
-                if (sequence is null)
+                if (next is null)
                 {
                     await Task.Delay(250, Ct);
                     continue;
                 }
+                var (taken, order) = next.Value;
+                var sequence = taken.Sequence;
                 var clock = Stopwatch.StartNew();
                 Outcome outcome;
                 try
                 {
-                    outcome = await TakeAndReplayAsync(sequence, entry.Order, entry.Tier);
+                    outcome = await take(taken, order);
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
                 {
-                    outcome = Outcome.Of(sequence, entry.Order, entry.Tier);
+                    outcome = Outcome.Of(sequence, order, taken.Tier);
                     outcome.Error = $"{e.GetType().Name}: {e.Message}";
+                    outcome.ErrorClass = e.GetType().FullName;
                 }
+                outcome.Role = taken.Role;
                 var misread = ModelMisreads(outcome) ?? "";
+                var raw = Raw(outcome);
+                var digest = Digest(raw);
                 lock (gate)
                 {
-                    outcomes[sequence] = outcome;
                     var written = new List<string>();
-                    foreach (var paired in RefusalPairs(outcome).SelectMany(pair => new[] { pair.Through, pair.Before }))
+                    var recorded = new List<string> { OwnRecordLine(outcome, digest, raw) };
+                    if (taken.Role != RowRole)
                     {
-                        if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
+                        written.Add(string.Join('\t', taken.Role, sequence, Marked(outcome), digest, clock.ElapsedMilliseconds, outcome.Times));
+                    }
+                    else
+                    {
+                        outcomes[sequence] = outcome;
+                        raws[sequence] = raw;
+                        foreach (var paired in RefusalPairs(outcome).SelectMany(pair => new[] { pair.Through, pair.Before }))
                         {
-                            pending++;
-                            partners.Enqueue(paired);
-                            written.Add($"scheduled\t{paired}\tpartner");
+                            if (scheduled.TryAdd(paired, (scheduled.Count, "partner")))
+                            {
+                                pending++;
+                                partners.Enqueue(paired);
+                                written.Add($"scheduled\t{paired}\tpartner");
+                            }
+                        }
+                        var partner = PartnerOf(outcome);
+                        var before = partner is null ? null : outcomes.GetValueOrDefault(partner);
+                        if (partner is not null && before is null)
+                        {
+                            (awaiting.TryGetValue(partner, out var waiting) ? waiting : awaiting[partner] = []).Add(outcome);
+                        }
+                        else if (partner is not null)
+                        {
+                            recorded.Add(P0RecordLine(raw, raws[partner]));
+                        }
+                        var verdict = Judge(outcome, before);
+                        var p0 = partner is null ? "" : before is null ? $"P0 awaits '{partner}'" : $"with '{partner}'";
+                        written.Add(string.Join('\t', "row", ++done, sequence, Marked(outcome), taken.Tier, string.Join(',', verdict.Broken), misread, p0,
+                            clock.ElapsedMilliseconds, outcome.Times, digest));
+                        if (awaiting.Remove(sequence, out var earlier))
+                        {
+                            written.AddRange(earlier.Select(waited => string.Join('\t',
+                                "P0", waited.Sequence, Marked(waited), waited.Tier, string.Join(',', Judge(waited, outcome).Broken), $"with '{sequence}'")));
+                            recorded.AddRange(earlier.Select(waited => P0RecordLine(raws[waited.Sequence], raw)));
                         }
                     }
-                    var partner = PartnerOf(outcome);
-                    var before = partner is null ? null : outcomes.GetValueOrDefault(partner);
-                    if (partner is not null && before is null)
-                    {
-                        (awaiting.TryGetValue(partner, out var waiting) ? waiting : awaiting[partner] = []).Add(outcome);
-                    }
-                    var verdict = Judge(outcome, before);
-                    var p0 = partner is null ? "" : before is null ? $"P0 awaits '{partner}'" : $"with '{partner}'";
-                    written.Add(string.Join('\t', "row", ++done, sequence, Marked(outcome), entry.Tier, string.Join(',', verdict.Broken), misread, p0,
-                        clock.ElapsedMilliseconds, outcome.Times));
-                    if (awaiting.Remove(sequence, out var earlier))
-                    {
-                        written.AddRange(earlier.Select(waited => string.Join('\t',
-                            "P0", waited.Sequence, Marked(waited), waited.Tier, string.Join(',', Judge(waited, outcome).Broken), $"with '{sequence}'")));
-                    }
+                    // The record first: a run cut between the two writes has the take's record, which is what finishes it.
+                    File.AppendAllLines(records, recorded);
                     File.AppendAllLines(log, written);
                     pending--;
                 }
