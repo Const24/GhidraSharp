@@ -260,6 +260,33 @@ public sealed partial class ReplaySweepIntegrationTests
         Assert.True(halves.BoundaryWait > TimeSpan.FromSeconds(5), $"the boundary waited {halves.BoundaryWait}");
     }
 
+    // d-fresh: the first pair fails (d) once its canary pair is through, and no row is taken on it.
+    [Fact]
+    public async Task A_fresh_pair_is_checked_after_its_canaries_before_its_first_row()
+    {
+        var tsv = Path.Combine(Directory.CreateTempSubdirectory("ghs_sweep_fresh_").FullName, "fresh.tsv");
+        var started = 0;
+
+        await SweepAsync(
+            [new("R8", RowRole, "list"), new("T0", RowRole, "list")],
+            parallel: 1,
+            tsv,
+            "fresh",
+            (take, order, _) => Task.FromResult(Synthetic(take.Sequence, [], order)),
+            new KeptRules(RecycleEvery, long.MaxValue, () =>
+            {
+                var number = ++started;
+                return Task.FromResult<Pair>(new SyntheticPair(number, _ => 0, takes => number == 1 && takes >= CanaryPair.Length ? "its JVM 1 has exited" : null));
+            }));
+
+        var log = await File.ReadAllLinesAsync(tsv + ".log", Ct);
+        var recycle = Array.FindIndex(log, line => line.StartsWith("recycle\t0\tforced: its JVM 1 has exited\tsynthetic 1\t0 rows", StringComparison.Ordinal));
+        Assert.InRange(recycle, 0, Array.FindIndex(log, line => line.StartsWith("row\t", StringComparison.Ordinal)));
+        var rows = ReadRecords(await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct)).Where(record => record is { Kind: OwnRecord, Role: RowRole }).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.Equal("synthetic 2", OutcomeOf(row.Fields).Pair));
+    }
+
     // e-recycle
     [Fact]
     public async Task A_pair_is_recycled_at_its_N_at_its_memory_bound_and_after_an_error_row()
@@ -596,13 +623,14 @@ public sealed partial class ReplaySweepIntegrationTests
         return (await File.ReadAllLinesAsync(tsv + ".log", Ct), ReadRecords(await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct)));
     }
 
-    private sealed class SyntheticPair(int number, Func<int, long> bytes) : Pair
+    // Its memory by the rows it served, and the problem (d) finds by the takes it served, none unless given.
+    private sealed class SyntheticPair(int number, Func<int, long> bytes, Func<int, string?>? problem = null) : Pair
     {
         public override string Name => $"synthetic {number}";
 
         public override long PrivateBytes => bytes(Rows);
 
-        public override Task<string?> ReadyAsync() => Task.FromResult<string?>(null);
+        public override Task<string?> ReadyAsync() => Task.FromResult(problem?.Invoke(Takes));
 
         public override Halves Next() => new SyntheticHalves(Name, ++Takes);
 

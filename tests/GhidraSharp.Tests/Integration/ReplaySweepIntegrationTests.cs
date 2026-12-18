@@ -1210,16 +1210,44 @@ public sealed partial class ReplaySweepIntegrationTests
             return RunAsync(taken, order, pair.Next());
         }
 
-        // (d) between rows, (e) the recycle by N or by memory with T0 taken first, and a fresh pair's canary pair (f).
+        // The pair the next row takes: a fresh pair's canary pair (f), then (d) before every row, a fresh pair's first among
+        // them, and the recycle by N or by memory with T0 taken first (e).
         async Task<Pair> ReadiedAsync(int bench, Pair? pair)
         {
-            if (pair is not null)
+            var failedFresh = 0;
+            while (true)
             {
+                if (pair is null)
+                {
+                    pair = await kept.StartPair();
+                    Log($"pair\t{bench}\tstarted\t{pair.Name}");
+                    foreach (var sequence in CanaryPair)
+                    {
+                        var canary = new Take(sequence, CanaryRole, "fresh");
+                        var run = await RunOnAsync(pair, canary, -1);
+                        Write(canary, run);
+                        if (run.Outcome.Error is not null)
+                        {
+                            pair = await RecycleAsync(bench, pair, "forced: a canary erred");
+                            FailedFresh(run.Outcome.Error);
+                            break;
+                        }
+                    }
+                    if (pair is null)
+                    {
+                        continue;
+                    }
+                }
                 if (await pair.ReadyAsync() is { } problem)
                 {
+                    if (pair.Rows == 0)
+                    {
+                        FailedFresh(problem);
+                    }
                     pair = await RecycleAsync(bench, pair, $"forced: {problem}");
+                    continue;
                 }
-                else if (pair.Rows >= kept.RecycleEvery || pair.PrivateBytes > kept.PairBound)
+                if (pair.Rows > 0 && (pair.Rows >= kept.RecycleEvery || pair.PrivateBytes > kept.PairBound))
                 {
                     var why = pair.Rows >= kept.RecycleEvery
                         ? $"planned: {pair.Rows} rows"
@@ -1227,29 +1255,18 @@ public sealed partial class ReplaySweepIntegrationTests
                     var canary = new Take(Canary, CanaryRole, "before recycle");
                     Write(canary, await RunOnAsync(pair, canary, -1));
                     pair = await RecycleAsync(bench, pair, why);
+                    continue;
                 }
+                return pair;
             }
-            for (var attempt = 1; pair is null; attempt++)
+
+            void FailedFresh(string why)
             {
-                pair = await kept.StartPair();
-                Log($"pair\t{bench}\tstarted\t{pair.Name}");
-                foreach (var sequence in CanaryPair)
+                if (++failedFresh == 3)
                 {
-                    var canary = new Take(sequence, CanaryRole, "fresh");
-                    var run = await RunOnAsync(pair, canary, -1);
-                    Write(canary, run);
-                    if (run.Outcome.Error is not null)
-                    {
-                        pair = await RecycleAsync(bench, pair, "forced: a canary erred");
-                        if (attempt == 3)
-                        {
-                            throw new InvalidOperationException($"Three fresh pairs in a row failed their canaries: {run.Outcome.Error}");
-                        }
-                        break;
-                    }
+                    throw new InvalidOperationException($"Three fresh pairs in a row failed before their first row: {why}");
                 }
             }
-            return pair;
         }
 
         async Task<Pair?> RecycleAsync(int bench, Pair pair, string why)
