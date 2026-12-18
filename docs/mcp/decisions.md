@@ -6205,3 +6205,93 @@ there, `NuGetScratch` and the SDK's workload logs among them.
   files in the home past its end.
 - D230's other bullets stand, the replay sweep's TSV in the machine's temp folder among them.
 - **What holds it:** the five classes, run alone again in temp folders of their own, left nothing there.
+
+## D232 — the replay sweep records every take, and serves its rows from kept JVMs behind a switch, cold staying the judge
+
+**Accepted.** A row of the replay sweep (D216) started two JVMs and imported twice, about 98% of its 12 seconds, so a whole
+run took about eleven hours on 3 benches. A faster sweep counts as the sweep only where it gives the cold sweep's record for
+every row, not its verdicts alone, so the sweep first records every take, and then runs kept behind
+`GHIDRASHARP_REPLAY_SWEEP_SERVERS`, cold by default. Cold stays the default and the judge until the maintainer's word on kept
+as the sweep of record, which waits on a release check's comparison of a cold and a kept whole run.
+
+- **Every take's record.** Each take appends a line to `<tsv>.rows.tsv` as it ends, judged with no partner: its role (`row`,
+  the population's own take, one a sequence a run; `twin`; `canary`; `retake`; `history`), the servers it ran on (`cold` or
+  `kept`), and its raw fields, every stored member of the outcome, its five replay reports with every row and the
+  baseline each reply gives, and its journal's lines. A row whose partner has ended adds a `p0` record, the verdict of the
+  two own records. The digest on the row line covers the judged fields after named rules, each naming the fields it may
+  touch: work-folder paths, ports and process ids in the error's words, and the instants a replay row, a baseline and an
+  import line carry; the record keeps the raw text, so a rule added later derives every digest again. The order, the
+  tier, the times, the role, the servers, the error's words and the JVMs the take ran on stay outside the digest, and only
+  a `row` take schedules partners and enters the verdicts, the TSV, `model.tsv` and the `p0` records.
+  `GHIDRASHARP_REPLAY_SWEEP_UNFINISHED`, naming a stopped run's TSV, writes the list that finishes it, a twin's record
+  finishing no row.
+- **The noise floor.** Two cold runs of a fixed list at one commit, every named row, every regression line, each letter
+  alone and 200 sequences drawn from seed 288317948's random tiers, 975 sequences with their partners, gave byte-equal
+  records cut to the judged fields, so no ruling of cold nondeterminism stands: `ReplaySweepRulings.txt`, where one would
+  excuse its row and field alone, holds its header only. A cold run of that list with this entry's checks gave the same
+  bytes again.
+- **Kept JVMs.** Each bench keeps two real JVMs, started as any server is, one for the live laps and one for the rebuild
+  laps, so a row's rebuilt program is never in the process that took it live. Each row keeps its own work folder, image,
+  store, journal, session manager, real import and real rebuild. A half reaches its JVM through a stand-in its session
+  manager starts as it would start java, a launcher with an argfile that names no classpath, which says the server listens
+  on its JVM's port once: a second start of it is refused, and so is the session manager's heal onto a new JVM. A JVM
+  that ends takes its stand-ins with it, so a call meets a launcher that has exited as a cold call meets java that has,
+  and a stand-in that exits outside the harness's dispose takes its JVM with it. A kept JVM's heap ceiling is 2048 MB
+  rather than 8192, so that its pair's memory curve, not the ceiling, sets when the pair is recycled.
+- **The checks, in both modes where they apply.** At each half's end, and where a half failed before it, the session saw
+  no JVM death and no resume, its server is the one the half opened on and, kept, listens on its JVM's port, and it lives
+  and answers Ping; else the row is an error row whose error names that, the failure the half met inside it. A call the
+  transport did not answer, a `GhidraException` with the transport's `RpcException` inside, is never a refused call or an
+  address keyed to itself. Between rows, and at the live-to-rebuild boundary before the store entry goes, each kept JVM
+  lives, answers Ping and closes its program, a close it was asked for waited for at most 300 s, since an engine takes its
+  calls one at a time; a JVM that fails it is recycled before the next row. A take with no engine answer for 300 s is an
+  error row, its JVMs killed. A cold row is never retaken, as before.
+- **Recycles, canaries, twins and order.** A pair is recycled every 150 rows, when its two JVMs pass a bench's share of
+  24 GiB less a cold JVM's peak, and after an error row, which is taken again cold, both takes recorded. A fresh pair takes
+  `R8 T0 I8` then `T0`, and a planned recycle takes `T0` first, each compared with the same sequence taken cold at the
+  run's start. Cold twins, on JVMs of their own, of every named row, regression row and letter alone, and of 3% of the
+  other rows drawn by the order seed, are compared with their rows inline. A twin or canary that differs fails the run.
+  `GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED` orders the takes once they are scheduled, in either mode, and the log names it.
+- **What a kept bench's servers write, judged against cold.** The launch jar, named by what it holds, is the one cold
+  starts of this server write, in the launch folder they share; a stand-in's start writes none. A stand-in, its argfile
+  and the marks of its starts are in its pair's own folder. A row's work folder, store, project and journal are its own;
+  its two JVMs write its store one after the other, as cold ones do, the boundary's close keeping them apart. The JVMs'
+  temp files and logs, and Ghidra's user folder, are where every cold JVM writes them, a JVM's own under its process id; each
+  JVM has its own port and pipes, and a half that reaches another JVM's port is an error row. Three benches' pairs and
+  their cold twins, started at once on one empty launch folder, left the one jar there and nothing else.
+- **The differential, measured on the fixed list,** at 3 benches and seed 288317948. A cold run of it with this entry's
+  checks gave the records of the cold runs before them, and a kept run at order seed 20261209 gave those records again,
+  all 975 rows byte-equal cut to the judged fields, with no error row; its 685 twins and 24 canaries matched inline, and
+  9 pairs started, 6 recycled at 150 rows. A kept row took 1.3 s against 10.2 s cold, and the kept run 46 minutes against
+  55, its cold twins at 10 s each about 83% of its machine time. A kept pair's private bytes rose from about 1.65 to 1.9 GB
+  over its 150 rows, at most 2.1 GB against the 7 GB that would recycle it, a kept JVM's peak was 1.2 GB and a cold JVM's
+  913 MB, and every JVM the run held summed at most 7.4 GB against 24: the curve is flat, so 150 rows is set by the span
+  a pair's canaries cover, not by memory. On the named rows and the letters alone, kept against cold: a rebuild that reused the
+  live program, and one whose store entry was not deleted, each changed every row's record, the rebuilt replays' baseline
+  among it, and no verdict; the rebuild on the live JVM changed none; and a leak of the previous row's first type or
+  comment into the next program after its import, on either JVM, failed 72 and 71 of 72 inline twins and changed 75 rows, the row
+  taken alone agreed with cold, and its pair's history replayed on a fresh pair gave its kept record again. Product
+  mutants, one for each of P0 to P3, P4 and P5, P6 and the model's misread, and a revert of both halves of the program's print an edit
+  line and a replay take an address in (P7), each turned named, regression or e174d19's red rows red cold, and kept gave
+  the same records for every row, served at indexes 3 to 6 of pairs recycled every 4 rows.
+- **The comparison a release check runs.** It runs the cold and the kept whole sweeps at one commit and sample seed and
+  compares their records: `GHIDRASHARP_REPLAY_SWEEP_COMPARE` names the cold run's record file and the kept run's, the path
+  separator between them. Each run holds exactly one `row` record for each sequence of the other, a sequence one run
+  lacks laid to the row whose refused calls or error differ, and every differing row is listed with its fields.
+  `GHIDRASHARP_REPLAY_SWEEP_RETAKE` takes a differing row again: its pair's history, every take the pair served since it
+  started, replayed in order on a fresh pair, and the row alone three times cold and three times kept. The comparison then
+  rules it field by field. A field stable cold that differs in any kept take, the history replay included, blocks kept;
+  a field that flips between cold takes, as where the retakes match kept and not cold, is cold noise for that field
+  alone; a row that differed once kept and agrees with cold in every retake is unreproduced, and one whose difference
+  touches Marked, the broken list, misread or P0 goes to the maintainer. More than 5 unreproduced rows block. On the
+  kept run's records, a row's record dropped by hand broke the set check, one changed by hand was listed with the field it
+  changed, and that row taken again was ruled unreproduced, its retakes and history agreeing with cold.
+- Rejected: the rebuild on the live JVM. With nothing leaking it gave the same records on the named rows and the letters
+  alone, and the two JVMs keep a leak in the live JVM out of the rebuilt program.
+- Rejected: kept as the default now. Only the fixed list was compared; the whole runs are a release check's.
+- **What holds it:** `ReplaySweepIntegrationTests`' record tests, which start no JVM, and its guards' tests, which run with
+  `GHIDRASHARP_REPLAY_SWEEP` as the sweep does, each seen red on the revert of what it guards: the stand-in's one start, a
+  JVM and its stand-in ending together both ways, a launcher that outlives its JVM and heals the session, one that lingers,
+  a half routed to another JVM's port, a call the transport did not answer, a JVM killed between rows, a close that
+  overruns at the boundary, the recycles, the canaries, the order seed, a stalled take, a twin on JVMs of its own, and
+  three benches' servers at once on one launch folder; the cold ones of these in cold mode too.

@@ -121,6 +121,23 @@ longer has, took about eleven hours on 3 benches. Run it whole, unattended, befo
 sequence it finds to the regression list:
 `GHIDRASHARP_REPLAY_SWEEP=1 dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Release"`.
 
+Every take appends its record to `<tsv>.rows.tsv` as it ends, with its role and the servers it ran on, and its row line
+carries the record's digest; `GHIDRASHARP_REPLAY_SWEEP_UNFINISHED`, naming a stopped run's TSV, writes the list that
+finishes it (D232). `GHIDRASHARP_REPLAY_SWEEP_SERVERS=kept` runs a list or the whole sweep kept: each bench serves its rows
+from two JVMs it keeps, one for the live laps and one for the rebuild laps, beside cold twins of every named row,
+regression row and letter alone and of 3% of the rest, each compared inline, and `GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED`
+orders the takes; set both beside the command above. Cold stays the default and the judge until the maintainer's word on
+kept as the sweep of record, which waits on a release check that runs the cold and the kept whole sweeps at one commit and
+sample seed and compares their records: `GHIDRASHARP_REPLAY_SWEEP_COMPARE`, naming the cold run's record file and the kept
+run's with the path separator between them, and `--filter-method "*Two_runs_records_agree*"`. Each row that differs is
+taken again with `GHIDRASHARP_REPLAY_SWEEP_RETAKE`, naming the kept run's TSV and the row with the path separator between
+them, and `--filter-method "*taken_again_on_demand*"`: its pair's history replayed in order on a fresh pair, and the row
+alone three times cold and three times kept. The comparison then rules it field by field: a field stable cold that differs
+in any kept take, the history replay included, blocks kept; where the retakes match kept and not cold, or a field flips
+between cold takes, it is cold noise for that field alone; a row that differed once kept and agrees with cold in every
+retake is unreproduced, and one whose difference touches Marked, the broken list, misread or P0 goes to the maintainer;
+more than 5 unreproduced rows in a run block.
+
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.
 - **A running consumer locks the build output.** An MCP server, or any process holding
