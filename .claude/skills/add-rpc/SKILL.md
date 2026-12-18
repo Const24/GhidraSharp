@@ -11,6 +11,9 @@ Miss a layer and it either does not compile or silently does nothing in the test
    added to an existing message too, raises the wire revision by one in `WireRevisionGate.Revision` and in
    `server/src/main/resources/wire-revision`, and pins the new pair in `WireRevisionTests`, whose failure
    prints it. Without the bump a released older server takes the new request and drops what it does not know.
+   A revision no release has published yet, as one raised for the release in progress, stays as it is: no
+   released client or server speaks it, so the change goes inside it, and only the pair is pinned again, once
+   for each step that changes the proto, to the proto as the step leaves it.
 2. `GhidraEngine`, the Java interface, and any result records.
 3. `GhidraLibraryEngine`: the implementation against the Ghidra API, each call checked with `javap`
    against the jars first (`server/CLAUDE.md`).
