@@ -15,14 +15,15 @@ public sealed class ServerLaunchTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // A temp folder is whatever TMP names, a shared one on some machines, and a jar found in the launch folder is taken
-    // as the classpath: so the default is under the user's own data on every system.
+    // as the classpath: so the default is under the user's own data on every system. Named here by itself, since the
+    // suite points the default at its own home (D253).
     [Fact]
     public void With_no_folder_named_java_runs_under_the_users_local_application_data_and_not_under_the_temp_folder()
     {
         var own = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
         Assert.NotEqual("", own);
 
-        var folder = LaunchJar.DefaultFolder();
+        var folder = LaunchJar.UserFolder();
 
         Assert.Equal(Path.Combine(own, "ghidrasharp-launch"), folder);
         Assert.False(folder!.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase), folder);

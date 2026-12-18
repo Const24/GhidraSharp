@@ -47,16 +47,30 @@ internal sealed class LaunchJar
     }
 
     /// <summary>
-    /// Where a start keeps its jars when no option names a folder, and so the folders its JVMs run in: the user's own on
-    /// every system. A temp folder can be everyone's, on Windows too where TMP names a shared one, and a jar another
-    /// user could put there under this name would be this user's classpath. <c>null</c> where the user has none.
+    /// Where a start keeps its jars when no option names a folder, and so the folders its JVMs run in:
+    /// <see cref="DefaultFolderOverride"/> where it is set, else <see cref="UserFolder"/>.
     /// </summary>
-    public static string? DefaultFolder()
+    public static string? DefaultFolder() => DefaultFolderOverride ?? UserFolder();
+
+    /// <summary>
+    /// The user's own folder for launch jars, on every system. A temp folder can be everyone's, on Windows too where TMP
+    /// names a shared one, and a jar another user could put there under this name would be this user's classpath.
+    /// <c>null</c> where the user has none.
+    /// </summary>
+    public static string? UserFolder()
     {
         // Not verified: a home that has no such folder yet gets one when the jar is written.
         var own = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
         return own.Length != 0 ? Path.Combine(own, FolderName) : null;
     }
+
+    /// <summary>
+    /// The folder <see cref="DefaultFolder"/> gives in place of the user's own, or <c>null</c> for the user's own. The
+    /// test suite sets it to a folder in its own temp home, so a start that names no folder neither writes nor removes
+    /// anything in the user's (D253). No option or variable sets it: a caller names a folder in
+    /// <see cref="GhidraServerOptions.LaunchDirectory"/>.
+    /// </summary>
+    internal static string? DefaultFolderOverride { get; set; }
 
     // A handle that lets no one read lasts a rename or a scanner's look, not seconds.
     private static readonly TimeSpan BusyPatience = TimeSpan.FromSeconds(5);

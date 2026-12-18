@@ -100,7 +100,9 @@ plain skip with `OperatingSystem` as its whole condition, because no install wou
 
 A test takes a temporary folder the usual way, `Directory.CreateTempSubdirectory`: the suite points the temp variables at a
 home of its own, which it removes when it ends, so what outlives a run, a report, goes to `SuiteTemp.Machine`
-([D230](docs/mcp/decisions.md)).
+([D230](docs/mcp/decisions.md)). A start that names no launch folder runs its JVMs in `launch` in that home, and an MCP server a
+test starts as a process takes it as `--launch-dir` through `SuiteTemp.McpServerArguments`; on Windows the JVMs keep Ghidra's
+cache there too, through `LOCALAPPDATA` ([D253](docs/mcp/decisions.md)).
 
 `global.json` selects the Microsoft.Testing.Platform runner, so a filter that matches nothing exits 8
 rather than running the suite. The correctness tier, `[Trait("Tier","Correctness")]`, gives exact answers

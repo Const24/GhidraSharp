@@ -898,7 +898,7 @@ public sealed class ToolsListTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName, .. flags],
+            Arguments = SuiteTemp.McpServerArguments(dll!, ["--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName, .. flags]),
         });
         return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }

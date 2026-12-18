@@ -63,7 +63,7 @@ public sealed class ServerHostTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", Path.Combine(work, "data")],
+            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Path.Combine(work, "data")),
             WorkingDirectory = work,
             StandardErrorLines = line =>
             {

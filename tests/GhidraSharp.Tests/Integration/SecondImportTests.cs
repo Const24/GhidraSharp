@@ -234,7 +234,7 @@ public sealed class SecondImportTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", Path.Combine(work, "data"), "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!],
+            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Path.Combine(work, "data"), "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
         });
         var named = new McpClientOptions { ClientInfo = new Implementation { Name = "handshake-client", Version = "2.0" } };
 

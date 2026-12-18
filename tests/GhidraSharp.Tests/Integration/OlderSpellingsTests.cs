@@ -55,7 +55,7 @@ public sealed class OlderSpellingsTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", data, "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!],
+            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", data, "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
         });
         return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }

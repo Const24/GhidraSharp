@@ -5,10 +5,13 @@ namespace Const24.GhidraSharp.Tests;
 /// <summary>
 /// The suite's temp folder: one home made before the first test runs, which the temp variables then name, so what a test, the
 /// code under test or a server it starts puts in the temp folder lands in it, and the home goes when the suite ends (D230).
+/// The launch folder of a start that names none is in the home too, in place of the user's own, and Ghidra's cache (D253).
 /// </summary>
 public sealed class SuiteTemp : IDisposable
 {
-    private static readonly string[] Variables = ["TMP", "TEMP", "TMPDIR"];
+    // LOCALAPPDATA for the JVMs: Ghidra reads its cache folder from it on Windows, where .NET reads the user's folder through
+    // the shell and is not moved by it, so the launch folder takes the override below (D253).
+    private static readonly string[] Variables = ["TMP", "TEMP", "TMPDIR", "LOCALAPPDATA"];
 
     private readonly string _home;
     private readonly Dictionary<string, string?>? _variablesBefore;
@@ -22,6 +25,7 @@ public sealed class SuiteTemp : IDisposable
         {
             Environment.SetEnvironmentVariable(variable, Home);
         }
+        LaunchJar.DefaultFolderOverride = LaunchFolder;
     }
 
     /// <summary>Takes a folder to remove as the suite's home is, leaving the temp variables as they are.</summary>
@@ -35,11 +39,27 @@ public sealed class SuiteTemp : IDisposable
 
     internal static string Home { get; private set; } = "";
 
+    /// <summary>
+    /// Where a start that names no launch folder keeps its jar and runs its JVMs in this suite, in place of the user's own,
+    /// and the launch folder an MCP server a test starts is given (<see cref="McpServerArguments"/>).
+    /// </summary>
+    internal static string LaunchFolder => Path.Combine(Home, "launch");
+
+    /// <summary>
+    /// The command line of an MCP server a test starts, after <c>dotnet</c>: the dll, the suite's launch folder as
+    /// <c>--launch-dir</c>, since the override does not reach another process, and <paramref name="rest"/>.
+    /// </summary>
+    internal static string[] McpServerArguments(string dll, params IEnumerable<string> rest) => [dll, "--launch-dir", LaunchFolder, .. rest];
+
     public void Dispose()
     {
         foreach (var (variable, value) in _variablesBefore ?? [])
         {
             Environment.SetEnvironmentVariable(variable, value);
+        }
+        if (_variablesBefore is not null)
+        {
+            LaunchJar.DefaultFolderOverride = null;
         }
 
         // A server stopped as the suite ends lets go of its files a moment later on Windows.

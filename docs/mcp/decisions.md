@@ -6817,3 +6817,36 @@ walked and 2,000 not loaded blocks gave 264,330 to 264,453 characters, each tool
   `skipped_not_loaded` its first blocks in order with its total, and `blocks` empty with its total; an empty `find_strings`
   beside 2,000 blocks within it, its first blocks with the total; and controls of 20 blocks that keep every block and say no
   total. Red on the code before this with the sizes above; the controls passed there.
+
+## D253 — the suite's starts that name no launch folder run in its home, and so does Ghidra's cache
+
+**Accepted (amends D244's bullet "The suite's home"; D230 stands).** D230 points the temp variables at the suite's home,
+and the launch folder is no temp folder (B55, B69): a start that named none took the user's own, `ghidrasharp-launch`
+under the local application data, so a run of the suite wrote jars and its JVMs' folders there, and each start ran B69's
+removal of what had aged there, beside the user's own servers. An MCP server a test starts as a process, with no
+`--launch-dir`, makes sure of its jar there in its launch check at its start. On Windows, Ghidra keeps its cache of
+unpacked archives in `LOCALAPPDATA`, which it reads from the environment, and every JVM there used the user's. Measured on
+the code before this: a run of seven classes wrote a jar of the tree's source build in the user's launch folder; a run of
+81 classes, with the launch folder already the suite's, left the user's launch folder as it was and rewrote the
+`cache.map` of the user's Ghidra cache at its end; and the three tests below failed, on the start's default being the
+user's folder, on a spawned server's launch check naming it, and on `LOCALAPPDATA` being the user's.
+
+- **`LaunchJar.DefaultFolder` gives an override first,** the internal `LaunchJar.DefaultFolderOverride`, which the suite's
+  temp fixture sets to `launch` in its home before any test and clears at its end, so a start that names no folder keeps
+  its jar and runs its JVMs there, and the folder goes with the home. `LaunchJar.UserFolder` is the user's own, which the
+  test of the default names, and the default where nothing set the override.
+- **An MCP server a test starts as a process is given `--launch-dir`** with that folder, through
+  `SuiteTemp.McpServerArguments`: the override does not reach another process. A test that names a folder of its own keeps
+  it, as `RawMcpServer`'s in its test's folder (D244) and the published copy's do.
+- **The fixture points `LOCALAPPDATA` at the home too,** beside the temp variables, so a JVM a test starts keeps Ghidra's
+  cache there. .NET reads the user's folder on Windows through the shell, not the variable, which is why the launch folder
+  takes the override.
+- Rejected: an environment variable the client reads, a public name for a test's need; and a launch folder named at each
+  start, which a test written the usual way leaves out, as D230 found of the temp folder.
+- No release carries it: the override is internal, and nothing but the suite sets it.
+- **What holds it:** `SuiteTempTests`: a start with a fake java that names no folder runs java in a JVM's folder in the
+  suite's launch folder, its jar there, after reading the default as that folder; an MCP server a test starts names the
+  suite's folder, from `--launch-dir`, in its launch check; and a JVM opening an image leaves Ghidra's cache in the home,
+  after reading `LOCALAPPDATA` as the home. Each red on the revert of its part, with the failures above. A run of 13
+  classes that start servers naming no launch folder, spawn MCP servers or start fake javas, 177 tests, left the user's
+  `ghidrasharp-launch` and Ghidra cache as they were, and nothing else of the run under the local application data.

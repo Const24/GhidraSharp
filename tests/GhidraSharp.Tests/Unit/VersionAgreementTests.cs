@@ -97,7 +97,7 @@ public sealed class VersionAgreementTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = [dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_version_").FullName],
+            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_version_").FullName),
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
 
