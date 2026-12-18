@@ -23,6 +23,7 @@ public sealed class CallArgumentsIntegrationTests
     private const string CallsThroughMemory = "004010f9";
     private const string CallsNoFunction = "00401112";
     private const string NamesCdecl = "00401130";
+    private const string CallsFromNoFunction = "00401202";
 
     // A caller passing log a string and a number, then zero and log's own result, then one and a pointer to a local;
     // log adds its two stack arguments. Two leaves no call reaches store what ECX points at in a global, one adding a
@@ -31,7 +32,7 @@ public sealed class CallArgumentsIntegrationTests
     // with this in ECX and a number on the stack; to unrecorded, whose signature the program does not record; and through
     // a pointer the caller was given, which no analysis resolves. Two more call through what the pointer they were given
     // points at, and to an address the image does not reach, where no function starts; the last calls a function that
-    // names __cdecl and records no parameter.
+    // names __cdecl and records no parameter. Code no function holds calls the caller directly.
     private static byte[] Image()
     {
         var image = new byte[0x4000];
@@ -81,6 +82,7 @@ public sealed class CallArgumentsIntegrationTests
         Put(0x130, 0x8B, 0x44, 0x24, 0x04, 0xC3);        // names_cdecl: MOV EAX,[ESP+4]; RET
         Put(0x140, 0x6A, 0x2B, 0xE8, 0xE9, 0xFF, 0xFF, 0xFF); // PUSH 0x2b; CALL names_cdecl
         Put(0x147, 0x83, 0xC4, 0x04, 0xC3);              // ADD ESP,4; RET
+        Put(0x200, 0x6A, 0x05, 0xE8, 0xF9, 0xFD, 0xFF, 0xFF, 0xC3); // PUSH 5; CALL caller; RET, in no function
         Put(0x3000, "hello\0"u8.ToArray());
         return image;
     }
@@ -118,6 +120,7 @@ public sealed class CallArgumentsIntegrationTests
                     disassemble(toAddr(entries[i]));
                     createFunction(toAddr(entries[i]), names[i]);
                 }
+                disassemble(toAddr(0x401200L));
                 getFunctionAt(toAddr(0x401130L)).setCallingConvention("__cdecl");
                 var method = getFunctionAt(toAddr(0x401070L));
                 method.setCallingConvention("__thiscall");
@@ -291,6 +294,22 @@ public sealed class CallArgumentsIntegrationTests
         Assert.Equal(("FUN_00401040", Log), (ToolReply.Field(reply, "function"), ToolReply.Field(reply, "entry")));
         var shown = ((System.Collections.IEnumerable)ToolReply.Field(Assert.Single(ToolReply.Items(reply)), "arguments")!).Cast<object>().ToList();
         Assert.Equal([null, "-0x4"], shown.Select(a => ToolReply.Field(a, "frame_offset")));
+    }
+
+    // A direct call in code no function holds has no decompiled code to read: the site says so, and the reply names no
+    // function and says nothing was guessed, as nothing was.
+    [Fact]
+    public async Task A_call_no_function_holds_says_why_it_has_no_arguments_and_notes_no_guess()
+    {
+        await using var bench = await OpenAsync();
+
+        var reply = await GraphTools.CallArguments(bench.Sessions, bench.ProgramId, callSite: "0x" + CallsFromNoFunction, ct: Ct);
+
+        Assert.Equal((null, null, null),
+            (ToolReply.Field(reply, "entry"), ToolReply.Field(reply, "function"), ToolReply.Field(reply, "signature_note")));
+        var site = Assert.Single(ToolReply.Items(reply));
+        Assert.Equal((CallsFromNoFunction, null), (ToolReply.Field(site, "address"), ToolReply.Field(site, "caller_entry")));
+        Assert.Contains("no function holds this call", (string)ToolReply.Field(site, "error")!, StringComparison.Ordinal);
     }
 
     // The instruction after a call is refused as itself, not read as the call before it, and the refusal names it.

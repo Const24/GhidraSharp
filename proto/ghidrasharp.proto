@@ -1707,7 +1707,8 @@ message CallArgumentsReply {
   bool success = 1;
   string error = 2;
   // The called function, as resolved. With call_site, the function the decompiled call goes to, empty where it goes
-  // through a computed address or to an address where no function starts.
+  // through a computed address or to an address where no function starts, and where the site's error says no call was
+  // read: no function holds it, the caller did not decompile, or its code has no call there.
   string function_entry = 3;
   // Recorded calls to it, over all pages: to its entry and to the stubs that forward to it. With call_site, 1.
   int32 total = 4;

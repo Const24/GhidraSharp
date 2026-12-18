@@ -89,7 +89,10 @@ public sealed partial class GraphTools
         var function = read.FunctionEntry.Length == 0
             ? null
             : await client.GetFunctionAtAsync(read.FunctionEntry, includeCallers: false, ct).ConfigureAwait(false);
-        var note = function is null ? NoFunctionCalled : function.Parameters.Count == 0 ? NoRecordedParameters : null;
+        // A site with an error had no decompiled call, so nothing was guessed and no function was resolved: its error says why.
+        var note = read.Sites is [{ Error: not null }] ? null
+            : function is null ? NoFunctionCalled
+            : function.Parameters.Count == 0 ? NoRecordedParameters : null;
         return CallArgumentsReply(stamp, function, read, 0, 1, hasMore: false, notice: null, note);
     }
 

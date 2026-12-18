@@ -6469,3 +6469,23 @@ built (D128, D171); what was left was whether the import should say what it plac
   mapped: red with the split made to drop the image's last 16 bytes, which the test's earlier asserts let through. A range
   with no file offset is a window with no bytes, and one with an offset reads the file's bytes there; a range that fits
   nothing refuses the import and leaves room for the corrected one.
+
+## D239 — `call_arguments` by `callSite` notes no guess and names no function where no call was read
+
+**Accepted (adds to D233, and to B66 in the bridge log, what a reply by `callSite` says where its site has an error).**
+Asked at a direct call in code no function holds, the reply said the call went through a computed address or to an
+address where no function starts, and that the decompiler had guessed its arguments. Neither was so: nothing was
+decompiled, and the call goes to a function.
+
+- **`signature_note` speaks of a decompiled call only.** Where the site's `error` says no call was read, as no function
+  holds it, the caller did not decompile or its code has no call there, the reply gives no `signature_note`: the error
+  says why there are no arguments.
+- **`function_entry` stays the decompiled call's** (B66), so it is empty there too, and the proto's and the client's words
+  for it name that case.
+- Rejected: naming the instruction's own target there. The field would have a second source beside the decompiled call
+  the arguments come from, and the way on is the error's: `define_function`, after which the call reads whole.
+- **What holds it:** `CallArgumentsIntegrationTests`. A direct call in code no function holds gives its site's error, and
+  no `entry`, `function` or `signature_note`: red with the note chosen without the site's error. The refusal of an
+  instruction that is no call is asked after a direct call, after a call through a register and after another
+  instruction too, and names the instruction asked about: red at each with the engine stepping back from it through the
+  instructions that fall into it, toward a call.

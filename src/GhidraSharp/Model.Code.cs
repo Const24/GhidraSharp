@@ -181,7 +181,7 @@ public sealed record CallArguments
     /// <summary>
     /// The called function's entry, as the server resolved the address asked about. For one call instruction, the function
     /// the decompiled call goes to, or empty where it goes through a computed address or to an address where no function
-    /// starts.
+    /// starts, and where the site's <see cref="CallSite.Error"/> says no call was read.
     /// </summary>
     public required string FunctionEntry { get; init; }
 
