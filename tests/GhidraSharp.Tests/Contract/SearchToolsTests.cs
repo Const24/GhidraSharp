@@ -135,34 +135,89 @@ public sealed class SearchToolsTests
         Assert.Equal(4000UL, ToolReply.Field(ToolReply.Field(reply, "searched")!, "bytes"));
     }
 
-    // The searched lists grow with the program's blocks, and the rows take what they leave under the ceiling.
+    // A program of thousands of blocks lists them in searched, about 60 characters each, past what a host shows whole
+    // beside a page. The rows keep the room they have beside one block, and the lists take what the rows leave, the
+    // skipped lists first and the walked list last, each its first blocks with its total beside it; bytes stays as
+    // walked (D252).
     [Theory]
-    [InlineData("find_bytes")]
-    [InlineData("find_values")]
-    public async Task A_page_beside_a_long_list_of_blocks_searched_ends_under_the_ceiling(string tool)
+    [InlineData("find_bytes", false)]
+    [InlineData("find_bytes", true)]
+    [InlineData("find_values", false)]
+    [InlineData("find_values", true)]
+    public async Task A_page_beside_thousands_of_blocks_keeps_its_rows_and_lists_the_skipped_blocks_first(string tool, bool runs)
     {
-        var fake = new SearchFake { Bytes = ByteMatches(1000, blocks: 400), Values = ValueMatches(1000, blocks: 400) };
+        var fake = new SearchFake
+        {
+            Bytes = ByteMatches(1000, blocks: 2000, notLoaded: 2000),
+            Values = ValueMatches(1000, blocks: 2000, notLoaded: 2000),
+        };
         await using var server = await FakeServer.StartAsync(fake);
+        await using var oneBlock = await FakeServer.StartAsync(new SearchFake { Bytes = ByteMatches(1000, blocks: 1), Values = ValueMatches(1000, blocks: 1) });
 
-        var reply = await SearchAsync(server.Client, tool, runs: false);
+        var reply = await SearchAsync(server.Client, tool, runs);
+        var beside = await SearchAsync(oneBlock.Client, tool, runs);
 
-        Assert.Equal(400, ((IEnumerable<object>)ToolReply.Field(ToolReply.Field(reply, "searched")!, "blocks")!).Count());
         Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        var matches = Listed(reply, "matches");
+        Assert.Equal(Listed(beside, "matches").Count, matches.Count);
+        Assert.Equal(MatchAddress(matches.Count), ToolReply.Field(reply, "next_start"));
+        var searched = ToolReply.Field(reply, "searched")!;
+        Assert.Equal(4000UL, ToolReply.Field(searched, "bytes"));
+        var notLoaded = Listed(searched, "skipped_not_loaded");
+        Assert.InRange(notLoaded.Count, 1, 1999);
+        Assert.Equal(Starts(Blocks(notLoaded.Count, NotLoaded)), notLoaded.Select(b => (string)ToolReply.Field(b, "start")!));
+        Assert.Equal(2000, ToolReply.Field(searched, "skipped_not_loaded_total"));
+        Assert.Empty(Listed(searched, "blocks"));
+        Assert.Equal(2000, ToolReply.Field(searched, "blocks_total"));
     }
 
-    // The control: a page that fits keeps every match and the server's next_start.
+    // The control: a page that fits keeps every match, every block and the server's next_start, and says no total.
     [Theory]
     [InlineData("find_bytes")]
     [InlineData("find_values")]
-    public async Task A_page_that_fits_keeps_every_match_and_the_servers_next_start(string tool)
+    public async Task A_page_that_fits_keeps_every_match_every_block_and_the_servers_next_start(string tool)
     {
-        var fake = new SearchFake { Bytes = ByteMatches(20, blocks: 1), Values = ValueMatches(20, blocks: 1) };
+        var fake = new SearchFake { Bytes = ByteMatches(20, blocks: 20, notLoaded: 20), Values = ValueMatches(20, blocks: 20, notLoaded: 20) };
         await using var server = await FakeServer.StartAsync(fake);
 
         var reply = await SearchAsync(server.Client, tool, runs: false);
 
-        Assert.Equal(20, ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).Count());
+        Assert.Equal(20, Listed(reply, "matches").Count);
         Assert.Equal(ServersNextStart, ToolReply.Field(reply, "next_start"));
+        var searched = ToolReply.Field(reply, "searched")!;
+        Assert.Equal((20, 20), (Listed(searched, "blocks").Count, Listed(searched, "skipped_not_loaded").Count));
+        Assert.DoesNotContain("_total", Json(reply), StringComparison.Ordinal);
+    }
+
+    // An empty string search lists the loaded blocks that hold no string, as many as a program has, and they take what
+    // the rest of the reply leaves, the first ones with the total beside them; the control of 20 keeps all (D252).
+    [Theory]
+    [InlineData(2000)]
+    [InlineData(20)]
+    public async Task An_empty_string_search_beside_thousands_of_blocks_lists_the_first_under_the_ceiling(int blocks)
+    {
+        await using var server = await FakeServer.StartAsync(new SearchFake
+        {
+            Strings = new FindStringsReply { Success = true, SearchedStrings = 3, BlocksWithoutStrings = { Blocks(blocks) } },
+        });
+
+        var reply = await NavigationTools.FindStringsOf(server.Client, "absent", 0, 0, Ct);
+
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        var absence = ToolReply.Field(reply, "absence")!;
+        Assert.Equal(3L, ToolReply.Field(absence, "searched_strings"));
+        var listed = Listed(absence, "blocks_without_strings");
+        Assert.Equal(Starts(Blocks(listed.Count)), listed.Select(b => (string)ToolReply.Field(b, "start")!));
+        if (blocks == 20)
+        {
+            Assert.Equal(20, listed.Count);
+            Assert.DoesNotContain("_total", Json(reply), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.InRange(listed.Count, 1, blocks - 1);
+            Assert.Equal(blocks, ToolReply.Field(absence, "blocks_without_strings_total"));
+        }
     }
 
     private const string ServersNextStart = "00500000";
@@ -176,12 +231,26 @@ public sealed class SearchToolsTests
     // A function name of the length a C++ or a long C name has, which a row carries as long as it is.
     private const string LongName = "ConfigurationLoader_ReadSectionHeaderAndValidateChecksum";
 
-    private static IEnumerable<BlockExtent> Blocks(int count) =>
-        Enumerable.Range(0, count).Select(i => new BlockExtent { Name = $"segment_{i:d4}_overlay", Start = $"{0x10000000 + (i * 0x1000):x8}", Size = 4096 });
+    // A block that is not loaded lies in a space of its own, as an ELF's sections outside the image do.
+    private const string NotLoaded = "OTHER:";
 
-    private static FindBytesReply ByteMatches(int count, int blocks)
+    private static List<BlockExtent> Blocks(int count, string space = "") =>
+        [.. Enumerable.Range(0, count).Select(i => new BlockExtent { Name = $"segment_{i:d4}_overlay", Start = $"{space}{0x10000000 + (i * 0x1000):x8}", Size = 4096 })];
+
+    private static IEnumerable<string> Starts(IEnumerable<BlockExtent> blocks) => blocks.Select(b => b.Start);
+
+    private static List<object> Listed(object reply, string list) => [.. (IEnumerable<object>)ToolReply.Field(reply, list)!];
+
+    private static FindBytesReply ByteMatches(int count, int blocks, int notLoaded = 0)
     {
-        var reply = new FindBytesReply { Success = true, NextStart = ServersNextStart, SearchedBytes = 4000, SearchedBlocks = { Blocks(blocks) } };
+        var reply = new FindBytesReply
+        {
+            Success = true,
+            NextStart = ServersNextStart,
+            SearchedBytes = 4000,
+            SearchedBlocks = { Blocks(blocks) },
+            SkippedNotLoaded = { Blocks(notLoaded, NotLoaded) },
+        };
         reply.Matches.AddRange(Enumerable.Range(0, count).Select(i => new ByteMatch
         {
             Address = MatchAddress(i),
@@ -195,9 +264,16 @@ public sealed class SearchToolsTests
         return reply;
     }
 
-    private static FindValuesReply ValueMatches(int count, int blocks)
+    private static FindValuesReply ValueMatches(int count, int blocks, int notLoaded = 0)
     {
-        var reply = new FindValuesReply { Success = true, NextStart = ServersNextStart, SearchedBytes = 4000, SearchedBlocks = { Blocks(blocks) } };
+        var reply = new FindValuesReply
+        {
+            Success = true,
+            NextStart = ServersNextStart,
+            SearchedBytes = 4000,
+            SearchedBlocks = { Blocks(blocks) },
+            SkippedNotLoaded = { Blocks(notLoaded, NotLoaded) },
+        };
         reply.Matches.AddRange(Enumerable.Range(0, count).Select(i => new ValueMatch
         {
             Address = MatchAddress(i),
@@ -213,7 +289,9 @@ public sealed class SearchToolsTests
         return reply;
     }
 
-    private static int Chars(object reply) => System.Text.Json.JsonSerializer.Serialize(reply, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length;
+    private static string Json(object reply) => System.Text.Json.JsonSerializer.Serialize(reply, ModelContextProtocol.McpJsonUtilities.DefaultOptions);
+
+    private static int Chars(object reply) => Json(reply).Length;
 
     // Each form is the low bytes of the value where the bytes above them are what a load would put there: zeros, or
     // ones over a set top bit. 12345678 is no widening of anything shorter.

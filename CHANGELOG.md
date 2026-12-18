@@ -973,9 +973,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
   last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
   it was a row per address and a call per thousand of them. ([D206](docs/mcp/decisions.md))
-- **A page of `find_bytes` or `find_values` ends where its size does,** before `limit`, as the walks' pages do, so a page of
-  1000 matches stays under the 50,000 characters a host shows whole. `next_start` is then the first match left off, and
-  `searched` still says what the server walked, which reaches past it. ([D242](docs/mcp/decisions.md))
+- **A reply of `find_bytes` or `find_values` ends where its size does,** and stays under the 50,000 characters a host shows
+  whole. A page ends before `limit` where its rows would pass their room: `next_start` is then the first match left off, and
+  `searched` still says what the server walked, which reaches past it. Its lists of blocks take what the rows leave, the
+  skipped lists first and `blocks` last, each its first blocks, with `<list>_total` beside one cut short; `bytes` counts every
+  block walked. An empty `find_strings` cuts `blocks_without_strings` so too. ([D242, D252](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.

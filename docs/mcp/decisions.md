@@ -6789,3 +6789,31 @@ and the JVM killed; the next call's refusal and the close's reply named no repor
   `hs_err_pid<pid>.log` in its folder, which `GhidraServer.CrashReport` gives after the session's dispose of the dead server.
   `JvmFolderTests` reads `CrashReport` after a dispose. Red on the code before this: the three refusals and replies with no
   report, and `crash_report` absent.
+
+## D252 — the block lists of `find_bytes`, `find_values` and an empty `find_strings` take what the rows leave under the ceiling
+
+**Accepted (amends D242's bullets "Beside the rest of the reply" and "`searched` stays as walked"; D102 stands).** D242 cut the
+rows to what the rest of the reply left under the ceiling, and the rest listed every block the server walked and skipped, as
+many as the program has, about 60 characters each: some 800 blocks filled the ceiling alone, and past that the rows' room
+was negative and the first row was kept anyway. An empty `find_strings` lists in `blocks_without_strings` every loaded
+block that holds no string, the same way. Measured on the code before this, over a fake server: 1,000 matches beside 2,000
+walked and 2,000 not loaded blocks gave 264,330 to 264,453 characters, each tool, with and without `runs`, and an empty
+`find_strings` beside 2,000 blocks 126,792, where a host shows 50,000 whole.
+
+- **The rows keep their room,** `SizeCut.RowsChars`, the first row whatever its size, as many as beside one block.
+- **The lists take what the rows leave under the ceiling,** in order: `skipped_uninitialized`, `skipped_not_loaded`,
+  `skipped_mapped`, then `blocks`. A search that finds nothing says nothing of a block it skipped, so the skipped lists are
+  what an absence rests on, and the walked list is the first cut. Each keeps its first entries in the server's order,
+  which is address order; once one is cut, each later one keeps none. A list cut short has `<list>_total` beside it, how
+  many it holds, as `pointers_total` is beside `define_pointed_functions`' rows (D220).
+- **`bytes` and the counts stay as walked:** `bytes` counts every block walked, listed or not, and `searched_strings` every
+  string read.
+- **A reply that fits is unchanged,** with no total in it.
+- **`blocks_without_strings` is cut by the same helper,** `SizeCut.ListsFitting`, beside the rest of `find_strings`' reply,
+  with `blocks_without_strings_total`.
+- Unpublished: neither `find_bytes` nor `find_values` was in 0.7.0, and its `find_strings` had no `absence`.
+- **What holds it:** `SearchToolsTests` over a fake server: 1,000 matches beside 2,000 walked and 2,000 not loaded blocks, each
+  tool with and without `runs`, a reply within 50,000 characters with as many rows as beside one block, `bytes` as sent,
+  `skipped_not_loaded` its first blocks in order with its total, and `blocks` empty with its total; an empty `find_strings`
+  beside 2,000 blocks within it, its first blocks with the total; and controls of 20 blocks that keep every block and say no
+  total. Red on the code before this with the sizes above; the controls passed there.

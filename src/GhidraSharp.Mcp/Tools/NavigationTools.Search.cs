@@ -39,7 +39,8 @@ public sealed partial class NavigationTools
         "block, including one that holds defined strings, and find_bytes with text reaches it in the loaded blocks. " +
         "A PE image's resource strings are outside it where Ghidra defined none over them; find_bytes with text and " +
         "encoding utf-16le finds them. " +
-        "An empty reply's absence says how many defined strings were read and which loaded blocks hold none.")]
+        "An empty reply's absence says how many defined strings were read and which loaded blocks hold none, the first " +
+        "that fit where a program has more, with blocks_without_strings_total then saying how many.")]
     public static async Task<object> FindStrings(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -84,7 +85,7 @@ public sealed partial class NavigationTools
                 xrefs_outside_functions = outside > 0 ? outside : (int?)null,
             };
         }).ToList();
-        return new
+        object Reply(object? absence) => new
         {
             strings = rows,
             offset,
@@ -94,19 +95,34 @@ public sealed partial class NavigationTools
             has_more = found.Truncated,
             next_offset = found.Truncated ? end : (int?)null,
             notice = rows.Count == 0 && found.Matches.Count > 0 ? "offset is past the end" : null,
-            absence = found.Matches.Count == 0 ? StringsAbsence(found) : null,
+            absence,
         };
+        return Reply(found.Matches.Count == 0 ? StringsAbsence(found, Reply) : null);
     }
 
-    // With no match the search read every defined string, so the count and the blocks are the whole program's (D102).
-    private static object StringsAbsence(StringSearch found) => new
+    // With no match the search read every defined string, so the count and the blocks are the whole program's (D102). A
+    // program's blocks are as many as it has, so the list takes what the rest of the reply leaves under the ceiling (D252).
+    private static object StringsAbsence(StringSearch found, Func<object, object> reply)
     {
-        scope = found.SearchedStrings == 0 ? NoStringsScope : StringsScope,
-        searched_strings = found.SearchedStrings,
-        blocks_without_strings = found.BlocksWithoutStrings.Select(Extent).ToList(),
-    };
+        var blocks = Extents(found.BlocksWithoutStrings);
+        object Absence(int kept) => new
+        {
+            scope = found.SearchedStrings == 0 ? NoStringsScope : StringsScope,
+            searched_strings = found.SearchedStrings,
+            blocks_without_strings = Listed(blocks, kept),
+            blocks_without_strings_total = Total(blocks, kept),
+        };
+        return Absence(SizeCut.ListsFitting([blocks], SizeCut.ListsBeside(reply(Absence(0))))[0]);
+    }
 
     private static object Extent(MemoryBlockExtent b) => new { name = b.Name, start = b.Start, size = b.Size };
+
+    private static List<object> Extents(IReadOnlyList<MemoryBlockExtent> blocks) => [.. blocks.Select(Extent)];
+
+    private static List<object> Listed(List<object> list, int kept) => kept < list.Count ? list.GetRange(0, kept) : list;
+
+    // Beside a list the size cut, how many it holds, as pointers_total is beside define_pointed_functions' rows (D220).
+    private static int? Total(List<object> list, int kept) => kept < list.Count ? list.Count : null;
 
     [McpServerTool(Name = "find_bytes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
@@ -156,7 +172,9 @@ public sealed partial class NavigationTools
 
     private const string PageCut =
         "A page also ends where its size would pass what a host shows whole, before limit: next_start is then the " +
-        "first match left off, and searched says what the walk read, which reaches past it.";
+        "first match left off, and searched says what the walk read, which reaches past it. searched lists each list's " +
+        "first blocks as far as the reply's size allows, the skipped lists before blocks, with <list>_total beside a list " +
+        "cut short; bytes counts every block walked.";
 
     private const string RunsDescription =
         "true gives matches that follow one another, each one alignment after the last, as one match with run_count and " +
@@ -183,9 +201,8 @@ public sealed partial class NavigationTools
             run_count = runs ? m.RunCount : (long?)null,
             run_last = runs ? m.RunLast : null,
         }).ToList();
-        var searched = SearchedReply(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
-        var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
-        return new
+        var kept = MatchesFitting(rows);
+        object Reply(object searched) => new
         {
             matches = rows.Take(kept).ToList(),
             limit,
@@ -193,28 +210,41 @@ public sealed partial class NavigationTools
             searched,
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
+        return Reply(SearchedLists(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped, Reply));
     }
 
     // A page of a thousand matches is past what a host shows whole (D131), so it ends where its size does, as a walk's
-    // page does, beside the rest of the reply, whose searched lists grow with the program's blocks. A row is one start,
-    // or one run, so the first left off is where the next page starts, and the walk the server made, which searched
-    // counts, reaches past it (D242).
-    private static int MatchesFitting<T>(List<T> rows, object rest)
+    // page does. A row is one start, or one run, so the first left off is where the next page starts, and the walk the
+    // server made, which searched counts, reaches past it (D242).
+    private static int MatchesFitting<T>(List<T> rows)
     {
-        var budget = SizeCut.RowsBeside(rest);
+        var budget = SizeCut.RowsChars;
         return SizeCut.Fitting(rows, ref budget);
     }
 
-    private static object SearchedReply(
-        ulong bytes, IReadOnlyList<MemoryBlockExtent> blocks, IReadOnlyList<MemoryBlockExtent> uninitialized,
-        IReadOnlyList<MemoryBlockExtent> notLoaded, IReadOnlyList<MemoryBlockExtent> mapped) => new
+    // The blocks a search walked and skipped, each list in the server's order, which is address order. A program's blocks
+    // are as many as it has, so beside the rows, which keep their room, the lists take what the rows leave under the
+    // ceiling (D252): the skipped lists first, since finding nothing says nothing of them, and the walked list last, whose
+    // bytes stays counted whole.
+    private static object SearchedLists(
+        ulong bytes, IReadOnlyList<MemoryBlockExtent> walked, IReadOnlyList<MemoryBlockExtent> uninitialized,
+        IReadOnlyList<MemoryBlockExtent> notLoaded, IReadOnlyList<MemoryBlockExtent> mapped, Func<object, object> reply)
+    {
+        List<object>[] lists = [Extents(uninitialized), Extents(notLoaded), Extents(mapped), Extents(walked)];
+        object Lists(int[] kept) => new
         {
             bytes,
-            blocks = blocks.Select(Extent).ToList(),
-            skipped_uninitialized = uninitialized.Select(Extent).ToList(),
-            skipped_not_loaded = notLoaded.Select(Extent).ToList(),
-            skipped_mapped = mapped.Select(Extent).ToList(),
+            blocks = Listed(lists[3], kept[3]),
+            blocks_total = Total(lists[3], kept[3]),
+            skipped_uninitialized = Listed(lists[0], kept[0]),
+            skipped_uninitialized_total = Total(lists[0], kept[0]),
+            skipped_not_loaded = Listed(lists[1], kept[1]),
+            skipped_not_loaded_total = Total(lists[1], kept[1]),
+            skipped_mapped = Listed(lists[2], kept[2]),
+            skipped_mapped_total = Total(lists[2], kept[2]),
         };
+        return Lists(SizeCut.ListsFitting(lists, SizeCut.ListsBeside(reply(Lists([0, 0, 0, 0])))));
+    }
 
     [McpServerTool(Name = "find_values", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
@@ -314,9 +344,8 @@ public sealed partial class NavigationTools
             xrefs_outside_functions = m.Referrers.Count(r => r.FunctionEntry is null) is > 0 and var outside ? outside : (int?)null,
             xrefs_total = m.ReferrerCount > m.Referrers.Count ? m.ReferrerCount : (int?)null,
         }).ToList();
-        var searched = SearchedReply(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
-        var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
-        return new
+        var kept = MatchesFitting(rows);
+        object Reply(object searched) => new
         {
             matches = rows.Take(kept).ToList(),
             limit,
@@ -332,6 +361,7 @@ public sealed partial class NavigationTools
                 }
                 : null,
         };
+        return Reply(SearchedLists(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped, Reply));
     }
 
     // Hex as the rest of the tools write it, with or without 0x; a decimal spelling would read as hex and find another number.

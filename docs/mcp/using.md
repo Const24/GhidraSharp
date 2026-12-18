@@ -523,10 +523,12 @@ A few are worth knowing about before you need them:
   one `alignment` after the last, are one row: `address` the first, `run_count` how many, `run_last` the last, the
   rest the first's. `limit` then counts runs, so an erased region or a table of pointers is one row however long.
   A page of either ends where its size would pass what a host shows whole, before `limit`: `next_start` is then the first
-  match or run left off, and `searched` says what the walk read, which reaches past it.
+  match or run left off, and `searched` says what the walk read, past it. Its block lists keep what fits beside the rows,
+  the skipped ones first, with `<list>_total` beside a list cut short.
 - **`find_strings`** — each string names in `xref_functions` the functions that reference it, once each, and counts the
   references from outside every function. It searches only what Ghidra defined as a string. When it finds nothing,
-  `absence` says how many defined strings it read and which loaded blocks hold none. A block that holds some can
+  `absence` says how many defined strings it read and which loaded blocks hold none, the first of them where a reply
+  would not hold them all, with `blocks_without_strings_total`. A block that holds some can
   still hold text no string was defined for: a PE's resources hold strings its loader defined and text it did not,
   and a format's own tables are outside the search where Ghidra defined no string over them. `find_bytes` with `text`
   and `encoding`, `utf-16le` for a Windows resource, finds text whether it was defined or not, in the loaded blocks it
