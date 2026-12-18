@@ -127,14 +127,38 @@ public sealed partial class GhidraClient
         {
             throw new GhidraException($"CallArguments failed: {reply.Error}");
         }
-        return new CallArguments
-        {
-            FunctionEntry = reply.FunctionEntry,
-            Total = reply.Total,
-            OtherReferences = reply.OtherReferences,
-            Sites = [.. reply.Sites.Select(ToCallSite)],
-        };
+        return ToCallArguments(reply);
     }
+
+    /// <summary>
+    /// What one call instruction passes, as the decompiler reads its caller: a call through a register or memory too, which
+    /// no analysis resolved and <see cref="GetCallArgumentsAsync"/> therefore cannot reach. The reply holds that one site,
+    /// and <see cref="CallArguments.FunctionEntry"/> names the function the decompiled call goes to, or is empty.
+    /// </summary>
+    /// <param name="callSite">The call instruction's address (hex).</param>
+    /// <param name="timeoutSeconds">The caller's decompiler timeout; 0 uses the server default.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or no call instruction starts at the address.</exception>
+    public async Task<CallArguments> GetCallSiteArgumentsAsync(string callSite, int timeoutSeconds = 0, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(callSite);
+        var reply = await _client.CallArgumentsAsync(
+            new CallArgumentsRequest { CallSite = callSite, TimeoutSeconds = timeoutSeconds },
+            cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"CallArguments failed: {reply.Error}");
+        }
+        return ToCallArguments(reply);
+    }
+
+    private static CallArguments ToCallArguments(CallArgumentsReply reply) => new()
+    {
+        FunctionEntry = reply.FunctionEntry,
+        Total = reply.Total,
+        OtherReferences = reply.OtherReferences,
+        Sites = [.. reply.Sites.Select(ToCallSite)],
+    };
 
     /// <summary>
     /// The memory each function reads and writes through an address it computes, as the decompiler keeps it: each access by
@@ -242,7 +266,17 @@ public sealed partial class GhidraClient
             Variable = NullIfEmpty(a.Variable),
             TargetName = NullIfEmpty(a.TargetName),
             TargetValue = NullIfEmpty(a.TargetValue),
+            Storage = NullIfEmpty(a.Storage),
+            StorageSource = a.StorageSource switch
+            {
+                "" => null,
+                "recorded" => ArgumentStorageSource.Recorded,
+                "convention" => ArgumentStorageSource.Convention,
+                _ => throw new GhidraException($"CallArguments returned a storage source this client does not know: '{a.StorageSource}'"),
+            },
+            FrameOffset = a.HasFrameOffset ? a.FrameOffset : null,
         })],
+        Convention = NullIfEmpty(s.Convention),
     };
 
     /// <summary>

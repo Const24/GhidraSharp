@@ -984,7 +984,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
+    public CallArgumentsResult callArguments(String address, String callSite, int offset, int limit, int timeoutSeconds) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -992,6 +992,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 }
                 if (decomp == null) {
                     return CallArgumentsResult.failure(DECOMPILER_UNAVAILABLE);
+                }
+                if (callSite != null && !callSite.isBlank()) {
+                    return address == null || address.isBlank()
+                            ? oneCallSite(callSite, timeoutSeconds)
+                            : CallArgumentsResult.failure("address and call_site were both given: address reads the recorded calls "
+                                    + "to a function, call_site one call instruction, so give one");
                 }
                 Function called = resolveFunction(address, null);
                 if (called == null) {
@@ -1024,9 +1030,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
                     Function caller = program.getFunctionManager().getFunctionContaining(site);
                     if (caller == null) {
-                        read.add(new CallSiteArguments(site.toString(), "", "",
-                                "no function holds this call, so there is no decompiled code to read; define_function makes one",
-                                List.of()));
+                        read.add(new CallSiteArguments(site.toString(), "", "", NO_CALLER, List.of(), ""));
                         continue;
                     }
                     // Sites come in address order, so the calls one caller makes arrive together.
@@ -1137,18 +1141,49 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    private static final String NO_CALLER =
+            "no function holds this call, so there is no decompiled code to read; define_function makes one";
+
+    // One call instruction, read whether or not analysis resolved where it goes.
+    private CallArgumentsResult oneCallSite(String callSite, int timeoutSeconds) {
+        Address site = parseAddress(callSite);
+        if (site == null) {
+            return CallArgumentsResult.failure("bad address: " + callSite);
+        }
+        Instruction instruction = program.getListing().getInstructionAt(site);
+        if (instruction == null) {
+            return CallArgumentsResult.failure("no instruction starts at " + site + ", and call_site takes a call instruction's address");
+        }
+        if (!instruction.getFlowType().isCall()) {
+            return CallArgumentsResult.failure("the instruction at " + site + ", " + instruction
+                    + ", is no call, and call_site takes a call instruction's address");
+        }
+        Function caller = program.getFunctionManager().getFunctionContaining(site);
+        if (caller == null) {
+            return new CallArgumentsResult(
+                    true, "", "", 1, List.of(new CallSiteArguments(site.toString(), "", "", NO_CALLER, List.of(), "")), 0);
+        }
+        DecompiledCaller decompiled = decompileFor(caller, timeoutSeconds, "the caller");
+        countAndMaybeRecycle();
+        PcodeOp call = decompiled.high() != null ? DecompiledDataFlow.callAt(decompiled.high(), site) : null;
+        Function called = call != null ? DecompiledDataFlow.calledBy(call, program) : null;
+        return new CallArgumentsResult(true, "", called != null ? called.getEntryPoint().toString() : "", 1,
+                List.of(callSiteOf(site, caller, decompiled)), 0);
+    }
+
     private CallSiteArguments callSiteOf(Address site, Function caller, DecompiledCaller decompiled) {
         String entry = caller.getEntryPoint().toString();
         String name = caller.getName(true);
         if (decompiled.high() == null) {
-            return new CallSiteArguments(site.toString(), entry, name, decompiled.error(), List.of());
+            return new CallSiteArguments(site.toString(), entry, name, decompiled.error(), List.of(), "");
         }
         PcodeOp call = DecompiledDataFlow.callAt(decompiled.high(), site);
         if (call == null) {
             return new CallSiteArguments(site.toString(), entry, name,
-                    "the decompiled code of the caller has no call at this address", List.of());
+                    "the decompiled code of the caller has no call at this address", List.of(), "");
         }
-        return new CallSiteArguments(site.toString(), entry, name, "", DecompiledDataFlow.argumentsOf(call, program));
+        DecompiledDataFlow.Passed passed = DecompiledDataFlow.argumentsOf(call, program);
+        return new CallSiteArguments(site.toString(), entry, name, "", passed.arguments(), passed.convention());
     }
 
     @Override

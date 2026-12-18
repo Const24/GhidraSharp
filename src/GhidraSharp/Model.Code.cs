@@ -172,15 +172,22 @@ public sealed record Decompilation
     public IReadOnlyList<string> Inputs { get; init; } = [];
 }
 
-/// <summary>A page of the recorded calls to one function, and what the decompiler says each passes.</summary>
+/// <summary>
+/// A page of the recorded calls to one function, and what the decompiler says each passes; or one call instruction read
+/// alone, by <see cref="GhidraClient.GetCallSiteArgumentsAsync"/>.
+/// </summary>
 public sealed record CallArguments
 {
-    /// <summary>The called function's entry, as the server resolved the address asked about.</summary>
+    /// <summary>
+    /// The called function's entry, as the server resolved the address asked about. For one call instruction, the function
+    /// the decompiled call goes to, or empty where it goes through a computed address or to an address where no function
+    /// starts.
+    /// </summary>
     public required string FunctionEntry { get; init; }
 
     /// <summary>
     /// The recorded calls to it over all pages: to its entry, and to the stubs that forward to it. A call no analysis
-    /// resolved, through a register or a pointer, is not recorded, so not counted.
+    /// resolved, through a register or a pointer, is not recorded, so not counted. For one call instruction, 1.
     /// </summary>
     public required int Total { get; init; }
 
@@ -190,7 +197,7 @@ public sealed record CallArguments
     /// </summary>
     public required IReadOnlyList<CallSite> Sites { get; init; }
 
-    /// <summary>References to it that are not calls, such as a pointer to it in data: they pass nothing to read.</summary>
+    /// <summary>References to it that are not calls, such as a pointer to it in data: they pass nothing to read. 0 for one call instruction.</summary>
     public required int OtherReferences { get; init; }
 }
 
@@ -211,6 +218,28 @@ public sealed record CallSite
 
     /// <summary>The values the decompiled call passes, the first at index 0.</summary>
     public required IReadOnlyList<CallArgument> Arguments { get; init; }
+
+    /// <summary>
+    /// The calling convention an argument's <see cref="CallArgument.Storage"/> follows where its source is
+    /// <see cref="ArgumentStorageSource.Convention"/>: the called function's, or the program's default where it names none or
+    /// the call goes through a computed address. <c>null</c> where no argument takes its place from a convention, and from an
+    /// older server.
+    /// </summary>
+    public string? Convention { get; init; }
+}
+
+/// <summary>What gives the place a call passes an argument in.</summary>
+public enum ArgumentStorageSource
+{
+    /// <summary>The parameter the program records for the called function at the argument's position.</summary>
+    Recorded,
+
+    /// <summary>
+    /// The place the site's <see cref="CallSite.Convention"/> gives an argument at that position and of that type: the
+    /// convention's rule, where the program records no parameter there, and not a place the decompiler read. The decompiler
+    /// guessed such a call's arguments, and a call can pass a value elsewhere than its convention says.
+    /// </summary>
+    Convention,
 }
 
 /// <summary>One value a call passes, as the decompiler has it.</summary>
@@ -237,6 +266,24 @@ public sealed record CallArgument
 
     /// <summary>... and the defined data there as the listing shows it, cut at 200 characters, or <c>null</c>.</summary>
     public required string? TargetValue { get; init; }
+
+    /// <summary>
+    /// Where the call passes it, as Ghidra writes storage and <see cref="FunctionDetail.Parameters"/> a parameter's:
+    /// <c>ECX:4</c>, <c>Stack[0x4]:4</c> counted from the called function's stack pointer at its entry, <c>ECX:4 (auto)</c>
+    /// for a parameter the convention adds, as <c>this</c>. <see cref="StorageSource"/> says what gives it. <c>null</c> where
+    /// neither the program's record nor a calling convention gives a place, and from an older server.
+    /// </summary>
+    public string? Storage { get; init; }
+
+    /// <summary>What gives <see cref="Storage"/>, or <c>null</c> with no storage.</summary>
+    public ArgumentStorageSource? StorageSource { get; init; }
+
+    /// <summary>
+    /// Where the value is the stack pointer the calling function had at its entry plus a constant: that constant, the offset
+    /// in the caller's frame of what it points to, as <c>Stack[-0x4]</c> names it among the caller's locals. <c>null</c>
+    /// for any other value.
+    /// </summary>
+    public long? FrameOffset { get; init; }
 }
 
 /// <summary>A page of functions, and the memory accesses the decompiler keeps in them that the query asked for.</summary>

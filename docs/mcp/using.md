@@ -543,7 +543,14 @@ A few are worth knowing about before you need them:
 - **`call_arguments`** — the arguments of each recorded call to a function, as the decompiler passes them, so they follow the
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass
   fewer than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a
-  local never is one. An import called through its pointer slot has no call on record to it: `anchors` gives those sites.
+  local never is one: `frame_offset` says where in the caller's frame it points, `-0x4` for the local `function` `full` puts
+  at `Stack[-0x4]`. An import called through its pointer slot has no call on record to it: `anchors` gives those sites.
+  `callSite` in place of `address` reads one call instruction, as `flow_gaps` lists a call no analysis resolved, `CALL EAX`
+  among them. Each argument's `storage` is where the call passes it, and `storage_source` what says so: `recorded`, the
+  parameter the program records, `ECX:4 (auto)` for the `this` of a `__thiscall`; or `convention`, where the program records
+  none, the place the site's `convention` gives an argument at that position and of that type, which on a raw x86 image,
+  whose compiler spec is `windows`, is `__stdcall`'s `Stack[0x4]:4` for the first. That is the convention's rule, not a place the
+  decompiler read, and a register the caller sets that the convention does not pass is no argument (D233).
 - **`field_access`** — which instructions read and write a field. Each row is one access through an address the code
   computes, as a `base` and an `offset` from it: a register or stack location as the function has it at entry, what memory
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function

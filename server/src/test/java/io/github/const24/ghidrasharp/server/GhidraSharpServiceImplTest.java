@@ -266,7 +266,7 @@ class GhidraSharpServiceImplTest {
         assertEquals(List.of("ECX:4", "Stack[0x4]:4"), r.getInputsList());
     }
 
-    // A zero is a constant like any other, so only an unset field may say a value is not one.
+    // A zero is a constant like any other, so only an unset field may say a value is not one; so is a frame offset of 0.
     @Test
     void callArguments_maps_each_site_and_leaves_a_value_that_is_no_constant_unset() {
         CallArgumentsReply r = stub.callArguments(
@@ -275,17 +275,35 @@ class GhidraSharpServiceImplTest {
         assertTrue(r.getSuccess());
         assertEquals(5, engine.callArgumentsOffset);
         assertEquals(2, engine.callArgumentsLimit);
+        assertEquals("", engine.callArgumentsCallSite);
         assertEquals("00001040", r.getFunctionEntry());
         assertEquals(7, r.getTotal());
         assertEquals(2, r.getOtherReferences());
         CallSite first = r.getSites(0);
         assertEquals("caller", first.getCallerName());
+        assertEquals("__stdcall", first.getConvention());
         assertEquals("404000", first.getArguments(0).getConstant());
         assertEquals("s_hello_00404000", first.getArguments(0).getTargetName());
+        assertEquals("ECX:4", first.getArguments(0).getStorage());
+        assertEquals("recorded", first.getArguments(0).getStorageSource());
+        assertFalse(first.getArguments(0).hasFrameOffset());
         assertFalse(first.getArguments(1).hasConstant());
-        assertEquals("iVar1", first.getArguments(1).getVariable());
-        assertEquals(1, first.getArguments(1).getIndex());
+        assertEquals("convention", first.getArguments(1).getStorageSource());
+        assertTrue(first.getArguments(1).hasFrameOffset());
+        assertEquals(0L, first.getArguments(1).getFrameOffset());
+        assertEquals("iVar1", first.getArguments(2).getVariable());
+        assertEquals(2, first.getArguments(2).getIndex());
+        assertEquals("", first.getArguments(2).getStorage());
+        assertEquals(-8L, first.getArguments(2).getFrameOffset());
         assertEquals("no function holds this call", r.getSites(1).getError());
+        assertEquals("", r.getSites(1).getConvention());
+    }
+
+    @Test
+    void callArguments_passes_a_call_site_to_the_engine() {
+        stub.callArguments(CallArgumentsRequest.newBuilder().setCallSite("1008").build());
+
+        assertEquals("1008", engine.callArgumentsCallSite);
     }
 
     // Offset 0 is a field like any other, so only an unset field may ask for every offset.

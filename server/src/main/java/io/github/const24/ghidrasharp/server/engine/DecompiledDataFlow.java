@@ -2,14 +2,21 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.Undefined;
+import ghidra.program.model.data.VoidDataType;
+import ghidra.program.model.lang.PrototypeModel;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Data;
+import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.listing.Program;
+import ghidra.program.model.listing.VariableStorage;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighVariable;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.PcodeOpAST;
 import ghidra.program.model.pcode.Varnode;
+import ghidra.program.model.symbol.SourceType;
 import ghidra.program.model.symbol.Symbol;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.CallArgumentValue;
 import java.util.ArrayList;
@@ -38,11 +45,33 @@ final class DecompiledDataFlow {
         return null;
     }
 
-    static List<CallArgumentValue> argumentsOf(PcodeOp call, Program program) {
-        List<CallArgumentValue> out = new ArrayList<>();
+    /** What a decompiled call passes, and the calling convention named where a place comes from one, else empty. */
+    record Passed(List<CallArgumentValue> arguments, String convention) {
+    }
+
+    /** The function a decompiled direct call goes to; null for a call through a computed address, or where none starts. */
+    static Function calledBy(PcodeOp call, Program program) {
+        return call.getOpcode() == PcodeOp.CALL ? program.getFunctionManager().getFunctionAt(call.getInput(0).getAddress()) : null;
+    }
+
+    static Passed argumentsOf(PcodeOp call, Program program) {
+        Function called = calledBy(call, program);
+        // A signature the program records is the one the decompiler passes the call by; with none it guessed the arguments,
+        // and the convention's rule is all that says where each goes (D137).
+        Parameter[] recorded = called != null && called.getSignatureSource() != SourceType.DEFAULT
+                ? called.getParameters()
+                : new Parameter[0];
+        PrototypeModel convention = called != null && called.getCallingConvention() != null
+                ? called.getCallingConvention()
+                : program.getCompilerSpec().getDefaultCallingConvention();
+        Register stackPointer = program.getCompilerSpec().getStackPointer();
         // Input 0 is where the call goes; what it passes follows.
-        for (int i = 1; i < call.getNumInputs(); i++) {
-            Varnode value = call.getInput(i);
+        int count = call.getNumInputs() - 1;
+        VariableStorage[] placed = null;
+        boolean byConvention = false;
+        List<CallArgumentValue> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            Varnode value = call.getInput(i + 1);
             HighVariable high = value.getHigh();
             DataType type = high != null ? high.getDataType() : null;
             Long constant = constantOf(value, 0);
@@ -57,15 +86,110 @@ final class DecompiledDataFlow {
                     targetValue = data != null ? cut(data.getDefaultValueRepresentation()) : "";
                 }
             }
+            VariableStorage storage = null;
+            String source = "";
+            if (i < recorded.length) {
+                storage = recorded[i].getVariableStorage();
+                source = RECORDED;
+            } else if (convention != null) {
+                if (placed == null) {
+                    placed = convention.getStorageLocations(program, typesOf(call), false);
+                }
+                // The first place is the return value's.
+                storage = i + 1 < placed.length ? placed[i + 1] : null;
+                source = CONVENTION;
+            }
+            boolean placedThere = storage != null && storage.isValid() && !storage.isUnassignedStorage() && !storage.isBadStorage();
+            byConvention |= placedThere && source.equals(CONVENTION);
             out.add(new CallArgumentValue(
-                    i - 1,
+                    i,
                     type != null ? type.getDisplayName() : "",
                     constant != null ? Long.toHexString(constant) : null,
                     nameOf(high),
                     targetName,
-                    targetValue));
+                    targetValue,
+                    placedThere ? storage.toString() : "",
+                    placedThere ? source : "",
+                    frameOffsetOf(value, stackPointer, program)));
         }
-        return out;
+        return new Passed(out, byConvention ? convention.getName() : "");
+    }
+
+    static final String RECORDED = "recorded";
+    static final String CONVENTION = "convention";
+
+    // The return first, as the convention places it, then each argument at the decompiler's type, or at its size where it
+    // has none.
+    private static DataType[] typesOf(PcodeOp call) {
+        DataType[] types = new DataType[call.getNumInputs()];
+        types[0] = VoidDataType.dataType;
+        for (int i = 1; i < call.getNumInputs(); i++) {
+            Varnode value = call.getInput(i);
+            HighVariable high = value.getHigh();
+            DataType type = high != null ? high.getDataType() : null;
+            types[i] = type != null && type.getLength() == value.getSize() ? type : Undefined.getUndefinedDataType(value.getSize());
+        }
+        return types;
+    }
+
+    /**
+     * Where the value is the stack pointer the function had at its entry plus a constant, through copies, casts and sums:
+     * that constant, the offset in the function's frame. Null for any other value.
+     */
+    static Long frameOffsetOf(Varnode value, Register stackPointer, Program program) {
+        long offset = 0;
+        Varnode at = value;
+        for (int depth = 0; depth < FOLD_DEPTH; depth++) {
+            if (at.isInput()) {
+                Register register = at.isRegister() ? program.getRegister(at) : null;
+                return register != null && stackPointer != null
+                        && register.getBaseRegister().equals(stackPointer.getBaseRegister()) ? offset : null;
+            }
+            PcodeOp def = at.getDef();
+            if (def == null) {
+                return null;
+            }
+            switch (def.getOpcode()) {
+                case PcodeOp.COPY, PcodeOp.CAST -> at = def.getInput(0);
+                case PcodeOp.INT_ADD, PcodeOp.PTRSUB -> {
+                    Varnode a = def.getInput(0);
+                    Varnode b = def.getInput(1);
+                    if (b.isConstant()) {
+                        offset += signed(b);
+                        at = a;
+                    } else if (a.isConstant()) {
+                        offset += signed(a);
+                        at = b;
+                    } else {
+                        return null;
+                    }
+                }
+                case PcodeOp.INT_SUB -> {
+                    if (!def.getInput(1).isConstant()) {
+                        return null;
+                    }
+                    offset -= signed(def.getInput(1));
+                    at = def.getInput(0);
+                }
+                case PcodeOp.PTRADD -> {
+                    if (!def.getInput(1).isConstant() || !def.getInput(2).isConstant()) {
+                        return null;
+                    }
+                    offset += signed(def.getInput(1)) * signed(def.getInput(2));
+                    at = def.getInput(0);
+                }
+                default -> {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static long signed(Varnode constant) {
+        int bits = 8 * constant.getSize();
+        long value = constant.getOffset();
+        return bits >= 64 ? value : (value << (64 - bits)) >> (64 - bits);
     }
 
     /**

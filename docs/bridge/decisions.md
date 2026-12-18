@@ -1709,3 +1709,26 @@ both leave before publication, with no line in the changelog of their own.
   its two scope notes say that, where they named `resources`.
 - **What holds it:** `ToolsListTests`, for the list of tools and its count in the documents; `SearchToolsTests`, for
   the scope notes; `WireRevisionTests`, for the pair.
+
+## B66 — `CallArguments` reads one call instruction, and each argument carries where it is passed
+
+**Accepted (adds to B39).** The MCP tool built on this is D233 in [`../mcp/decisions.md`](../mcp/decisions.md).
+
+- **`call_site` on the request** names the one call instruction to read, with `address` empty, or the call is refused.
+  The engine checks that an instruction starts there and that its flow is a call, decompiles the function holding it,
+  and reads the decompiled call there, one through a computed address included. `total` is 1, and `function_entry` names
+  the function a decompiled direct call goes to, empty for one through a computed address or to an address where no
+  function starts.
+- **Ghidra gives no placement per call.** `HighFunction.decode` (12.2) reads the function's own prototype and skips the
+  per-call ones, and a call's inputs are the values it passes, not where. So `storage` is the recorded parameter's,
+  `Function.getParameters()` where the called function's signature source is not `DEFAULT`, or the place
+  `PrototypeModel.getStorageLocations` gives at the decompiler's types, with no auto parameter added, since the
+  decompiler passes one as an input like any other. `storage_source` says which, and the site's `convention` names the
+  model.
+- **The called function is the decompiled call's,** a direct call's target; a call through a computed address has none,
+  as the decompiler had none for it, and takes the program's default model.
+- **`frame_offset` is a proto3 `optional`,** as `constant` is, so 0 is a place like any other.
+- **The wire revision stays 2.** Revision 2 has not been published, so no client or server that speaks it lacks the
+  fields; `WireRevisionTests` pins the pair again to the proto with them.
+- **What holds it:** `GhidraSharpServiceImplTest`'s two `callArguments` tests, and `CallArgumentsIntegrationTests` on a
+  real engine.

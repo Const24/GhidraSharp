@@ -1222,7 +1222,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void callArguments(CallArgumentsRequest request, StreamObserver<CallArgumentsReply> responseObserver) {
         GhidraEngine.CallArgumentsResult r = engine.callArguments(
-                request.getAddress(), request.getOffset(), request.getLimit(), request.getTimeoutSeconds());
+                request.getAddress(), request.getCallSite(), request.getOffset(), request.getLimit(), request.getTimeoutSeconds());
         CallArgumentsReply.Builder reply = CallArgumentsReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
@@ -1234,17 +1234,24 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setAddress(nullToEmpty(site.address()))
                     .setCallerEntry(nullToEmpty(site.callerEntry()))
                     .setCallerName(nullToEmpty(site.callerName()))
-                    .setError(nullToEmpty(site.error()));
+                    .setError(nullToEmpty(site.error()))
+                    .setConvention(nullToEmpty(site.convention()));
             for (GhidraEngine.CallArgumentValue argument : site.arguments()) {
                 CallArgument.Builder value = CallArgument.newBuilder()
                         .setIndex(argument.index())
                         .setDataType(nullToEmpty(argument.dataType()))
                         .setVariable(nullToEmpty(argument.variable()))
                         .setTargetName(nullToEmpty(argument.targetName()))
-                        .setTargetValue(nullToEmpty(argument.targetValue()));
+                        .setTargetValue(nullToEmpty(argument.targetValue()))
+                        .setStorage(nullToEmpty(argument.storage()))
+                        .setStorageSource(nullToEmpty(argument.storageSource()));
                 // Unset, not empty, is how a reply says the value is not a constant.
                 if (argument.constant() != null) {
                     value.setConstant(argument.constant());
+                }
+                // Unset, not zero, is how a reply says the value points into no frame: offset 0 is a place like any other.
+                if (argument.frameOffset() != null) {
+                    value.setFrameOffset(argument.frameOffset());
                 }
                 out.addArguments(value);
             }

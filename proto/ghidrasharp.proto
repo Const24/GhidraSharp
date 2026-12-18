@@ -124,8 +124,8 @@ service GhidraSharpService {
   // program's does not, and the values loaded from addresses the instructions fix.
   rpc GetInstructionCensus(InstructionCensusRequest) returns (InstructionCensusReply);
 
-  // What the decompiler passes at each recorded call to a function, a page of call sites at a time: each argument's
-  // value where it folds to a constant, decompiling each caller.
+  // What the decompiler passes at each recorded call to a function, a page of call sites at a time, or at one call
+  // instruction: each argument's value where it folds to a constant and where it is passed, decompiling each caller.
   rpc CallArguments(CallArgumentsRequest) returns (CallArgumentsReply);
 
   // The memory each function reads and writes through an address it computes, as the decompiler keeps it: for each access,
@@ -1680,17 +1680,24 @@ message ProjectProgram {
 }
 
 message CallArgumentsRequest {
-  string address = 1;          // the called function's entry, or any address in its body (hex)
-  int32 offset = 2;            // call sites to skip, in address order
+  // The called function's entry, or any address in its body (hex). Empty where call_site names the call to read.
+  string address = 1;
+  int32 offset = 2;            // call sites to skip, in address order; with call_site, 0
   int32 limit = 3;             // call sites to read; 0 => 100, and the server reads at most 1000
   int32 timeout_seconds = 4;   // each caller's decompile; 0 => server default
+  // One call instruction to read alone, by its address (hex), a call through a register or memory among them: the reply
+  // holds that site. An instruction that is no call is refused, and so is call_site given with address.
+  string call_site = 5;
 }
 
 message CallArgumentsReply {
   bool success = 1;
   string error = 2;
-  string function_entry = 3;   // the called function, as resolved
-  int32 total = 4;             // recorded calls to it, over all pages: to its entry and to the stubs that forward to it
+  // The called function, as resolved. With call_site, the function the decompiled call goes to, empty where it goes
+  // through a computed address or to an address where no function starts.
+  string function_entry = 3;
+  // Recorded calls to it, over all pages: to its entry and to the stubs that forward to it. With call_site, 1.
+  int32 total = 4;
   // From offset, in address order; fewer than asked when the server stopped the page early, as its time for a page ran out
   // or its decompiler could not be brought back.
   repeated CallSite sites = 5;
@@ -1703,6 +1710,10 @@ message CallSite {
   string caller_name = 3;
   string error = 4;            // why there are no arguments; empty when they were read
   repeated CallArgument arguments = 5;  // as the decompiler passes them, the first at index 0
+  // The calling convention an argument's storage follows where its storage_source is "convention": the called function's,
+  // or the program's default where it names none or the call goes through a computed address. Empty where no argument
+  // takes its place from a convention.
+  string convention = 6;
 }
 
 message CallArgument {
@@ -1715,6 +1726,17 @@ message CallArgument {
   string variable = 4;         // the decompiler's name for the value where it has one, such as param_2 or iVar1
   string target_name = 5;      // for a constant that is an address in memory: the primary symbol there
   string target_value = 6;     // ... and the defined data there, as the listing shows it, cut at 200 characters
+  // Where the call passes it, as Ghidra writes storage and GetFunction a parameter's: "ECX:4", "Stack[0x4]:4" counted from
+  // the called function's stack pointer at its entry, "ECX:4 (auto)" for a parameter the convention adds, as this. Empty
+  // where neither source below gives one.
+  string storage = 7;
+  // "recorded": the parameter the program records for the called function at this position. "convention": the place the
+  // calling convention named in the site's convention gives an argument at this position and of this type, which is the
+  // convention's rule and not a place the decompiler read. Empty with no storage.
+  string storage_source = 8;
+  // Where the value is the stack pointer the calling function had at its entry plus a constant: that constant, the offset in
+  // the caller's frame of what it points to, as Stack[-0x4] names it among the caller's locals. Unset otherwise.
+  optional sint64 frame_offset = 9;
 }
 
 message FieldAccessRequest {

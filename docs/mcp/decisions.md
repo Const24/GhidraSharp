@@ -6295,3 +6295,42 @@ as the sweep of record, which waits on a release check's comparison of a cold an
   a half routed to another JVM's port, a call the transport did not answer, a JVM killed between rows, a close that
   overruns at the boundary, the recycles, the canaries, the order seed, a stalled take, a twin on JVMs of its own, and
   three benches' servers at once on one launch folder; the cold ones of these in cold mode too.
+
+## D233 — `call_arguments` reads one call by its address, and says where each argument is passed and what says so
+
+**Accepted (amends D228's parameter rule, so that a call instruction asked in place of a function is `callSite`; the rest
+of D228 stands. Adds to D137; the wire is B66 in the bridge log).** Two field rows came to one gap in `call_arguments`. A
+call through a register or memory that no analysis resolved is no recorded call of any function, so nothing could ask what
+it passes; and an argument did not say where the call passes it, so which pushed value or register was which took the
+stack offsets worked out by hand.
+
+- **`callSite` reads one call instruction alone.** `address` names the function whose recorded calls are read, by its
+  name or any address in its body, so an address there cannot also mean the call at it: the call instruction is a place
+  of another kind, and goes by its role, as a second place does under D228. `ToolsListTests` lists it beside the role
+  names. Given with `address`, or with `offset`, it is refused, and so are an instruction that is no call and an address
+  no instruction starts at. The reply holds that one site, and names the function the decompiled call goes to, or none
+  for a call through a computed address.
+- **`storage`, and `storage_source` for what gives it.** No reader of Ghidra 12.2 gets the decompiler's own placement of
+  one call's arguments (B66), so a place comes from one of two sources, and the reply names which:
+  - `recorded`: the parameter the program records for the called function at that position, its storage as `function`
+    `full` writes a parameter's, `ECX:4 (auto)` for the `this` that `__thiscall` adds. The decompiler passes a call to
+    such a function by that signature (D137).
+  - `convention`: where the program records no parameter there, the place the calling convention gives an argument at
+    that position and of the decompiler's type for it: the called function's convention, or the program's default where
+    it names none or the call goes through a computed address, named on the site as `convention`. That is the
+    convention's rule, given as such and not as a place the decompiler read: it guessed such a call's arguments, and a
+    call can pass a value elsewhere.
+- **`frame_offset`.** An argument whose value is the stack pointer the caller had at its entry plus a constant gives that
+  constant, the offset in the caller's frame of what it points to; the pointer stays no `constant` (D137).
+- Rejected: the called function's decompiled prototype as a source. It takes a decompile of the callee for each page and
+  can disagree with what a call passes, and recording it in the program is the write D137 rejects.
+- Rejected: naming a register an argument where neither the record nor the convention passes one, as a register the
+  caller sets before the call; grouping the caller's stack writes into a push order; and recognizing a class among the
+  arguments' types. Each would be a judgment of GhidraSharp's own over the instructions (D224).
+- **What holds it:** `CallArgumentsIntegrationTests`, on an x86 image written in the test: the recorded stack parameters
+  at each call to a `__cdecl` function and a pointer to a local at `-0x4`; a recorded `__thiscall` passing `this` in
+  `ECX:4 (auto)` and a number at `Stack[0x4]:4`; a function with no recorded signature, its argument at `Stack[0x4]:4` by
+  `__stdcall`, the program's default; `CALL EAX` read by its address, by the default too; `EDX`, which each of the last
+  three callers sets before its call, named by no argument; and an instruction that is no call and an address inside one,
+  refused. `CallArgumentsToolsTests` holds the reply's fields and the refusals of `callSite` beside `address` or
+  `offset` and of neither, and `ToolsListTests` the option rule with `callSite` in it.

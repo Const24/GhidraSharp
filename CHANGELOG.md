@@ -658,6 +658,12 @@ below says what an older server answers, it is one that reports this client's wi
   argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
   names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
   saved and restored, and globals; empty from an older server. ([D137](docs/mcp/decisions.md), [B39](docs/bridge/decisions.md))
+  **`GetCallSiteArgumentsAsync(callSite)`** reads one call instruction the same way, a call through a register or memory that
+  no analysis resolved included. Each `CallArgument` says where the call passes it, `Storage` (`ECX:4`, `Stack[0x4]:4`), and
+  `StorageSource` what gives that: the parameter the program records for the called function, or where it records none the
+  place the site's `Convention` gives an argument there, which is that convention's rule and not a place the decompiler read.
+  `FrameOffset` gives where in the caller's frame a pointer to its own stack points. ([D233](docs/mcp/decisions.md),
+  [B66](docs/bridge/decisions.md))
 - **`GetFieldAccessesAsync`** gives the memory each function reads and writes through an address it computes, as the
   decompiler keeps it: each access by the value the address is made from, the offset from that value and its size, with the
   address itself being passed on as a third kind. It reads the functions named or every one the program defines, a page of
@@ -998,7 +1004,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`call_arguments`** gives what each recorded call to a function passes, a page of call sites at a time, with what is at a
   constant read as an address, and the signature the arguments follow; `signature_note` says where the program records no
   parameters, so that the decompiler guessed them. **`decompile` and `function` `full` give `inputs`**, what the function reads
-  at entry. ([D137](docs/mcp/decisions.md))
+  at entry. ([D137](docs/mcp/decisions.md)) `callSite`, in place of `address`, reads one call instruction, a call through a
+  register or memory that no analysis resolved included. Each argument gives `storage`, where the call passes it, and
+  `storage_source`: `recorded` for the parameter the program records, or `convention` for the place the site's `convention`
+  gives an argument there where it records none, which is that convention's rule and not a place the decompiler read; and
+  `frame_offset` where it points into the caller's own frame. ([D233](docs/mcp/decisions.md))
 - **`field_access`** gives the instructions that read and write a field: each access through an address a function computes,
   as the value the address is made from and the offset from it, in the functions named or over every function the program
   defines, a page of functions at a time. `fieldOffset`, `fieldSize` and `base` keep the accesses that match. A row says

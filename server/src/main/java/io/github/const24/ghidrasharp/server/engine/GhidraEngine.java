@@ -252,9 +252,10 @@ public interface GhidraEngine {
 
     /**
      * What the decompiler passes at each recorded call to the function holding {@code address}, from {@code offset}
-     * in address order, decompiling each caller once a page.
+     * in address order, decompiling each caller once a page; or, with {@code callSite} and an empty {@code address}, at
+     * the one call instruction there.
      */
-    CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds);
+    CallArgumentsResult callArguments(String address, String callSite, int offset, int limit, int timeoutSeconds);
 
     /**
      * The memory each function reads and writes that {@code filter} keeps, as the decompiler has it, from {@code offset}
@@ -1046,12 +1047,23 @@ public interface GhidraEngine {
         }
     }
 
-    /** One call: where it is, who makes it, and its arguments, or why there are none. */
-    record CallSiteArguments(String address, String callerEntry, String callerName, String error, List<CallArgumentValue> arguments) {
+    /**
+     * One call: where it is, who makes it, and its arguments, or why there are none; {@code convention} names the calling
+     * convention an argument's place follows where its storage source is {@code convention}, and is empty where none does.
+     */
+    record CallSiteArguments(
+            String address, String callerEntry, String callerName, String error, List<CallArgumentValue> arguments, String convention) {
     }
 
-    /** One argument; {@code constant} is null where the value is not one, and the targets empty where it names no place. */
-    record CallArgumentValue(int index, String dataType, String constant, String variable, String targetName, String targetValue) {
+    /**
+     * One argument; {@code constant} is null where the value is not one, and the targets empty where it names no place.
+     * {@code storage} is where the call passes it and {@code storageSource} what says so, {@code recorded} or
+     * {@code convention}, both empty where nothing does; {@code frameOffset} is null unless the value is the caller's stack
+     * pointer at its entry plus a constant.
+     */
+    record CallArgumentValue(
+            int index, String dataType, String constant, String variable, String targetName, String targetValue,
+            String storage, String storageSource, Long frameOffset) {
     }
 
     /** Which accesses to keep: an empty base keeps every base, and a null offset every offset. */

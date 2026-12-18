@@ -1,6 +1,7 @@
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
+using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Tests.Contract;
 
@@ -26,6 +27,53 @@ public sealed class CallArgumentsToolsTests
         Assert.Equal(["0x404000", "0x0", null], shown.Select(a => ToolReply.Field(a, "constant")));
         Assert.Equal("iVar1", ToolReply.Field(shown[2], "variable"));
         Assert.Equal("s_hello_00404000", ToolReply.Field(shown[0], "target_name"));
+    }
+
+    // A frame offset of 0 is a place like any other, so only an unset field may say the value points into no frame.
+    [Fact]
+    public async Task Each_argument_says_where_it_is_passed_what_says_so_and_where_a_pointer_to_the_frame_points()
+    {
+        await using var server = await FakeServer.StartAsync<CallSitesFake>();
+
+        var read = await server.Client.GetCallArgumentsAsync("00001040", ct: Ct);
+        var reply = await GraphTools.CallArgumentsOf(server.Client, Stamp, "0x1040", 0, 0, Ct);
+
+        var arguments = read.Sites[0].Arguments;
+        Assert.Equal(
+            [("ECX:4", ArgumentStorageSource.Recorded, null), ("Stack[0x4]:4", ArgumentStorageSource.Convention, 0L), (null, null, -8L)],
+            arguments.Select(a => (a.Storage, a.StorageSource, a.FrameOffset)));
+        Assert.Equal(["__stdcall", null], read.Sites.Select(s => s.Convention));
+        var site = ToolReply.Items(reply)[0];
+        Assert.Equal("__stdcall", ToolReply.Field(site, "convention"));
+        var shown = ((System.Collections.IEnumerable)ToolReply.Field(site, "arguments")!).Cast<object>().ToList();
+        Assert.Equal(["recorded", "convention", null], shown.Select(a => ToolReply.Field(a, "storage_source")));
+        Assert.Equal([null, "0x0", "-0x8"], shown.Select(a => ToolReply.Field(a, "frame_offset")));
+    }
+
+    // One call instruction is asked by its address alone: a function's address beside it, neither, or a page past its
+    // only site is refused before any session is touched.
+    [Theory]
+    [InlineData("0x1040", "0x1008", 0, "both given")]
+    [InlineData(null, null, 0, "give address")]
+    [InlineData(null, "0x1008", 1, "offset pages")]
+    public async Task A_call_site_is_asked_alone(string? address, string? callSite, int offset, string why)
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => GraphTools.CallArguments(null!, "prog_1", address, callSite, offset, ct: Ct));
+
+        Assert.Contains(why, refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_call_site_reaches_the_server_as_one()
+    {
+        var fake = new CallSitesFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        await server.Client.GetCallSiteArgumentsAsync("00001008", ct: Ct);
+
+        var asked = Assert.Single(fake.Asked);
+        Assert.Equal(("", "00001008", 0), (asked.Address, asked.CallSite, asked.Offset));
     }
 
     // The server stops starting decompiles when a page has taken long enough, so a page can be shorter than asked with
@@ -107,6 +155,8 @@ internal sealed class CallSitesFake : CurrentWireFake
     public const int Total = 5;
     public static readonly string[] Inputs = ["ECX:4", "Stack[0x4]:4"];
 
+    public List<CallArgumentsRequest> Asked { get; } = [];
+
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
         Task.FromResult(new FunctionDetailReply
         {
@@ -127,8 +177,10 @@ internal sealed class CallSitesFake : CurrentWireFake
             Inputs = { Inputs },
         });
 
-    public override Task<CallArgumentsReply> CallArguments(CallArgumentsRequest request, ServerCallContext context) =>
-        Task.FromResult(new CallArgumentsReply
+    public override Task<CallArgumentsReply> CallArguments(CallArgumentsRequest request, ServerCallContext context)
+    {
+        Asked.Add(request);
+        return Task.FromResult(new CallArgumentsReply
         {
             Success = true,
             FunctionEntry = "00001040",
@@ -140,16 +192,25 @@ internal sealed class CallSitesFake : CurrentWireFake
                     Address = "00001008",
                     CallerEntry = "00001000",
                     CallerName = "caller",
+                    Convention = "__stdcall",
                     Arguments =
                     {
-                        new Protocol.CallArgument { Index = 0, DataType = "char *", Constant = "404000", TargetName = "s_hello_00404000" },
-                        new Protocol.CallArgument { Index = 1, DataType = "int", Constant = "0" },
-                        new Protocol.CallArgument { Index = 2, DataType = "int", Variable = "iVar1" },
+                        new Protocol.CallArgument
+                        {
+                            Index = 0, DataType = "char *", Constant = "404000", TargetName = "s_hello_00404000",
+                            Storage = "ECX:4", StorageSource = "recorded",
+                        },
+                        new Protocol.CallArgument
+                        {
+                            Index = 1, DataType = "int", Constant = "0", Storage = "Stack[0x4]:4", StorageSource = "convention", FrameOffset = 0,
+                        },
+                        new Protocol.CallArgument { Index = 2, DataType = "int", Variable = "iVar1", FrameOffset = -8 },
                     },
                 },
                 new Protocol.CallSite { Address = "00002004", Error = "no function holds this call" },
             },
         });
+    }
 }
 
 internal sealed class ReferredOnlyFake : CurrentWireFake

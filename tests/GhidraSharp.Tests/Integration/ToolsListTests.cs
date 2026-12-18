@@ -603,11 +603,12 @@ public sealed class ToolsListTests
         Assert.Contains("list_store", Text(reply), StringComparison.Ordinal);
     }
 
-    // A second place in one call goes by its role (D228). Each is a place an option's first clause names, so a change to the
-    // list is a change to the rule.
+    // A second place in one call goes by its role (D228), and so does a call instruction asked in place of a function (D233).
+    // Each is a place an option's first clause names, so a change to the list is a change to the rule.
     private static readonly string[] RoleNamedPlaces =
     [
-        "compare_bytes.otherAddress", "open_program.baseAddress", "open_program.entryPoint", "open_program.memoryPlan[].fileOffset",
+        "call_arguments.callSite", "compare_bytes.otherAddress", "open_program.baseAddress", "open_program.entryPoint",
+        "open_program.memoryPlan[].fileOffset",
     ];
 
     // The parameter rule (D228): a place a caller names is address, a range start and end, and no name says what the

@@ -203,7 +203,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
+    public CallArgumentsResult callArguments(String address, String callSite, int offset, int limit, int timeoutSeconds) {
         return CallArgumentsResult.failure("CallArguments not implemented yet (StubEngine)");
     }
 

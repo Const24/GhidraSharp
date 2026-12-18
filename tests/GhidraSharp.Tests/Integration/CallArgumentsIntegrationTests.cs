@@ -15,10 +15,18 @@ public sealed class CallArgumentsIntegrationTests
     private const string ReadsEcx = "00401050";
     private const string SavesEbx = "00401060";
     private const string Caller = "00401000";
+    private const string Method = "00401070";
+    private const string CallsTheMethod = "0040108c";
+    private const string Unrecorded = "004010a0";
+    private const string CallsTheUnrecorded = "004010b7";
+    private const string CallsThroughAPointer = "004010de";
 
     // A caller passing log a string and a number, then zero and log's own result, then one and a pointer to a local;
     // log adds its two stack arguments. Two leaves no call reaches store what ECX points at in a global, one adding a
-    // global to it and the other saving EBX around it: a store the decompiler keeps, so the read of ECX stays.
+    // global to it and the other saving EBX around it: a store the decompiler keeps, so the read of ECX stays. Three
+    // callers each set EDX, which no convention here passes, before their call: to method, a __thiscall the program records
+    // with this in ECX and a number on the stack; to unrecorded, whose signature the program does not record; and through
+    // a pointer the caller was given, which no analysis resolves.
     private static byte[] Image()
     {
         var image = new byte[0x4000];
@@ -43,6 +51,22 @@ public sealed class CallArgumentsIntegrationTests
         Put(0x60, 0x53, 0x8B, 0x19);                     // PUSH EBX; MOV EBX,[ECX]
         Put(0x63, 0x89, 0x1D, 0x00, 0x41, 0x40, 0x00);   // MOV [0x404100],EBX
         Put(0x69, 0x5B, 0xC3);                           // POP EBX; RET
+        Put(0x70, 0x8B, 0x01, 0x03, 0x44, 0x24, 0x04);   // method: MOV EAX,[ECX]; ADD EAX,[ESP+4]
+        Put(0x76, 0xC2, 0x04, 0x00);                     // RET 4
+        Put(0x80, 0xB9, 0x00, 0x41, 0x40, 0x00);         // MOV ECX,0x404100
+        Put(0x85, 0x6A, 0x07);                           // PUSH 7
+        Put(0x87, 0xBA, 0x05, 0, 0, 0);                  // MOV EDX,5
+        Put(0x8C, 0xE8, 0xDF, 0xFF, 0xFF, 0xFF);         // CALL method
+        Put(0x91, 0xC3);                                 // RET
+        Put(0xA0, 0x8B, 0x44, 0x24, 0x04, 0xC3);         // unrecorded: MOV EAX,[ESP+4]; RET
+        Put(0xB0, 0x6A, 0x2A, 0xBA, 0x05, 0, 0, 0);      // PUSH 0x2a; MOV EDX,5
+        Put(0xB7, 0xE8, 0xE4, 0xFF, 0xFF, 0xFF);         // CALL unrecorded
+        Put(0xBC, 0x83, 0xC4, 0x04, 0xC3);               // ADD ESP,4; RET
+        Put(0xD0, 0x8B, 0x44, 0x24, 0x04);               // MOV EAX,[ESP+4]
+        Put(0xD4, 0x68, 0x00, 0x40, 0x40, 0x00);         // PUSH 0x404000
+        Put(0xD9, 0xBA, 0x05, 0, 0, 0);                  // MOV EDX,5
+        Put(0xDE, 0xFF, 0xD0);                           // CALL EAX
+        Put(0xE0, 0x83, 0xC4, 0x04, 0xC3);               // ADD ESP,4; RET
         Put(0x3000, "hello\0"u8.ToArray());
         return image;
     }
@@ -73,6 +97,18 @@ public sealed class CallArgumentsIntegrationTests
                 createFunction(toAddr(0x401050L), "reads_ecx");
                 disassemble(toAddr(0x401060L));
                 createFunction(toAddr(0x401060L), "saves_ebx");
+                long[] entries = { 0x401070L, 0x401080L, 0x4010a0L, 0x4010b0L, 0x4010d0L };
+                String[] names = { "method", "calls_method", "unrecorded", "calls_unrecorded", "calls_through_a_pointer" };
+                for (int i = 0; i < entries.length; i++) {
+                    disassemble(toAddr(entries[i]));
+                    createFunction(toAddr(entries[i]), names[i]);
+                }
+                var method = getFunctionAt(toAddr(0x401070L));
+                method.setCallingConvention("__thiscall");
+                method.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
+                // __thiscall adds this, in ECX, before the parameters stated.
+                method.replaceParameters(Function.FunctionUpdateType.DYNAMIC_STORAGE_ALL_PARAMS, true, SourceType.USER_DEFINED,
+                    new ParameterImpl("value", IntegerDataType.dataType, currentProgram));
             }
         }
         """;
@@ -113,6 +149,104 @@ public sealed class CallArgumentsIntegrationTests
         var site = Assert.Single(ToolReply.Items(reply));
         Assert.Equal(PassesAResult, ToolReply.Field(site, "address"));
         Assert.Equal(2, ToolReply.Field(reply, "next_offset"));
+    }
+
+    // Each argument says where the call passes it. log records its two parameters on the stack, so those are the places, and
+    // the pointer to a local says where in the caller's frame it points: the stack pointer at the caller's entry, less 4.
+    [Fact]
+    public async Task Each_argument_of_a_recorded_function_is_where_the_program_records_its_parameter()
+    {
+        await using var bench = await OpenAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetCallArgumentsAsync(Log, ct: Ct));
+
+        Assert.All(read.Sites, s => Assert.Equal(
+            [("Stack[0x4]:4", ArgumentStorageSource.Recorded), ("Stack[0x8]:4", ArgumentStorageSource.Recorded)],
+            s.Arguments.Select(a => (a.Storage, a.StorageSource))));
+        Assert.All(read.Sites, s => Assert.Null(s.Convention));
+        Assert.Equal([null, -0x4L], read.Sites[2].Arguments.Select(a => a.FrameOffset));
+        Assert.All(read.Sites.Take(2), s => Assert.All(s.Arguments, a => Assert.Null(a.FrameOffset)));
+    }
+
+    // method is a __thiscall: this in ECX, a parameter the convention adds, as function full writes it, then a number on the
+    // stack. The caller sets EDX too, which the convention does not pass, so no argument is there.
+    [Fact]
+    public async Task A_recorded_thiscall_passes_this_in_a_register_and_the_rest_on_the_stack()
+    {
+        await using var bench = await OpenAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetCallArgumentsAsync(Method, ct: Ct));
+
+        var site = Assert.Single(read.Sites);
+        Assert.Equal(CallsTheMethod, site.Address);
+        Assert.Equal(
+            [(0x404100UL, "ECX:4 (auto)", ArgumentStorageSource.Recorded), (7UL, "Stack[0x4]:4", ArgumentStorageSource.Recorded)],
+            site.Arguments.Select(a => (a.Constant!.Value, a.Storage!, a.StorageSource!.Value)));
+    }
+
+    // With no signature recorded the decompiler guessed what the call passes, and the place is the convention's rule for
+    // an argument there, said as such; EDX, which the convention does not pass, is no argument.
+    [Fact]
+    public async Task An_argument_to_a_function_with_no_recorded_signature_is_placed_by_its_convention()
+    {
+        await using var bench = await OpenAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetCallArgumentsAsync(Unrecorded, ct: Ct));
+
+        var site = Assert.Single(read.Sites);
+        Assert.Equal(CallsTheUnrecorded, site.Address);
+        Assert.Equal("__stdcall", site.Convention);
+        var argument = Assert.Single(site.Arguments);
+        Assert.Equal((0x2AUL, "Stack[0x4]:4", ArgumentStorageSource.Convention), (argument.Constant!.Value, argument.Storage!, argument.StorageSource!.Value));
+    }
+
+    // CALL EAX, through a pointer the caller was given: no analysis resolves it, so it is no recorded call of any function,
+    // and it is asked by the address flow_gaps gives it at.
+    [Fact]
+    public async Task A_call_through_a_pointer_is_read_by_its_address()
+    {
+        await using var bench = await OpenAsync();
+        var gaps = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ["unresolved_call_site"], ct: Ct);
+        Assert.Contains(CallsThroughAPointer, ((System.Collections.IEnumerable)ToolReply.Field(gaps, "sites")!).Cast<object>().Select(r => ToolReply.Field(r, "address")));
+
+        var read = await bench.ClientCallAsync(c => c.GetCallSiteArgumentsAsync(CallsThroughAPointer, ct: Ct));
+
+        Assert.Equal(("", 1), (read.FunctionEntry, read.Total));
+        var site = Assert.Single(read.Sites);
+        Assert.Equal((CallsThroughAPointer, "004010d0", "__stdcall"), (site.Address, site.CallerEntry, site.Convention));
+        var argument = Assert.Single(site.Arguments);
+        Assert.Equal((0x404000UL, "Stack[0x4]:4", ArgumentStorageSource.Convention), (argument.Constant!.Value, argument.Storage!, argument.StorageSource!.Value));
+
+        var reply = await GraphTools.CallArguments(bench.Sessions, bench.ProgramId, callSite: "0x4010de", ct: Ct);
+        Assert.Equal(GraphTools.NoFunctionCalled, ToolReply.Field(reply, "signature_note"));
+        var shown = ((System.Collections.IEnumerable)ToolReply.Field(Assert.Single(ToolReply.Items(reply)), "arguments")!).Cast<object>().Single();
+        Assert.Equal(("Stack[0x4]:4", "convention"), ((string)ToolReply.Field(shown, "storage")!, (string)ToolReply.Field(shown, "storage_source")!));
+    }
+
+    // A direct call asked by its address reads as the same call asked through its function, and names the function.
+    [Fact]
+    public async Task A_direct_call_asked_by_its_address_names_the_function_it_calls()
+    {
+        await using var bench = await OpenAsync();
+
+        var reply = await GraphTools.CallArguments(bench.Sessions, bench.ProgramId, callSite: "0x" + PassesALocal, ct: Ct);
+
+        Assert.Equal(("FUN_00401040", Log), (ToolReply.Field(reply, "function"), ToolReply.Field(reply, "entry")));
+        var shown = ((System.Collections.IEnumerable)ToolReply.Field(Assert.Single(ToolReply.Items(reply)), "arguments")!).Cast<object>().ToList();
+        Assert.Equal([null, "-0x4"], shown.Select(a => ToolReply.Field(a, "frame_offset")));
+    }
+
+    [Theory]
+    [InlineData("00401000", "is no call")]            // PUSH 0x2a
+    [InlineData("00401008", "no instruction starts")] // inside the CALL at 00401007
+    public async Task A_call_site_that_is_no_call_instruction_is_refused(string at, string why)
+    {
+        await using var bench = await OpenAsync();
+
+        var refused = await Assert.ThrowsAsync<GhidraException>(
+            () => bench.ClientCallAsync(c => c.GetCallSiteArgumentsAsync(at, ct: Ct)));
+
+        Assert.Contains(why, refused.Message, StringComparison.Ordinal);
     }
 
     // What a function reads at entry is its inputs: a register read, the stack arguments, and not a global it reads, a

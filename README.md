@@ -123,8 +123,10 @@ unless its line names the client's methods in parentheses after the RPC.
   (`DecompileManyAsync`) — function → C, and the registers and stack locations it reads at entry; the second streams a
   whole program. The first, asked to, decompiles from an address no function holds as if one started there, writing
   nothing
-- `CallArguments` (`GetCallArgumentsAsync`) — what each recorded call to a function passes, as the decompiler reads the
-  caller: each argument's type, name, and value where it folds to a constant, a page of call sites at a time
+- `CallArguments` (`GetCallArgumentsAsync`, `GetCallSiteArgumentsAsync`) — what each recorded call to a function passes, as
+  the decompiler reads the caller: each argument's type, name, value where it folds to a constant, and where the call passes
+  it, by the program's record or the convention's rule, a page of call sites at a time; the second reads one call
+  instruction, one through a register too
 - `FieldAccess` (`GetFieldAccessesAsync`) — which instructions read and write a field: the memory each function reaches
   through an address it computes, as the decompiler keeps it, each access by the value the address is made from, its offset
   from that value and the bytes its instruction reads or writes, a page of functions at a time

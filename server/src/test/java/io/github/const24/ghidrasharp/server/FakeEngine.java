@@ -110,16 +110,19 @@ class FakeEngine implements GhidraEngine {
     /** The page a call-arguments request asked for, so a service test can pin that it reached the engine. */
     int callArgumentsOffset;
     int callArgumentsLimit;
+    String callArgumentsCallSite;
 
     @Override
-    public CallArgumentsResult callArguments(String address, int offset, int limit, int timeoutSeconds) {
+    public CallArgumentsResult callArguments(String address, String callSite, int offset, int limit, int timeoutSeconds) {
         callArgumentsOffset = offset;
         callArgumentsLimit = limit;
+        callArgumentsCallSite = callSite;
         return new CallArgumentsResult(true, "", "00001040", 7, List.of(
                 new CallSiteArguments("00001008", "00001000", "caller", "", List.of(
-                        new CallArgumentValue(0, "char *", "404000", "", "s_hello_00404000", "\"hello\""),
-                        new CallArgumentValue(1, "int", null, "iVar1", "", ""))),
-                new CallSiteArguments("00002004", "", "", "no function holds this call", List.of())), 2);
+                        new CallArgumentValue(0, "char *", "404000", "", "s_hello_00404000", "\"hello\"", "ECX:4", "recorded", null),
+                        new CallArgumentValue(1, "int *", null, "", "", "", "Stack[0x4]:4", "convention", 0L),
+                        new CallArgumentValue(2, "int", null, "iVar1", "", "", "", "", -8L)), "__stdcall"),
+                new CallSiteArguments("00002004", "", "", "no function holds this call", List.of(), "")), 2);
     }
 
     /** What the last field access was asked, so a service test can pin what reached the engine. */
