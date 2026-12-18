@@ -144,4 +144,67 @@ public sealed class LaunchJarTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    // Another start's rename, or a scanner, holds the jar for a moment as a start of the same classpath reads it. A read
+    // that let no writer beside it took the jar for missing, wrote it again, failed the move onto the held file and refused
+    // the start: the jar is read beside a handle that writes, and one that lets nobody read is waited for.
+    [Theory]
+    [InlineData(FileShare.Read)]
+    [InlineData(FileShare.None)]
+    public async Task A_jar_another_process_holds_for_a_moment_is_read_and_not_refused(FileShare holderShares)
+    {
+        var folder = Directory.CreateTempSubdirectory("ghs_launchjar_").FullName;
+        try
+        {
+            string[] classPath = [Path.Combine(Path.GetTempPath(), "a.jar")];
+            LaunchJar.For(classPath).WriteTo(folder);
+            var path = Path.Combine(folder, LaunchJar.For(classPath).FileName);
+            var bytes = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+            var holder = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, holderShares);
+            var released = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(300), CancellationToken.None);
+                await holder.DisposeAsync();
+            }, CancellationToken.None);
+
+            var failure = Record.Exception(() => LaunchJar.For(classPath).WriteTo(folder));
+            await released;
+
+            Assert.Null(failure);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+            Assert.Equal([path], Directory.GetFiles(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // The wait is short: a jar held past it refuses the start with what kept it, as a folder that cannot be written does.
+    [Fact]
+    public void A_jar_held_past_the_wait_is_refused_with_what_held_it_once_the_wait_is_out()
+    {
+        var folder = Directory.CreateTempSubdirectory("ghs_launchjar_").FullName;
+        try
+        {
+            string[] classPath = [Path.Combine(Path.GetTempPath(), "a.jar")];
+            LaunchJar.For(classPath).WriteTo(folder);
+            var path = Path.Combine(folder, LaunchJar.For(classPath).FileName);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Exception? failure;
+            using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                failure = Record.Exception(() => LaunchJar.For(classPath).WriteTo(folder, TimeSpan.FromMilliseconds(400)));
+            }
+
+            Assert.True(clock.Elapsed >= TimeSpan.FromMilliseconds(400), $"refused after {clock.Elapsed}: {failure}");
+            var refused = Assert.IsAssignableFrom<IOException>(failure);
+            Assert.Contains(path, refused.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal([path], Directory.GetFiles(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

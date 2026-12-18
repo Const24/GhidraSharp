@@ -1752,3 +1752,25 @@ with no entry here).**
   with the message.
 - **What holds it:** `GhidraSharpServiceImplTest.getInstructions_gives_each_stack_place_a_row_refers_to_with_the_variable_holding_it`,
   red with `storage` left unmapped, and `ListingRepliesTests` on a real engine.
+
+## B68 — a start reads the launch jar beside another process's handle, and waits out one that lets nobody read
+
+**Accepted (adds to B55, whose start reads the jar first and writes it only where the file holds something else).** The
+read shared the file with readers alone, so a handle with write or delete access to it, another start's rename onto the same
+name or a scanner's look, failed the read as a missing file would. The start then wrote the jar under a name of its own and
+moved it over the held file, Windows refused the move with `Access to the path is denied`, and the start refused to run
+java, naming that. Three replay sweep benches starting their servers at once on a classpath no start had written yet met it
+once. Measured on the code before this: a whole jar held open by a handle with write access for 300 ms, sharing it with
+readers or with nobody, made a second start's write of the same jar throw `UnauthorizedAccessException` from the move.
+
+- **The jar is read beside any handle that lets it be,** sharing it with readers, writers and a delete, so java's handle and
+  a writer's or a rename's leave it readable, and a whole jar is taken as before.
+- **A file another handle keeps from the read is busy, not missing:** a sharing or lock violation, or a denied access, which
+  is what Windows answers for a file being deleted. The start reads it again every 25 ms, and writes and moves a jar where a
+  read finds none or another one, a move refused the same way counting as busy too, until 5 seconds have passed; then it
+  throws the last failure, and the start is refused as for a folder it cannot write. A file the user may not read is refused
+  so, after that wait.
+- **What holds it:** `LaunchJarTests`: a jar held for 300 ms by a handle with write access, sharing it with readers and
+  with nobody, each taken by a second start with the file unchanged and no draft left; and one held with nothing shared
+  past a wait of 400 ms, refused after the wait, naming the file. Red on the code before this: the first two with
+  `UnauthorizedAccessException` from the move, the third refused 8 ms after it began.

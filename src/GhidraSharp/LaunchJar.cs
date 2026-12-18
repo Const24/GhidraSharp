@@ -58,16 +58,51 @@ internal sealed class LaunchJar
         return own.Length != 0 ? Path.Combine(own, FolderName) : null;
     }
 
+    // A handle that lets no one read lasts a rename or a scanner's look, not seconds.
+    private static readonly TimeSpan BusyPatience = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan BusyRetry = TimeSpan.FromMilliseconds(25);
+
     /// <summary>Makes sure the jar is in <paramref name="folder"/>, and returns the folder.</summary>
-    public string WriteTo(string folder)
+    public string WriteTo(string folder) => WriteTo(folder, BusyPatience);
+
+    /// <param name="folder">The launch folder.</param>
+    /// <param name="patience">How long a file another process holds is waited for before the last failure is thrown.</param>
+    internal string WriteTo(string folder, TimeSpan patience)
     {
         var path = Path.Combine(folder, FileName);
-        // The name says what the jar holds, and a file found under it is this start's classpath: so it is read first,
-        // and one that holds anything else, cut short or put there, is written again.
-        if (Holds(path))
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
         {
-            return folder;
+            // The name says what the jar holds, and a file found under it is this start's classpath: so it is read first,
+            // and one that holds anything else, cut short or put there, is written again.
+            var (found, busy) = Read(path);
+            if (found)
+            {
+                return folder;
+            }
+            if (busy is null)
+            {
+                try
+                {
+                    Write(folder, path);
+                    return folder;
+                }
+                catch (Exception e) when (IsBusy(e))
+                {
+                    // Another start's rename, or its java, holds the file: read it again, as that start may have won.
+                    busy = e;
+                }
+            }
+            if (clock.Elapsed >= patience)
+            {
+                throw busy;
+            }
+            Thread.Sleep(BusyRetry);
         }
+    }
+
+    private void Write(string folder, string path)
+    {
         Directory.CreateDirectory(folder);
         // Under a name of its own first: another start of this classpath may be writing the same jar, and java must
         // never open half of one.
@@ -79,44 +114,56 @@ internal sealed class LaunchJar
                 using var manifest = zip.CreateEntry(ManifestName).Open();
                 manifest.Write(_manifest);
             }
-            try
-            {
-                File.Move(draft, path, overwrite: true);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && Holds(path))
-            {
-                // Another start won, with the same bytes, and its java holds the file.
-            }
+            File.Move(draft, path, overwrite: true);
         }
         finally
         {
             File.Delete(draft);
         }
-        return folder;
     }
 
-    private bool Holds(string path)
+    // Whether the file holds this jar, or what kept it from being read where another process holds it. It is read beside
+    // any handle that lets it be: java's, and another start's that writes or renames it.
+    private (bool Found, Exception? Busy) Read(string path)
     {
         try
         {
-            using var zip = ZipFile.OpenRead(path);
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
             if (zip.Entries is not [{ FullName: ManifestName } entry])
             {
-                return false;
+                return (false, null);
             }
             using var held = new MemoryStream();
             using (var manifest = entry.Open())
             {
                 manifest.CopyTo(held);
             }
-            return held.ToArray().AsSpan().SequenceEqual(_manifest);
+            return (held.ToArray().AsSpan().SequenceEqual(_manifest), null);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (IsBusy(e))
+        {
+            return (false, e);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException)
         {
             // No such file, or no jar.
-            return false;
+            return (false, null);
         }
     }
+
+    // A file another handle keeps from this one, by its sharing or because it is being deleted, which Windows answers as a
+    // denied access. A file the user may not read reads the same, and is refused once the wait is out.
+    private static bool IsBusy(Exception e) => e switch
+    {
+        UnauthorizedAccessException => true,
+        FileNotFoundException or DirectoryNotFoundException => false,
+        IOException => (e.HResult & 0xFFFF) is SharingViolation or LockViolation,
+        _ => false,
+    };
+
+    private const int SharingViolation = 32;
+    private const int LockViolation = 33;
 
     /// <summary>
     /// A full path as the file URL <c>java.io.File.toURI</c> gives it, every byte outside the unreserved set
