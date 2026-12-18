@@ -6750,3 +6750,16 @@ whatever language the call stated. Measured on the code before this, on a PowerP
   `PowerPC:BE:64:VLEALT-32addr` takes no context, names `baseAddress` alone as taken and imports one instruction; one
   stating `PowerPC:BE:64:VLE-32addr` again takes `vle` 1, names `baseAddress` and `context`, and imports three. Red with the
   language's condition taken out, on the first open's `vle` 1.
+
+## D250 — the replay sweep's rebuild refuses an open that imported nothing, as a mutant of its own shows
+
+**Accepted (adds to D247's bullet "What holds it", whose two mutants each stopped at the rebuild's first check).** D247's
+rebuild checks that the store entry is gone before its open and that the open's reply says it imported. Both its mutants
+left the entry in place, so no run had seen the second check fail.
+
+- **A third mutant reaches it:** the rebuild deletes the entry and opens the image, then opens it again and keeps the second
+  reply, which answers from the program already open and says no import. A cold list run of four named rows gave 4 error
+  rows of 4, each `The rebuild's open of the image imported nothing`. Kept, every take erred, the canaries' cold references,
+  the fresh pairs' canaries and the twins taken meanwhile, 13 records each naming it, and the run stopped as three fresh
+  pairs in a row failed before their first row.
+- **What holds it:** the mutant runs above, as D247's are held.
