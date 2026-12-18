@@ -6483,9 +6483,9 @@ decompiled, and the call goes to a function.
 - **`function_entry` stays the decompiled call's** (B66), so it is empty there too, and the proto's and the client's words
   for it name that case.
 - Rejected: naming the instruction's own target there. The field would have a second source beside the decompiled call
-  the arguments come from, and the way on is the error's: `define_function`, after which the call reads whole.
-- **What holds it:** `CallArgumentsIntegrationTests`. A direct call in code no function holds gives its site's error, and
-  no `entry`, `function` or `signature_note`: red with the note chosen without the site's error. The refusal of an
+  the arguments come from, and the way on is the one the error names, `define_function`.
+- **What holds it:** `CallArgumentsIntegrationTests`. A direct call in code no function holds gives its site's error,
+  and no `entry`, `function` or `signature_note`: red with the note chosen without the site's error. The refusal of an
   instruction that is no call is asked after a direct call, after a call through a register and after another
   instruction too, and names the instruction asked about: red at each with the engine stepping back from it through the
   instructions that fall into it, toward a call.
