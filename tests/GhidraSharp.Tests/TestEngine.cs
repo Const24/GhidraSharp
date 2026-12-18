@@ -32,6 +32,7 @@ internal static class TestEngine
     /// </summary>
     public static GhidraServerOptions? RealOrNull()
     {
+        EngineGate.RequireHeld();
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         return HasJava && !string.IsNullOrEmpty(ghidra) && SourceArgFile() is { } argFile
             ? new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }
@@ -44,6 +45,7 @@ internal static class TestEngine
     /// </summary>
     public static GhidraServerOptions Stub()
     {
+        EngineGate.RequireHeld();
         var argFile = HasJava ? SourceArgFile() : null;
         Prerequisite.Require(argFile is not null, StubNeeds);
         return new GhidraServerOptions { ArgFile = argFile };
@@ -52,6 +54,7 @@ internal static class TestEngine
     /// <summary>The dist <c>installDist</c> lays, on real Ghidra; one that is not of the tree's sources fails (D248).</summary>
     public static GhidraServerOptions Dist()
     {
+        EngineGate.RequireHeld();
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         var dist = RepoLayout.Dist;
         Prerequisite.Require(
@@ -62,6 +65,7 @@ internal static class TestEngine
     /// <summary>Release 0.7.0's server on real Ghidra, from the folder <see cref="ReleasedOlderVariable"/> names.</summary>
     public static GhidraServerOptions ReleasedOlder()
     {
+        EngineGate.RequireHeld();
         var dist = Environment.GetEnvironmentVariable(ReleasedOlderVariable);
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         Prerequisite.Require(
@@ -76,6 +80,7 @@ internal static class TestEngine
     /// </summary>
     public static string Ghidra()
     {
+        EngineGate.RequireHeld();
         var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
         Prerequisite.Require(HasJava && !string.IsNullOrEmpty(ghidra), GhidraNeeds);
         return ghidra!;

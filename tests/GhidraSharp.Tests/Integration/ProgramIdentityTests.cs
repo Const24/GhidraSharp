@@ -8,8 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What a program's handle and its replies say about what is being read, over the session layer and a real engine.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ProgramIdentityTests
+public sealed class ProgramIdentityTests : IEngineGated
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";
 

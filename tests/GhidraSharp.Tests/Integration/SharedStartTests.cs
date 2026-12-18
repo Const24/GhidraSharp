@@ -9,7 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// what keeps an open waiting for as long as a test needs, with no timing in it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class SharedStartTests
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";

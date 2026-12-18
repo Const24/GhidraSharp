@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// function at a time, so the server answers other calls while a reader stands still (B45).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class DecompileStreamPacingTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

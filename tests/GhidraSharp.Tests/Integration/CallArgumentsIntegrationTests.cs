@@ -5,8 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What the decompiler says a call passes and a function reads at entry, on an x86 image written here.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class CallArgumentsIntegrationTests
+public sealed class CallArgumentsIntegrationTests : IEngineGated
 {
     private const string Log = "00401040";
     private const string PassesAString = "00401007";

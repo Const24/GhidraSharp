@@ -13,8 +13,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// later reader to place it, and what a type cleared to make room.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class JournalEditLinesTests
+public sealed class JournalEditLinesTests : IEngineGated
 {
     [Fact]
     public async Task Each_edit_records_what_a_later_reader_needs_to_place_it()

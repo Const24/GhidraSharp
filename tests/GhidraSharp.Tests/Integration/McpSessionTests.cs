@@ -13,8 +13,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// libc, …). Gated: skipped unless GHIDRA_INSTALL_DIR + JAVA_HOME + the argfile are all present.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class McpSessionTests
+public sealed class McpSessionTests : IEngineGated
 {
     [Fact]
     public async Task SessionManager_opens_a_real_PE_and_the_new_import_export_type_RPCs_work()

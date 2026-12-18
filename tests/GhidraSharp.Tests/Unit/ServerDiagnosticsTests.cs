@@ -10,7 +10,7 @@ using ModelContextProtocol;
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>server_info's answers about a machine, on installs written here. Nothing in them runs.</summary>
-[Collection("GHIDRASHARP_SERVER_DIR")]
+[Collection(SerialCore.Name)]
 public sealed class ServerDiagnosticsTests
 {
     [Fact]

@@ -8,8 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// A cached project the store keeps, as it should, and the engine cannot open.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class CachedProjectTests
+public sealed class CachedProjectTests : IEngineGated
 {
     [Fact]
     public async Task An_open_of_a_whole_project_with_an_unreadable_database_names_its_store_entry()

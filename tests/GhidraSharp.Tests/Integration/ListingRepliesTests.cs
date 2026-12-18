@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// to list for.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ListingRepliesTests
+public sealed class ListingRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

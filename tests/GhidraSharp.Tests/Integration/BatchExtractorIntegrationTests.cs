@@ -12,8 +12,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// the analysis, and that analysis in a store a later run and the MCP server open.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class BatchExtractorIntegrationTests
+public sealed class BatchExtractorIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

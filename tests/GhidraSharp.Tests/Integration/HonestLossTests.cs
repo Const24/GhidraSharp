@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// which false picture it would catch, because a reply that sounds fine is the whole failure.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class HonestLossTests
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";

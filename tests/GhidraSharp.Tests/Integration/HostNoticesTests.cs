@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What the server says to a host and its agent that no single tool's reply carries, over the real stdio.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class HostNoticesTests
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";

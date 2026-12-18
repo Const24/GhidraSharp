@@ -10,8 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// them, and a script's caller can state what it expects of the program (D166).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class SharedWritabilityTests
+public sealed class SharedWritabilityTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

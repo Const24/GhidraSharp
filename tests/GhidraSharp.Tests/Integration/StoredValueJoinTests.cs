@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// x86 image and on an SH-2 one whose code a memory plan makes read-only (D234).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class StoredValueJoinTests
+public sealed class StoredValueJoinTests : IEngineGated
 {
     private const string X86StoresATable = "00401000";
     private const string X86StoresANumber = "00401040";

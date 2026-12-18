@@ -116,7 +116,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
 // assumes which program is current, and each leaves a program with functions open for the
 // next. xUnit runs a class's tests sequentially, so the switches never interleave.
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class EngineIntegrationTests(IntegrationFixture fixture) : IClassFixture<IntegrationFixture>
 {
     private GhidraClient Client => fixture.Client;

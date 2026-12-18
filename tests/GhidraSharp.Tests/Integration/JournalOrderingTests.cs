@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// engine, so a save line cannot vouch for an edit that reached it later.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class JournalOrderingTests
+public sealed class JournalOrderingTests : IEngineGated
 {
     [Fact]
     public async Task A_line_is_down_before_the_next_write_reaches_the_engine()

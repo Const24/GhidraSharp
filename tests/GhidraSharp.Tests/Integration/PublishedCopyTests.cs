@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// then asks the JVM itself, through its class-load log, where every class came from.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class PublishedCopyTests
 {
 #if DEBUG

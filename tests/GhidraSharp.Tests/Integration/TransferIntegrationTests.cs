@@ -12,8 +12,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// instruction by instruction, the second with its functions in another order at other addresses and one of them changed.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class TransferIntegrationTests
+public sealed class TransferIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

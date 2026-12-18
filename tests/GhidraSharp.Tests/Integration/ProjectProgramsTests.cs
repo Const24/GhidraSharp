@@ -5,8 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary><c>ListProjectPrograms</c>, and <c>OpenProgram</c> by the path it gives, on a real engine.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ProjectProgramsTests
+public sealed class ProjectProgramsTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

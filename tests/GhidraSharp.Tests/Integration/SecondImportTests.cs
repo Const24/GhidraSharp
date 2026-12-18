@@ -14,8 +14,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// another import beside it, with an id of its own (D123).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class SecondImportTests
+public sealed class SecondImportTests : IEngineGated
 {
     private const string Sh2A = "SuperH:BE:32:SH-2A";
     private const string Client = "second-import-test-client 1.0";

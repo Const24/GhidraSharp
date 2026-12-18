@@ -20,7 +20,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Release")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed partial class ReplaySweepIntegrationTests
 {
     // P0 a refused live call changes neither the program nor the journal. P1 dry and wet complete and report no failed,

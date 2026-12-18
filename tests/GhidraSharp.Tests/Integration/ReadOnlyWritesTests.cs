@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// stands beside a writable open of a project's program, where the same calls end in the project.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ReadOnlyWritesTests
+public sealed class ReadOnlyWritesTests : IEngineGated
 {
     private const long ProjectBase = 0x2000;
 

@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// after an import that was refused or canceled.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class JournalImportLinesTests
+public sealed class JournalImportLinesTests : IEngineGated
 {
     [Fact]
     public async Task A_refused_raw_import_leaves_nothing_the_next_open_reports()

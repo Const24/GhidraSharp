@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Correctness;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
-[Collection("Ghidra servers")]
-public sealed class TailCallBodyTests
+public sealed class TailCallBodyTests : IEngineGated
 {
     private const string Jumper = "00002010";
     private const string Called = "00002040";

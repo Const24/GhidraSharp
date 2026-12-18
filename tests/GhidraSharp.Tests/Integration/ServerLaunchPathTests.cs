@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// which java no longer runs in (B55). Each runs the real engine on a hand-built image.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class ServerLaunchPathTests
 {
     // A Latin-1 letter, two CJK characters and a space: no ANSI code page writes them all.

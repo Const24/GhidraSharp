@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What a started server is known to be before its caller gets it. Real JVMs: the claim is about the launch.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class StartupIdentityTests
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";

@@ -8,8 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>Counts of what the records cannot show, and what a script's change events said, on images written here.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class FlowGapsIntegrationTests
+public sealed class FlowGapsIntegrationTests : IEngineGated
 {
     private const string CallsThroughARegister = "00002000";
     private const string JumpsThroughARegister = "00002010";

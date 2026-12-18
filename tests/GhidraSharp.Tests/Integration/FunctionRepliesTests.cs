@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// function has, an import, and a function with no code to read.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class FunctionRepliesTests
+public sealed class FunctionRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

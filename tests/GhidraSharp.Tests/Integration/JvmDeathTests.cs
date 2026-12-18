@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// Each JVM here is one this test's server started, reached through its own process id and no other way.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class JvmDeathTests
 {
     private static readonly TimeSpan LongerThanAnyAnswer = TimeSpan.FromSeconds(90);

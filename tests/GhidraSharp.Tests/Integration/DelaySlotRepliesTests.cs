@@ -10,8 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// counted mnemonics and pcode missed every slot, and read a nop as a write to r0.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class DelaySlotRepliesTests
+public sealed class DelaySlotRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

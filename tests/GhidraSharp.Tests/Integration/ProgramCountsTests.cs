@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// engine, and what it leaves out: imported functions, their placeholders, and a loader's stubs.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ProgramCountsTests
+public sealed class ProgramCountsTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

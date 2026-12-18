@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// undefined zeros past it for a test to type.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ClearDataTests
+public sealed class ClearDataTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

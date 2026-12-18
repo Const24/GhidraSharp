@@ -8,8 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// whole body, whichever of its addresses it was given.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class SplitBodyTests
+public sealed class SplitBodyTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

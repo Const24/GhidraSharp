@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// (D167).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class AsImportedTests
+public sealed class AsImportedTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

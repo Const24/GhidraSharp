@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// (D139), on an image whose every instruction is written here.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class AnalyzeIntegrationTests
+public sealed class AnalyzeIntegrationTests : IEngineGated
 {
     // Nothing reaches Caller. It calls Callee, which define_function at Caller decodes and makes no function of.
     private const string Caller = "00002070";

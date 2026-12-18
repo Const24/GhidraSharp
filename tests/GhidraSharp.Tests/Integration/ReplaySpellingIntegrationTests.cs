@@ -7,8 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// and on one rebuilt from nothing.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ReplaySpellingIntegrationTests
+public sealed class ReplaySpellingIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

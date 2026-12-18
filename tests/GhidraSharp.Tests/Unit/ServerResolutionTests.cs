@@ -1,11 +1,6 @@
 namespace Const24.GhidraSharp.Tests.Unit;
 
-// GHIDRASHARP_SERVER_DIR is process-global; xUnit runs test classes in parallel. Every
-// test that sets or reads it must sit in this collection so they serialize.
-[CollectionDefinition("GHIDRASHARP_SERVER_DIR")]
-public sealed class ServerDirEnvVarSerialization { }
-
-[Collection("GHIDRASHARP_SERVER_DIR")]
+[Collection(SerialCore.Name)]
 public sealed class ServerResolutionTests
 {
     [Fact]

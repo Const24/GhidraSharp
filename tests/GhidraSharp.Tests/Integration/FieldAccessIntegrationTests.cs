@@ -5,8 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>Which instructions read and write a base plus an offset, on an x86 image written here.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class FieldAccessIntegrationTests
+public sealed class FieldAccessIntegrationTests : IEngineGated
 {
     private const string Fields = "00401000";
     private const string Loop = "00401020";

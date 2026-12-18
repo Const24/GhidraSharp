@@ -7,7 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// the import is <c>Foo::x</c>, code reads a local symbol <c>x</c> in a local <c>Foo</c>, and nothing refers to the import.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class DataImportReferencesTests
+public sealed class DataImportReferencesTests : IEngineGated
 {
     private const string Shape = """
         import ghidra.app.script.GhidraScript;

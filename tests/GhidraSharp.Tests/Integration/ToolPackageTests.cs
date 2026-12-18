@@ -13,7 +13,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// </summary>
 /// <remarks>One collection with <see cref="PublishedCopyTests"/>: both publish and pack the one MCP project.</remarks>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class ToolPackageTests
 {
     private const string Configuration = PublishedCopyTests.Configuration;

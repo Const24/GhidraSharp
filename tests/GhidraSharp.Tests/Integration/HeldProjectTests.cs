@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>A program whose project another server holds open: two servers on one store, as two agents' are on one machine.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class HeldProjectTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

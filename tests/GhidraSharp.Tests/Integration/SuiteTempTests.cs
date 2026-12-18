@@ -9,7 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// a start that names none among them (D253).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class SuiteTempTests
 {
     [Fact]

@@ -4,12 +4,7 @@ using Xunit.Sdk;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
-// Flipping the variable while another test reads it would turn that test's skip into a failure, or its
-// failure into a skip. A collection with parallelization off runs alone.
-[CollectionDefinition("GHIDRASHARP_REQUIRE_INTEGRATION", DisableParallelization = true)]
-public sealed class StrictVariableSerialization { }
-
-[Collection("GHIDRASHARP_REQUIRE_INTEGRATION")]
+[Collection(SerialCore.Name)]
 public sealed partial class PrerequisiteTests
 {
     // Spelled out here, because a comparison with the constant cannot catch a misspelled constant, and

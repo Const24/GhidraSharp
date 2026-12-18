@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// searched when nothing matched.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class FindStringsRepliesTests
+public sealed class FindStringsRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

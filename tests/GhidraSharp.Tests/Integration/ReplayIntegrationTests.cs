@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>A project rebuilt from nothing and given its journal back, on an image whose every answer is known.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ReplayIntegrationTests
+public sealed class ReplayIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

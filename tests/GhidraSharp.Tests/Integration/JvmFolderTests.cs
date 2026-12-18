@@ -5,7 +5,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// files its load wipes, and where it writes a crash report. Real JVMs, each on a launch folder of the test's own.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class JvmFolderTests
 {
     private const string Sh2 = "SuperH:BE:32:SH-2";

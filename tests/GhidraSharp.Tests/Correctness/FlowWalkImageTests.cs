@@ -11,8 +11,7 @@ namespace Const24.GhidraSharp.Tests.Correctness;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
-[Collection("Ghidra servers")]
-public sealed class FlowWalkImageTests
+public sealed class FlowWalkImageTests : IEngineGated
 {
     private const string Sh4 = "SuperH4:BE:32:default";
 

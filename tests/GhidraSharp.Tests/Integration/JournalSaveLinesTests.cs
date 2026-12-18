@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// could not save.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class JournalSaveLinesTests
 {
     [Fact]

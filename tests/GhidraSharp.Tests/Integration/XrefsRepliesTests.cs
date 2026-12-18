@@ -7,8 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// What <c>xrefs</c> says on a real engine about an address nothing refers to.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class XrefsRepliesTests
+public sealed class XrefsRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

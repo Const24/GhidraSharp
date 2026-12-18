@@ -7,8 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What <c>run_script</c> compiles, leaves behind and reports, on a program opened through the tools.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ScriptRunTests
+public sealed class ScriptRunTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

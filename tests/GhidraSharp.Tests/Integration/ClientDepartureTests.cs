@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// The SDK's own client would kill the process when it is disposed, which is the very thing to be seen here.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class ClientDepartureTests
 {
     private static readonly TimeSpan TenSecondReleaseAndMargin = TimeSpan.FromSeconds(30);

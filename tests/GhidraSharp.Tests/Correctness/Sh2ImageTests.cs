@@ -13,8 +13,7 @@ namespace Const24.GhidraSharp.Tests.Correctness;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
-[Collection("Ghidra servers")]
-public sealed class Sh2ImageTests
+public sealed class Sh2ImageTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

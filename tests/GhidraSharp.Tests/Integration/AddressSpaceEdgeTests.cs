@@ -7,8 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// counts words, and a read that reaches the top of an address space.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class AddressSpaceEdgeTests
+public sealed class AddressSpaceEdgeTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -10,8 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// name and an address: the filter must hand the value on as it came, and the tool read it as its option reads one.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class OlderSpellingsTests
+public sealed class OlderSpellingsTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

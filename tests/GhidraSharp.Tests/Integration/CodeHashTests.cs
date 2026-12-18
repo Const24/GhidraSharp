@@ -8,8 +8,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// survives relocation and still tells two constants apart.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class CodeHashTests
+public sealed class CodeHashTests : IEngineGated
 {
     [Fact]
     public async Task Code_hash_compares_instruction_text_with_what_moves_masked()

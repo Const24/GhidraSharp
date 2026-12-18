@@ -10,8 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// it holds no binary the refusal says which of the two is missing, the placement or the sha (D168).
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class KeptBinaryTests
+public sealed class KeptBinaryTests : IEngineGated
 {
     private const string AnotherBase = "0x501000";
 

@@ -47,14 +47,32 @@ internal static class ReferencesImage
     }
 }
 
-/// <summary>One engine on <see cref="ReferencesImage"/> for the class: every test only reads it.</summary>
+/// <summary>
+/// One engine on <see cref="ReferencesImage"/> for the class: every test only reads it. It keeps its class's slot of the
+/// engine gate from its open to its dispose, as its engine lives between the class's tests (D256).
+/// </summary>
 public sealed class ReferencesImageFixture : IAsyncLifetime
 {
     private ToolBench? _bench;
 
     // Opened by the first test rather than here, so a machine without Ghidra skips the tests instead of failing them.
-    internal async Task<ToolBench> BenchAsync() =>
-        _bench ??= await ToolBench.OpenAsync(ReferencesImage.Build(), false, ReferencesImage.Base, ReferencesImage.Language);
+    internal async Task<ToolBench> BenchAsync()
+    {
+        if (_bench is null)
+        {
+            await EngineGate.Engines.EnterAsync(typeof(ReferencesImageTests), TestContext.Current.CancellationToken);
+            try
+            {
+                _bench = await ToolBench.OpenAsync(ReferencesImage.Build(), false, ReferencesImage.Base, ReferencesImage.Language);
+            }
+            catch
+            {
+                EngineGate.Engines.Leave(typeof(ReferencesImageTests));
+                throw;
+            }
+        }
+        return _bench;
+    }
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -63,14 +81,14 @@ public sealed class ReferencesImageFixture : IAsyncLifetime
         if (_bench is not null)
         {
             await _bench.DisposeAsync();
+            EngineGate.Engines.Leave(typeof(ReferencesImageTests));
         }
     }
 }
 
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
-[Collection("Ghidra servers")]
-public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClassFixture<ReferencesImageFixture>
+public sealed class ReferencesImageTests(ReferencesImageFixture fixture) : IClassFixture<ReferencesImageFixture>, IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

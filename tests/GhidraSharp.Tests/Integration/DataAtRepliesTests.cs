@@ -7,8 +7,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// What <c>data_at</c> says on a real engine about undefined bytes, and about the same bytes read as a type.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class DataAtRepliesTests
+public sealed class DataAtRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

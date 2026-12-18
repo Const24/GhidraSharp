@@ -10,7 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// call ends with, and what the journal says of it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class JournalCancellationTests
 {
     // The script ran, and what it changed has had no save: a forced close discards it for every caller, and says so.

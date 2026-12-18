@@ -11,7 +11,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// before it (D172). The file is made here as the measured kills left it.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class KilledSaveTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

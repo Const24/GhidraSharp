@@ -12,8 +12,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
-[Collection("Ghidra servers")]
-public sealed class StructDefinitionIntegrationTests
+public sealed class StructDefinitionIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

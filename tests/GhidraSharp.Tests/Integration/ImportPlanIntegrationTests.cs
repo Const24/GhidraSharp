@@ -10,8 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>What an import is told beyond where the image runs, on an image whose every answer is known.</summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class ImportPlanIntegrationTests
+public sealed class ImportPlanIntegrationTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

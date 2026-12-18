@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// a thunk that records no call, and past a name more than one function has.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class CallGraphRepliesTests
+public sealed class CallGraphRepliesTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

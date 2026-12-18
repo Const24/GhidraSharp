@@ -9,8 +9,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// program is read back from it, on the hand-written SH-2 image.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
-public sealed class MarkupReadbackTests
+public sealed class MarkupReadbackTests : IEngineGated
 {
     private static readonly string[] Slots = ["eol", "pre", "post", "plate", "repeatable"];
 

@@ -5,13 +5,8 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// (GHIDRASHARP_ENGINE=stub) so no Ghidra is needed — only a JDK and the launch argfile
 /// (run <c>server/gradlew writeServerArgs</c>). Skipped otherwise.
 /// </summary>
-// Serialize the server-spawning integration classes: ServerPoolTests sets the process-global
-// GHIDRASHARP_ENGINE, which must not race with EngineIntegrationTests' real-Ghidra servers.
-[CollectionDefinition("Ghidra servers", DisableParallelization = true)]
-public sealed class GhidraServerCollection { }
-
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class ServerPoolTests
 {
     private sealed class Recorder : IProgress<PoolProgress>

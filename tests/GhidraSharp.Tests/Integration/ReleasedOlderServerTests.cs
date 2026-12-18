@@ -15,7 +15,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// code's picture of that server, and this is the server: <see cref="DistVariable"/> names its unzipped folder.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("Ghidra servers")]
+[Collection(SerialCore.Name)]
 public sealed class ReleasedOlderServerTests
 {
     /// <summary>The folder holding <c>lib/</c> of the 0.7.0 server, from that release's zip or from its tag's <c>installDist</c>.</summary>
