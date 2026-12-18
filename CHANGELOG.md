@@ -55,25 +55,25 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   argfile naming this machine's Ghidra into the folder it packs, stops with an error. ([D162, D165](docs/mcp/decisions.md))
 - **The Java server runs in a folder of its own, not in your process's working directory.** A start writes a small jar that
   carries the classpath into `ghidrasharp-launch` under the user's local application data, or into the folder the new
-  `GhidraServerOptions.LaunchDirectory` names, makes a folder of the JVM's own there, `jvm-<hex>`, and runs java in it. A file
-  a request names means what it did: the client of a started server sends each one by its full path, taken against your
-  working directory. What moved is what java resolves itself: a file a JVM option names relatively, as `-Xlog:gc:file=gc.log`
-  does, and a relative path a script reads or writes, one in its arguments among them. `RunScriptAsync` sends a script's
-  arguments as given, so a script handed `in/data.bin` read it from your working directory and now looks for it in the JVM's
-  folder. Name such a file by its full path. A start that cannot keep the jar in the launch folder, which it could not write
-  or whose path is longer than the 258 characters Windows starts a process in, throws `IOException` naming the folder and the
-  option that moves it. A client from `Connect` or `FromChannel` sends paths as given, as before, so one you connect to a
-  server you started yourself now names a relative path in the folder that server runs in: use the server's own `Client`,
-  or send full paths. ([B55, B70](docs/bridge/decisions.md))
+  `GhidraServerOptions.LaunchDirectory` names, makes a folder of the JVM's own there, `jvm-<hex>`, and runs java in it; where
+  that folder cannot be made, or its path would pass the 258 characters Windows starts a process in, java runs in the launch
+  folder itself. A file a request names means what it did: the client of a started server sends each one by its full path,
+  taken against your working directory. What moved is what java resolves itself: a file a JVM option names relatively, as
+  `-Xlog:gc:file=gc.log` does, and a relative path a script reads or writes, one in its arguments among them.
+  `RunScriptAsync` sends a script's arguments as given, so a script handed `in/data.bin` read it from your working directory
+  and now looks for it in the folder java runs in. Name such a file by its full path. A start that cannot keep the jar in the
+  launch folder, which it could not write or whose path is longer than 258 characters, throws `IOException` naming the
+  folder and the option that moves it. A client from `Connect` or `FromChannel` sends paths as given, as before, so one you
+  connect to a server you started yourself now names a relative path in the folder that server runs in: use the server's own
+  `Client`, or send full paths. ([B55, B70](docs/bridge/decisions.md))
 - **What a JVM writes where it runs stays in its folder, and its temp folder is in it.** A start hands java `tmp` in the JVM's
   folder as `TMP` and `TEMP`, so what the JVM, Ghidra or a script puts in the temp folder, which 0.7.x left in the one your
   process has, is there, and goes when the `GhidraServer` is disposed, which now waits for the JVM to exit. What the JVM
   writes in its folder stays there after the dispose, the folder with it: a crash's `hs_err_pid<pid>.log`, which the new
   `GhidraServerDiedException.CrashReport`, the exception's message and a start that fails on it name; the `.mdmp` dump a crash
-  writes on Windows under `-XX:+CreateCoredumpOnCrash`; and a file an option or a script names relatively. A
-  `-XX:ErrorFile` of your own in `JvmArgs` still wins. A start
-  also removes from the launch folder the jars and the JVM folders no start has used for seven days, but the folder of a
-  server not yet disposed. ([B69, B70](docs/bridge/decisions.md))
+  writes on Windows under `-XX:+CreateCoredumpOnCrash`; and a file an option or a script names relatively. A `-XX:ErrorFile`
+  of your own in `JvmArgs` still wins. A start also removes from the launch folder the jars and the JVM folders no start has
+  used for seven days, but the folder of a server not yet disposed. ([B69, B70](docs/bridge/decisions.md))
 - **The server prints one more line, and a start waits for it.** Started with its classpath in that jar, the server prints
   `[GhidraSharpServer] classpath from <name>.jar: <n> entries` before the line that says it listens, having written the jar's
   classpath into `java.class.path`, where Ghidra looks for its classes. A start that reads the second line without the first
