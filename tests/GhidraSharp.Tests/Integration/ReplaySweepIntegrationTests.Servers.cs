@@ -65,16 +65,21 @@ public sealed partial class ReplaySweepIntegrationTests
 
     private static bool Refused(Exception e) => e is not GhidraServerDiedException && !Transport(e);
 
-    /// <summary>What a guard's test does to a take at the points it passes; nothing, in a sweep.</summary>
+    /// <summary>What a guard's test does to a take, at the points it passes and by the limit it stalls at; nothing, in a sweep.</summary>
     private sealed class Faults
     {
         public static readonly Faults None = new();
+
+        public TimeSpan StallAfter { get; init; } = StallLimit;
 
         public Func<int, PlacedBench, Task>? BeforeCall { get; init; }
 
         public Func<int, PlacedBench, Task>? AfterCall { get; init; }
 
         public Func<PlacedBench, Task>? BeforeRebuild { get; init; }
+
+        /// <summary>Once the boundary's check has passed, before the store entry goes.</summary>
+        public Func<PlacedBench, Task>? AfterBoundary { get; init; }
 
         public Func<PlacedBench, Task>? RebuildEnding { get; init; }
     }
@@ -427,7 +432,7 @@ public sealed partial class ReplaySweepIntegrationTests
         }
     }
 
-    /// <summary>(i) Fires once a take has gone <see cref="StallLimit"/> with no phase answered, and kills its JVMs.</summary>
+    /// <summary>(i) Fires once a take has gone its limit, <see cref="StallLimit"/> in a sweep, with no phase answered, and kills its JVMs.</summary>
     private sealed class Watchdog : IDisposable
     {
         private readonly CancellationTokenSource _stop = new();

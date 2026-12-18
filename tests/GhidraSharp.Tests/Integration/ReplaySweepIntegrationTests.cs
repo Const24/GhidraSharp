@@ -769,7 +769,7 @@ public sealed partial class ReplaySweepIntegrationTests
         var clock = Stopwatch.StartNew();
         var laps = new List<long>();
         await using var bench = Bench(halves.Options);
-        using var watch = new Watchdog(StallLimit, () => halves.KillAsync(bench));
+        using var watch = new Watchdog(faults.StallAfter, () => halves.KillAsync(bench));
         try
         {
             await bench.OpenAsync();
@@ -829,7 +829,16 @@ public sealed partial class ReplaySweepIntegrationTests
             {
                 await rebuilding(bench);
             }
-            await bench.RebuildAsync(halves.ReleasedAsync);
+            await bench.RebuildAsync(async () =>
+            {
+                // The close the boundary waits for, up to CloseLimit, is an answer: the rebuild's import is watched from here.
+                await halves.ReleasedAsync();
+                watch.Beat();
+                if (faults.AfterBoundary is { } afterBoundary)
+                {
+                    await afterBoundary(bench);
+                }
+            });
             halves.Opened(bench);
             watch.Beat();
             laps.Add(clock.ElapsedMilliseconds);
@@ -855,7 +864,7 @@ public sealed partial class ReplaySweepIntegrationTests
         {
             if (watch.Fired)
             {
-                throw new StalledTakeException($"No engine answer for {StallLimit.TotalSeconds:0} s: the take's JVMs were killed", e);
+                throw new StalledTakeException($"No engine answer for {faults.StallAfter.TotalSeconds:0} s: the take's JVMs were killed", e);
             }
             // (c) first: a JVM's death or a session's new JVM names the error, and the failure the half met is inside it.
             await halves.EndAsync(bench, e);

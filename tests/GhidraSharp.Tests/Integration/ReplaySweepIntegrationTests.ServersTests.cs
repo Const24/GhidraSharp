@@ -380,6 +380,34 @@ public sealed partial class ReplaySweepIntegrationTests
         Assert.Null(await Record.ExceptionAsync(async () => await bench.DisposeAsync()));
     }
 
+    // i-boundary-beat: a script holds the live JVM's engine for 25 s as the live half ends, so the boundary's close is
+    // answered about 26 s in, and the rebuild's import starts 40 s after that answer. Watched by 60 s, the take stalls only
+    // if that answer does not restart the watch.
+    [Fact]
+    public async Task A_close_answered_at_the_boundary_restarts_the_stall_watch()
+    {
+        Prerequisite.OptIn(SweepVariable, TheGuards);
+        await using var pair = await KeptPair.StartAsync(KeptHeapMb);
+        var sleeps = await ScriptAsync("SleepsTwentyFive", "Thread.sleep(25_000);");
+        var faults = new Faults
+        {
+            StallAfter = TimeSpan.FromSeconds(60),
+            BeforeRebuild = async bench =>
+            {
+                _ = pair.Live.Server.Client.RunScriptAsync(sleeps, ct: Ct);
+                await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+            },
+            AfterBoundary = _ => Task.Delay(TimeSpan.FromSeconds(40), Ct),
+        };
+        var halves = (KeptHalves)pair.Next();
+
+        var outcome = await TakeAndReplayAsync("R8 T0", halves: halves, faults: faults);
+
+        Assert.Null(outcome.Error);
+        Assert.True(halves.BoundaryWait > TimeSpan.FromSeconds(5), $"the boundary waited {halves.BoundaryWait}");
+        Assert.Null(pair.Live.KilledFor);
+    }
+
     // twin-own-jvms
     [Fact]
     public async Task A_twin_runs_on_JVMs_of_its_own()
