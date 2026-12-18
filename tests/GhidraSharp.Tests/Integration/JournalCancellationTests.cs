@@ -13,6 +13,9 @@ namespace Const24.GhidraSharp.Tests.Integration;
 [Collection("Ghidra servers")]
 public sealed class JournalCancellationTests
 {
+    // The script ran, and what it changed has had no save: a forced close discards it for every caller, and says so.
+    private const string ScriptRunDiscarded = "closed, discarding 1 script run with no save after them, for every caller of this program";
+
     [Fact]
     public async Task A_caller_leaving_a_script_is_recorded_as_that_because_the_script_goes_on()
     {
@@ -173,7 +176,7 @@ public sealed class JournalCancellationTests
 
         await leave.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => script);
-        Assert.Equal("closed", await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+        Assert.Equal(ScriptRunDiscarded, await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => comment);
         Assert.DoesNotContain(await journal.ReadAsync(sha, ct), l => l.Kind == "comment");
@@ -268,7 +271,7 @@ public sealed class JournalCancellationTests
         var rename = AnnotationTools.Rename(sessions, journal, id, "1000", "queued", ct);
         await Task.Delay(300, ct);
 
-        Assert.Equal("closed", await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
+        Assert.Equal(ScriptRunDiscarded, await ProgramTools.CloseProgram(sessions, id, force: true, ct: ct));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rename);
     }
 

@@ -6388,3 +6388,29 @@ named the buffer alone. And a reference whose variable was taken out of the fram
   with no variable. Red with the variable's start for the offset, with a reference no variable holds dropped, and with a
   name alone for each place. `MappingContractTests` and `GhidraSharpServiceImplTest` hold the mapping, an empty name
   and storage on the wire reading as null in the client.
+
+## D236 — a refused close counts the unsaved work and names the copies, and a forced close says what it discarded
+
+**Accepted (adds to D46 and D139; the reply stays the string 0.7.0 published).** A field row: one agent's `close_program`
+with `force` on a program several agents shared reset the others' work, and nothing said so. The refusal before it read
+`has unsaved changes; save_program first`, with no count and no other way, and the forced close answered `closed`. Agents
+on one server share a program's one session and its unsaved work (D3, D139), so a forced close discards it for every one
+of them.
+
+- **The refusal counts, and names the way apart.** It says how many edits and script runs the program holds with no save
+  after them, that every caller of the program shares them, that `save_program` keeps them, and that `open_program` with
+  `separateCopy` opens a read-only copy of the program as last saved and with `asImported` one as its import left it. It
+  names no way to discard the work (D46).
+- **A forced close says what it discarded,** in the string it answers: `closed, discarding 2 edits and 1 script run with
+  no save after them, for every caller of this program`. It starts with `closed` as before; a close that discarded
+  nothing answers `closed` alone, and one whose JVM had died answers as D44 has it.
+- **The description says so:** a forced close discards for every caller, and its reply says what.
+- The counts are the session's own, the ones `list_programs`' `unsaved_changes` and a JVM's death go by (D44): an edit is
+  a tool call that changed the program in its JVM, and a script run one that may have.
+- Rejected: an object for the reply. `close_program`'s string reply is published, and published surface changes only as a
+  defect (D223); the words are the fix.
+- Rejected: counting in the reply a write the forced close ended on its way. Its own caller hears that the close ended it.
+- **What holds it:** `StandInEngineTests` on the stand-in engine (D142): two edits and a script run, the refusal's counts and
+  its two options with no `force` in it, and the forced close's words; red on the code before this with the refusal's old
+  words, and with the reply alone reverted with `closed`. `JournalCancellationTests` and `ClientDepartureTests` take the
+  forced close of a writable program a script ran on in those words.

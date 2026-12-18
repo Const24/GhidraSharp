@@ -102,11 +102,12 @@ public sealed partial class SessionManager(
     /// suspends idle programs on its own, and a suspended one costs nothing but a dictionary entry.
     /// A forced close also ends any write waiting on this program, and any script its caller has left.
     /// </summary>
-    /// <returns>A death of its JVM that cost something and that nobody has been told of, or <c>null</c>.</returns>
-    public async Task<JvmDeath?> CloseAsync(string programId, bool force, CancellationToken ct)
+    /// <returns>A death of its JVM that nobody has been told of, and what a forced close discarded.</returns>
+    public async Task<ClosedProgram> CloseAsync(string programId, bool force, CancellationToken ct)
     {
         ProgramSession session;
         SharedStart? resuming;
+        UnsavedWork discarded;
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -115,9 +116,10 @@ public sealed partial class SessionManager(
                 throw new McpException($"no program '{programId}' to close");
             }
             found.NoticeDeath();
-            if (found.IsDirty && !force)
+            discarded = found.Unsaved;
+            if (discarded.Any && !force)
             {
-                throw new McpException($"'{programId}' has unsaved changes; save_program first");
+                throw new McpException(UnsavedRefusal(programId, discarded));
             }
             if (Volatile.Read(ref found.BusyCount) > (force ? Volatile.Read(ref found.CallsGivingWayToForce) : 0)
                 || (found.IsRunningAScript && !force))
@@ -136,8 +138,15 @@ public sealed partial class SessionManager(
         await RecordDeathAsync(session).ConfigureAwait(false);
         await SafeDisposeAsync(session.Server).ConfigureAwait(false);
         await DeleteCopyAsync(session, resuming).ConfigureAwait(false);
-        return session.ClaimUntoldDeath();
+        return new ClosedProgram(session.ClaimUntoldDeath(), discarded);
     }
+
+    // The work is every caller's, as the program is (D139), so the way round keeps it for them and gives this caller
+    // the program apart from it. It names no way to discard it (D46).
+    private static string UnsavedRefusal(string programId, UnsavedWork unsaved) =>
+        $"'{programId}' holds {unsaved} with no save after them, which every caller of this program shares; save_program " +
+        "keeps them. To work apart from them, open_program with separateCopy opens a read-only copy of the program as last " +
+        "saved, and with asImported one as its import left it.";
 
     /// <summary>
     /// What the caller of a call a JVM died under hears: what that means for the program, then how it died.

@@ -1302,6 +1302,12 @@ below says what an older server answers, it is one that reports this client's wi
 - **`decompile` reads a bare hexadecimal `nameOrAddress` as an address when no function has that name,** as `function`
   already did: 0.7.0's `decompile` answered that it found no function of that name, so `nameOrAddress: "0000cafe"` now gives
   the function at `0000cafe` there too. ([D228](docs/mcp/decisions.md))
+- **`close_program` said nothing of what a forced close discarded for every caller of the program.** A close of a program
+  holding unsaved work was refused as `has unsaved changes; save_program first`, and with `force` answered `closed`. The
+  refusal now counts the edits and script runs no save has reached and names `open_program`'s `separateCopy` and
+  `asImported` for working apart from them; a forced close that discarded any answers `closed, discarding` and their count,
+  and the description says that callers share a program's unsaved work. A close that discarded nothing still answers
+  `closed`. ([D236](docs/mcp/decisions.md))
 
 ### Under the hood
 

@@ -922,6 +922,8 @@ The same copy can be had beside a program this server has open: `separateCopy: t
 read-only and on a JVM of its own, under the program's `program_id` with `_copy` and a number after it. The session the
 server has open keeps its unsaved work, a script's decoding for one, and other agents keep using it, so this is how to see
 the program as saved without `close_program` with `force`. Close the copy when done; each call takes another (D139).
+A `close_program` refused for unsaved work says how many edits and script runs no save has reached and names this way and
+the next, and a forced close discards them for every caller and says how many (D236).
 
 A copy as saved holds what every save wrote: once one agent saves a script's decoding, no agent can see what the analysis
 alone had found. `asImported: true` opens that instead: a read-only copy of the program as its import left it, under a

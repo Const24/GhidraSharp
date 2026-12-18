@@ -36,6 +36,30 @@ public sealed class StandInEngineTests
         Assert.DoesNotContain(await bench.Journal.ReadAsync(sha, Ct), line => line.IsEdit);
     }
 
+    // Every caller of a program shares its unsaved work (D139), so the refusal says how much there is and how to work apart
+    // from it, never how to discard it (D46), and a forced close says what went for all of them.
+    [Fact]
+    public async Task A_refused_close_counts_the_unsaved_work_and_a_forced_one_says_what_it_discarded()
+    {
+        await using var bench = await Bench.StartAsync(new StandInEngine());
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+        var programId = (string)ToolReply.Field(opened, "program_id")!;
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, programId, "0x1000", ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, programId, "0x1002", ct: Ct);
+        await ScriptTools.RunScript(bench.Sessions, bench.Journal, programId, inlineText: "println(\"ran\");", ct: Ct);
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
+
+        Assert.Contains("holds 2 edits and 1 script run with no save after them", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("open_program with separateCopy", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("with asImported", refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("force", refused.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            "closed, discarding 2 edits and 1 script run with no save after them, for every caller of this program",
+            await ProgramTools.CloseProgram(bench.Sessions, programId, force: true, Ct));
+        Assert.Empty((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;
@@ -112,6 +136,9 @@ public sealed class StandInEngineTests
 
         public override Task<AckReply> CloseProgram(CloseProgramRequest request, ServerCallContext context) =>
             Task.FromResult(new AckReply { Success = true });
+
+        public override Task<RunScriptReply> RunScript(RunScriptRequest request, ServerCallContext context) =>
+            Task.FromResult(new RunScriptReply { Success = true, Stdout = "ran\n", Effects = new Protocol.ScriptEffects { Complete = true } });
 
         private static OpenProgramReply Program() => new()
         {

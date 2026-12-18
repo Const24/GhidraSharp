@@ -135,6 +135,9 @@ public sealed partial class ProgramSession
     /// <summary>True once a mutation (rename/comment/type) or a script has reached this JVM with no save after it.</summary>
     public bool IsDirty => Volatile.Read(ref _unsavedEdits) + Volatile.Read(ref _unsavedScripts) > 0;
 
+    /// <summary>What this JVM holds with no save after it, counted.</summary>
+    public UnsavedWork Unsaved => new(Volatile.Read(ref _unsavedEdits), Volatile.Read(ref _unsavedScripts));
+
     private int _unsavedEdits;
     private int _unsavedScripts;
     private GhidraServer? _saveSentTo;
@@ -275,18 +278,8 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
         ? $"{reason}, so this server killed it"
         : ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
 
-    private string Held
-    {
-        get
-        {
-            var edits = Count(EditsHeld, "edit");
-            var scripts = Count(ScriptsHeld, "script run");
-            var both = EditsHeld > 0 && ScriptsHeld > 0 ? $"{edits} and {scripts}" : EditsHeld > 0 ? edits : scripts;
-            return both + (SaveOnItsWay ? " with a save on its way" : " with no save after them");
-
-            static string Count(int n, string what) => $"{n.ToString(CultureInfo.InvariantCulture)} {what}{(n == 1 ? "" : "s")}";
-        }
-    }
+    private string Held =>
+        $"{new UnsavedWork(EditsHeld, ScriptsHeld)}{(SaveOnItsWay ? " with a save on its way" : " with no save after them")}";
 
     private string Where => $"{Saved} markup_history {Listed}";
 
@@ -310,6 +303,35 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
         $"closed. Its JVM had already died ({Why}) holding {Held}. {Saved} Once open_program has opened it again, markup_history {Listed}";
+}
+
+/// <summary>What a program's JVM holds that no save has reached, which every caller of the program shares.</summary>
+/// <param name="Edits">Edits that reached it.</param>
+/// <param name="Scripts">Script runs it had, whose changes are not recorded.</param>
+public readonly record struct UnsavedWork(int Edits, int Scripts)
+{
+    /// <summary>Whether it holds anything.</summary>
+    public bool Any => Edits > 0 || Scripts > 0;
+
+    /// <summary>The counts in words, naming only what there is: <c>2 edits and 1 script run</c>.</summary>
+    public override string ToString()
+    {
+        var edits = Count(Edits, "edit");
+        var scripts = Count(Scripts, "script run");
+        return Edits > 0 && Scripts > 0 ? $"{edits} and {scripts}" : Edits > 0 ? edits : scripts;
+
+        static string Count(int n, string what) => $"{n.ToString(CultureInfo.InvariantCulture)} {what}{(n == 1 ? "" : "s")}";
+    }
+}
+
+/// <summary>What a close let go of.</summary>
+/// <param name="UntoldDeath">A death of its JVM that cost something and that nobody has been told of, or <c>null</c>.</param>
+/// <param name="Discarded">What a forced close discarded: the work no save had reached, gone for every caller of the program.</param>
+public sealed record ClosedProgram(JvmDeath? UntoldDeath, UnsavedWork Discarded)
+{
+    /// <summary>What <c>close_program</c> answers: <c>closed</c>, and what went with it.</summary>
+    internal string Reply => UntoldDeath?.ToldOnClose
+        ?? (Discarded.Any ? $"closed, discarding {Discarded} with no save after them, for every caller of this program" : "closed");
 }
 
 /// <summary>

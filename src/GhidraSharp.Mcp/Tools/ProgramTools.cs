@@ -554,19 +554,21 @@ public sealed class ProgramTools
     [McpServerTool(Name = "close_program", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description(
         "Forget a program and drop its program_id; unsaved markup blocks this unless force:true discards " +
-        "it. Force also ends the edits in flight on this program, but a read, or a save or script that has " +
-        "started, keeps it open while its caller waits: close is refused until that call answers or its caller " +
+        "it, for every caller: callers of this server share one session of a program, its unsaved work included, " +
+        "and the reply then says what it discarded. Force also ends the edits in flight on this program, but a " +
+        "read, or a save or script that has started, keeps it open while its caller waits: close is refused until " +
+        "that call answers or its caller " +
         "cancels. Not needed to free memory — idle programs are suspended automatically and a suspended one costs " +
         "nothing. It is the way out of a call that will not end, such as a script whose caller has canceled or " +
         "one list_programs shows under call_given_up, because closing ends the program's JVM.")]
     public static async Task<string> CloseProgram(
         SessionManager sessions,
         [Description("The program_id to close.")] string programId,
-        [Description("Discard unsaved changes instead of refusing to close, and end any write still waiting on this program.")] bool force = false,
+        [Description("Discard unsaved changes, every caller's, instead of refusing to close, and end any write still waiting on this program.")] bool force = false,
         CancellationToken ct = default)
     {
-        var death = await sessions.CloseAsync(programId, force, ct).ConfigureAwait(false);
-        return death?.ToldOnClose ?? "closed";
+        var closed = await sessions.CloseAsync(programId, force, ct).ConfigureAwait(false);
+        return closed.Reply;
     }
 
     [McpServerTool(Name = "verify_image", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
