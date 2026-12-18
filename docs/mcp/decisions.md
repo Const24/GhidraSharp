@@ -6850,3 +6850,19 @@ user's folder, on a spawned server's launch check naming it, and on `LOCALAPPDAT
   after reading `LOCALAPPDATA` as the home. Each red on the revert of its part, with the failures above. A run of 13
   classes that start servers naming no launch folder, spawn MCP servers or start fake javas, 177 tests, left the user's
   `ghidrasharp-launch` and Ghidra cache as they were, and nothing else of the run under the local application data.
+
+## D254 — the maintainer guide says how one run takes the touched classes, and what its build leaves running
+
+**Accepted (adds to D231, whose settings hold the builds the suite runs).** Two habits of a run of the touched classes were
+known only to whoever had found them: that one `dotnet test` takes the classes as several `--filter-class` options, and that
+the script around it turns off what a build leaves running.
+
+- **Several `--filter-class` options are an OR** in xunit.v3's runner on Microsoft.Testing.Platform, as its help says, so
+  the classes a change touches run as one command and one process. A run with seven options ran each of the seven
+  classes, 253 tests, the count of each class in its report.
+- **A script that builds and runs the tests sets `MSBUILDDISABLENODEREUSE=1` and `DOTNET_CLI_USE_MSBUILD_SERVER=0`, and
+  builds with `-p:UseSharedCompilation=false`,** the three `CommandLine` sets for the builds the suite runs (D231). After
+  such a build no MSBuild node and no compiler server was running.
+- Rejected: a `Directory.Build.rsp` at the root with the switches, which would reach every build of the tree, a
+  contributor's own among them, for a need of a script's.
+- **What holds it:** the two sentences in `CLAUDE.md`, each true by the run above.

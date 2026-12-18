@@ -105,9 +105,10 @@ test starts as a process takes it as `--launch-dir` through `SuiteTemp.McpServer
 cache there too, through `LOCALAPPDATA` ([D253](docs/mcp/decisions.md)).
 
 `global.json` selects the Microsoft.Testing.Platform runner, so a filter that matches nothing exits 8
-rather than running the suite. The correctness tier, `[Trait("Tier","Correctness")]`, gives exact answers
-on images whose every instruction is written in the test, with controls that must be refused. It needs
-the same prerequisites, and runs alone with
+rather than running the suite. Several `--filter-class` options in one `dotnet test` are an OR, so the classes a change
+touches run as one command, `--filter-class "*FirstTests" --filter-class "*SecondTests"`. The correctness tier,
+`[Trait("Tier","Correctness")]`, gives exact answers on images whose every instruction is written in the test, with
+controls that must be refused. It needs the same prerequisites, and runs alone with
 `dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Correctness"`.
 
 The replay sweep, `ReplaySweepIntegrationTests`, is a release check, `[Trait("Tier","Release")]`: it gates a release
@@ -153,6 +154,10 @@ more than 5 unreproduced rows in a run block.
 
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.
+- **A script that builds and runs the tests sets `MSBUILDDISABLENODEREUSE=1` and `DOTNET_CLI_USE_MSBUILD_SERVER=0`, and
+  builds with `-p:UseSharedCompilation=false`,** as `CommandLine` does for the builds the suite runs
+  ([D231, D254](docs/mcp/decisions.md)): its build then leaves no MSBuild node or compiler server running, which would
+  outlive the run and the temp folder it gave the run.
 - **A running consumer locks the build output.** An MCP server, or any process holding
   `Const24.GhidraSharp.dll`, fails `dotnet build` with `MSB3026`, naming the PIDs. Stop it, or build with
   `--artifacts-path <dir>` and then re-check the skip counts: the integration gate needs the source tree,
