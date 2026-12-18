@@ -6605,11 +6605,15 @@ gives each started JVM its folder).**
 - **What a kept bench's servers write.** The launch jar stays as D232 has it. Each JVM a start runs, kept or cold, writes a
   crash report in a folder of its own in the launch folder, which goes with its dispose and stays with a report, and on
   Windows its temp files there too, Ghidra's cache files among them, so that none is in another JVM's temp folder, where a
-  Ghidra load deletes them. Ghidra's user folder is still where every JVM writes it. Three benches' pairs and their cold twins, started at once
-  on one empty launch folder, left there while the pairs ran the one jar and a folder for each of the six kept JVMs, the
-  cold twins' gone with theirs, and the jar alone once the pairs were disposed.
-- **The suite's home.** On Windows a server a test starts with a launch jar takes its folder in the launch folder as its temp
-  folder, so its temp files are not in the suite's home: the launch folder is the user's own where the test names none, and a folder
-  left there goes with its server's dispose, or at a start a week later.
+  Ghidra load deletes them. Ghidra's user folder is still where every JVM writes it. Three benches' pairs and their cold
+  twins, started at once on one empty launch folder, left there while the pairs ran the one jar and a folder for each of
+  the six kept JVMs, the cold twins' gone with theirs, and the jar alone once the pairs were disposed.
+- **The suite's home.** On Windows a server a test starts with a launch jar takes its folder in the launch folder as its
+  temp folder, so its temp files are not in the suite's home: the launch folder is the user's own where the test names
+  none, and a folder left there goes with its server's dispose, or at a start a week later. A host that is killed disposes
+  none of its JVMs, and the tests end their raw MCP server by killing it: run on the user's launch folder, `JvmDeathTests`
+  left five JVM folders there. So that server is given a launch folder in its test's own folder, which goes with the
+  suite's home, and the same run left none; the MCP servers the SDK's transport starts, which end on their own, left none
+  either way.
 - **What holds it:** the speedup's G8 test, `Kept_pairs_and_their_twins_started_at_once_add_no_path_that_two_servers_write`,
   red with the folders kept past their JVMs, where the cold twins' folders were still there; and B69's tests.
