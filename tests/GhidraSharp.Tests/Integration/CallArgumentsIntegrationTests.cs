@@ -293,9 +293,13 @@ public sealed class CallArgumentsIntegrationTests
         Assert.Equal([null, "-0x4"], shown.Select(a => ToolReply.Field(a, "frame_offset")));
     }
 
+    // The instruction after a call is refused as itself, not read as the call before it, and the refusal names it.
     [Theory]
     [InlineData("00401000", "is no call")]            // PUSH 0x2a
+    [InlineData("00401002", "is no call")]            // PUSH 0x404000, after PUSH 0x2a
     [InlineData("00401008", "no instruction starts")] // inside the CALL at 00401007
+    [InlineData("0040100c", "is no call")]            // ADD ESP,8, after CALL log
+    [InlineData("004010e0", "is no call")]            // ADD ESP,4, after CALL EAX
     public async Task A_call_site_that_is_no_call_instruction_is_refused(string at, string why)
     {
         await using var bench = await OpenAsync();
@@ -304,6 +308,7 @@ public sealed class CallArgumentsIntegrationTests
             () => bench.ClientCallAsync(c => c.GetCallSiteArgumentsAsync(at, ct: Ct)));
 
         Assert.Contains(why, refused.Message, StringComparison.Ordinal);
+        Assert.Contains($"at {at},", refused.Message, StringComparison.Ordinal);
     }
 
     // What a function reads at entry is its inputs: a register read, the stack arguments, and not a global it reads, a
