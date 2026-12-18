@@ -6726,3 +6726,27 @@ committed, which the pack's check by commit does not see, they ran the dist of b
   reading the argfile's record, which the copy for the dist lacks. A server source edited with no rebuild: the four tests
   of `ServerLaunchPathTests` passed on the stale dist with the dist taken unchecked, and each failed with the dist's
   refusal naming the file with it checked; the source put back, they passed.
+
+## D249 — `placementFrom` takes a context only under the language of the import it names
+
+**Accepted (amends D243's bullet "Context is taken where the call states none"; the rest of D243 stands).** A context is
+values for the fields of one language's context register, and D243 took the named import's wherever the call stated none,
+whatever language the call stated. Measured on the code before this, on a PowerPC VLE image imported under
+`PowerPC:BE:64:VLE-32addr` with `vle` 1 and another image opened with `placementFrom` naming that import: stating
+`PowerPC:BE:64:VLEALT-32addr`, whose register has a `vle` field too, the open took `vle` 1 under that language; stating
+`x86:LE:32:default`, it was refused naming the context entry `vle`, which the call never stated, with no word of
+`placementFrom`.
+
+- **Context is taken under the language that import was made in:** where the call states no `languageId`, and so takes that
+  import's or leaves both to their containers, or states the one that import was made in, stated or its container's. Under
+  another one stated, no context is taken, and `placement_taken` does not name it.
+- Rejected: naming `placementFrom` in the refusal alone. Under a language whose register has a field of the same name
+  nothing is refused, and the import sets that field with only `placement_taken` to say so.
+- Left as it is: two containers whose loaders choose different languages, neither stated. The language a container comes to
+  is known only after its import, so its context is taken as D243 has it, and a register without the field refuses the
+  import naming the entry.
+- Unpublished: `placementFrom` and `context` are new in this release.
+- **What holds it:** `ContextRegisterIntegrationTests` on the VLE image: an open naming that import and stating
+  `PowerPC:BE:64:VLEALT-32addr` takes no context, names `baseAddress` alone as taken and imports one instruction; one
+  stating `PowerPC:BE:64:VLE-32addr` again takes `vle` 1, names `baseAddress` and `context`, and imports three. Red with the
+  language's condition taken out, on the first open's `vle` 1.

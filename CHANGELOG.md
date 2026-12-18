@@ -1152,9 +1152,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **`open_program` takes `placementFrom`,** the `program_id` of another import, open or in the store: the open takes that
   import's `languageId`, `baseAddress`, `memoryPlan` and `context` wherever it states none, so a second image of the same
   hardware gets the same blocks and decodes in the same instruction set without the plan stated again. What the call states
-  wins, and the import is the one those values stated by hand open. The reply's `placement_taken` names what was taken, with a
-  note when the base came from another image's import, since a wrong base imports and analyzes to almost nothing rather than
-  failing. ([D171, D177, D243](docs/mcp/decisions.md))
+  wins, and the import is the one those values stated by hand open; an open stating a `languageId` other than that import's
+  takes no `context` from it. The reply's `placement_taken` names what was taken, with a note when the base came from another
+  image's import, since a wrong base imports and analyzes to almost nothing rather than failing.
+  ([D171, D177, D243, D249](docs/mcp/decisions.md))
 - **A `memoryPlan` entry takes `volatile: true`,** for a range whose bytes change without the program writing them, such as
   peripheral registers. Without it a loop that waits on a register decompiles to "Do nothing block with infinite loop" and the
   code after it is dropped, and a register write from a function that never returns is lost once the code is marked `rx`. It is

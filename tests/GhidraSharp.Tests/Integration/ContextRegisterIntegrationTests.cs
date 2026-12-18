@@ -45,12 +45,13 @@ public sealed class ContextRegisterIntegrationTests
 
     // Opened by a path of its own, with what the call names and nothing else.
     private static async Task<object> OpenOtherAsync(
-        PlacedBench bench, byte[] image, string placementFrom, IReadOnlyList<ContextEntry>? context = null, string? baseAddress = null)
+        PlacedBench bench, byte[] image, string placementFrom, IReadOnlyList<ContextEntry>? context = null, string? baseAddress = null,
+        string? languageId = null)
     {
         var path = Path.Combine(Directory.CreateTempSubdirectory("ghs_context_other_").FullName, "other.bin");
         await File.WriteAllBytesAsync(path, image, Ct);
         return await ProgramTools.OpenProgram(
-            bench.Sessions, bench.Journal, path, true, baseAddress: baseAddress, context: context, placementFrom: placementFrom, ct: Ct);
+            bench.Sessions, bench.Journal, path, true, languageId, baseAddress, context: context, placementFrom: placementFrom, ct: Ct);
     }
 
     private static string[] Taken(object opened) => (string[])ToolReply.Field(ToolReply.Field(opened, "placement_taken")!, "parameters")!;
@@ -256,6 +257,28 @@ public sealed class ContextRegisterIntegrationTests
         Assert.Null(Context(none));
         Assert.Equal(["languageId", "baseAddress"], Taken(none));
         Assert.Equal(1L, Instructions(none));
+    }
+
+    // A context is of its language's register. An open stating another language that has a field of the same name was
+    // given the named import's context under that language, and one whose language has none was refused naming an entry it
+    // never stated (D249).
+    [Fact]
+    public async Task An_open_stating_another_language_takes_no_context_from_the_import_it_names()
+    {
+        await using var bench = Bench();
+        await OpenAsync(bench, VleEverywhere);
+        var first = bench.ProgramId;
+
+        var other = await OpenOtherAsync(bench, OtherImage(Image()), first, languageId: VleAlt);
+        var same = await OpenOtherAsync(bench, OtherImage(Image(), fromEnd: 2), first, languageId: Vle);
+
+        Assert.Null(Context(other));
+        Assert.Equal(["baseAddress"], Taken(other));
+        Assert.Equal(1L, Instructions(other));
+        // The language that import was made in, stated again, is the one its context is of.
+        Assert.Equal([("vle", 1UL, null, null)], Context(same));
+        Assert.Equal(["baseAddress", "context"], Taken(same));
+        Assert.Equal(3L, Instructions(same));
     }
 
     // A context range taken is checked against the image taking it, as a plan's ranges are: one that holds none of its

@@ -143,7 +143,8 @@ public sealed class ProgramTools
             "A program_id, open here or kept in the store, whose import's languageId, baseAddress, memoryPlan and context " +
             "this open takes wherever it states none of its own: for another image of the same hardware, or another import " +
             "of this one, without stating the plan again. What this call states wins, field by field, and an empty " +
-            "memoryPlan or context takes none. The base comes with the plan, whose ranges are addresses, though a base " +
+            "memoryPlan or context takes none. A context is of its language: an open stating a languageId other than the one " +
+            "that import was made in takes none. The base comes with the plan, whose ranges are addresses, though a base " +
             "belongs to each image: state baseAddress where this image runs elsewhere. A plan or a context range taken that " +
             "misses this image refuses the import, as one stated does. entryPoint, analyzerOptions and seedFile belong to " +
             "each image and are not taken. It is the same import as one stating those values by hand, and the reply says " +
@@ -174,7 +175,7 @@ public sealed class ProgramTools
             // Taken as plain values before anything reads them, so the import is the one these values name: stating them
             // by hand opens it again, and nothing downstream knows where they came from (D171). Only the reply says
             // which were taken, since a base taken from another image is the one value this call may not have meant (D177).
-            var (fromKey, taken) = sessions.PlacementOf(placementFrom);
+            var (fromKey, taken, fromLanguage) = sessions.PlacementOf(placementFrom);
             tookFromSha = PersistStore.Sha256OfKey(fromKey);
             took = [];
             if (languageId is null && taken.LanguageId is not null)
@@ -190,7 +191,9 @@ public sealed class ProgramTools
                 (memoryPlan, took) = (taken.MemoryPlan, [.. took, nameof(memoryPlan)]);
             }
             // Context decides how every byte decodes, and goes with the language and the base, not with one image (D212, D243).
-            if (context is null && taken.Context is not null)
+            // A context is of its language's register: under another language this call states it would set whatever that one
+            // calls by the same name, or be refused naming an entry the call never stated (D249).
+            if (context is null && taken.Context is not null && (languageId is null || languageId == fromLanguage))
             {
                 (context, took) = (taken.Context, [.. took, nameof(context)]);
             }

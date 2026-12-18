@@ -292,12 +292,14 @@ Four more things only you can know, all part of the import's identity, so one th
 - **`placementFrom` states a plan once.** Give it the `program_id` of another import, open or in `list_store`, and this open takes
   that import's `languageId`, `baseAddress`, `memoryPlan` and `context` wherever it states none of its own: for a second image of
   the same hardware, whose windows, permissions and instruction set are the same. What the call states wins, field by field, and
-  `memoryPlan: []` or `context: []` takes none. `entryPoint`, `analyzerOptions` and `seedFile` belong to each image and are never
-  taken. The import is the one the same values stated by hand name, so either spelling opens it again, and a plan's range or a
-  context range that does not fit this image refuses the import as a stated one does. An import that stated none of the four,
-  as a container's may, has nothing to give (D171, D243). The reply's `placement_taken` names the parameters taken, and a base
-  taken from an import of another image gets a note: a base belongs to each image, and a wrong one shows only as an import that
-  finds almost nothing, so state `baseAddress` where this image runs elsewhere (D177).
+  `memoryPlan: []` or `context: []` takes none. A context is of its language's register, so an open that states a `languageId`
+  other than the one that import was made in takes none: under that language the entry would set whatever field bears its name,
+  or refuse the import naming an entry the call never stated (D249). `entryPoint`, `analyzerOptions` and `seedFile` belong to
+  each image and are never taken. The import is the one the same values stated by hand name, so either spelling opens it
+  again, and a plan's range or a context range that does not fit this image refuses the import as a stated one does. An import
+  that stated none of the four, as a container's may, has nothing to give (D171, D243). The reply's `placement_taken` names the
+  parameters taken, and a base taken from an import of another image gets a note: a base belongs to each image, and a wrong one
+  shows only as an import that finds almost nothing, so state `baseAddress` where this image runs elsewhere (D177).
 
 A later open of a store that was wiped, stating none of this, takes the placement from the journal's last import line and says
 `placement_from_journal`. What you state wins. Only a line's `placement` is read, whatever its `actor`: the `processor` and `base` beside it
