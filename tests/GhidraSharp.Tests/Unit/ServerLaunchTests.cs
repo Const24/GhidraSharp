@@ -173,12 +173,86 @@ public sealed class ServerLaunchTests
         Assert.EndsWith("Use an install under a path of at most 204 characters.", message, StringComparison.Ordinal);
     }
 
+    // Ghidra wipes every cache file in its temp folder as it loads, whichever JVM made it, and that folder was the one every
+    // JVM of the user inherited: each JVM is handed a folder of its own in the launch folder as TMP and TEMP, and the folder
+    // goes once the process has, where it left no crash report.
+    [Fact]
+    public async Task A_start_hands_java_a_folder_of_its_own_in_the_launch_folder_as_its_temp_folder_and_removes_it_after()
+    {
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "temp.txt");
+        var options = scene.Options(java: FakeJava.RecordingItsTemp(record, 3));
+
+        var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+        var given = (await File.ReadAllLinesAsync(record, Ct)).Select(line => line.Trim()).ToList();
+        var temp = given[0]["TMP=".Length..];
+        Assert.Equal(options.LaunchDirectory, Path.GetDirectoryName(temp));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(temp));
+        Assert.Equal($"TEMP={temp}", given[1]);
+        Assert.False(Directory.Exists(temp), $"{temp} is still there");
+        Assert.Equal([GhidraServer.PlanLaunch(options).Jar!.FileName], Directory.EnumerateFileSystemEntries(options.LaunchDirectory!).Select(Path.GetFileName));
+    }
+
+    // A jar, and a JVM's folder, outlived the starts that used them, which a launch folder gathered by the hundred: a start
+    // removes those last written more than a week before, but its own jar, which it touches, and the folder of a JVM whose
+    // host still holds it; and it leaves every name no start gives.
+    [Fact]
+    public async Task A_start_removes_the_jars_and_JVM_folders_no_start_has_used_for_a_week_and_touches_its_own_jar()
+    {
+        using var scene = new Scene();
+        var options = scene.Options();
+        var launch = options.LaunchDirectory!;
+        var jar = GhidraServer.PlanLaunch(options).Jar!;
+        var ownJar = Path.Combine(jar.WriteTo(launch), jar.FileName);
+        var agedJar = Write(launch, "0123456789abcdef.jar");
+        var agedDraft = Write(launch, $"0123456789abcdef.jar.{Guid.NewGuid():N}.tmp");
+        var recentJar = Write(launch, "fedcba9876543210.jar");
+        var ended = Directory.CreateDirectory(Path.Combine(launch, "jvm-0123456789abcdef")).FullName;
+        Write(ended, "hs_err_pid1.log");
+        var held = JvmFolder.TryCreate(launch, "jvm-fedcba9876543210")!;
+        var looseReport = Write(launch, "hs_err_pid2.log");
+        var notes = Directory.CreateDirectory(Path.Combine(launch, "notes")).FullName;
+        var aged = DateTime.UtcNow - LaunchFolder.KeptFor - TimeSpan.FromHours(1);
+        foreach (var file in new[] { ownJar, agedJar, agedDraft, looseReport })
+        {
+            File.SetLastWriteTimeUtc(file, aged);
+        }
+        foreach (var folder in new[] { ended, held.Path, notes })
+        {
+            Directory.SetLastWriteTimeUtc(folder, aged);
+        }
+        try
+        {
+            var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+            Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+            Assert.Equal(
+                new[] { ownJar, recentJar, held.Path, looseReport, notes }.Select(Path.GetFileName).Order(StringComparer.Ordinal),
+                Directory.EnumerateFileSystemEntries(launch).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            Assert.True(File.GetLastWriteTimeUtc(ownJar) > aged + TimeSpan.FromHours(2), $"the start's own jar was last written at {File.GetLastWriteTimeUtc(ownJar):O}");
+        }
+        finally
+        {
+            held.End(jvmExited: true);
+        }
+
+        static string Write(string folder, string name)
+        {
+            var path = Path.Combine(folder, name);
+            File.WriteAllText(path, "");
+            return path;
+        }
+    }
+
     /// <summary>A server folder and a Ghidra install with one jar each, which is all a launch reads of them, and a java that exits with 3.</summary>
     private sealed class Scene : IDisposable
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("ghs_launch_").FullName;
 
-        public GhidraServerOptions Options(string serverUnder = "", string ghidraUnder = "", string? ghidraAt = null, string? launchDirectory = null)
+        public GhidraServerOptions Options(
+            string serverUnder = "", string ghidraUnder = "", string? ghidraAt = null, string? launchDirectory = null, string? java = null)
         {
             var server = Path.Combine(Root, serverUnder, "ghidrasharp-server");
             Write(Path.Combine(server, "lib", "server.jar"));
@@ -188,7 +262,7 @@ public sealed class ServerLaunchTests
             {
                 ServerDirectory = server,
                 GhidraInstallDir = ghidra,
-                JavaExe = FakeJava.ExitingWith(3),
+                JavaExe = java ?? FakeJava.ExitingWith(3),
                 LaunchDirectory = launchDirectory ?? Path.Combine(Root, "launch"),
             };
         }

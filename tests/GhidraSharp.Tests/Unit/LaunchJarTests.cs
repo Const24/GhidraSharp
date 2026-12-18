@@ -96,10 +96,13 @@ public sealed class LaunchJarTests
                 Assert.Equal(jar.Manifest, reader.ReadToEnd());
             }
 
-            // A file a running java may hold open is never written again.
-            File.SetLastWriteTimeUtc(path, written.AddDays(-1));
+            // A file a running java may hold open is never written again, and a start that finds it touches its time, as one in
+            // use that no start removes for its age.
+            File.SetCreationTimeUtc(path, written.AddDays(-8));
+            File.SetLastWriteTimeUtc(path, written.AddDays(-8));
             jar.WriteTo(folder);
-            Assert.Equal(written.AddDays(-1), File.GetLastWriteTimeUtc(path));
+            Assert.Equal(written.AddDays(-8), File.GetCreationTimeUtc(path));
+            Assert.True(File.GetLastWriteTimeUtc(path) >= written, $"last written at {File.GetLastWriteTimeUtc(path):O}");
             Assert.Equal([path], Directory.GetFiles(folder));
         }
         finally

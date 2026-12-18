@@ -51,6 +51,25 @@ internal static class FakeJava
     }
 
     /// <summary>
+    /// An executable that writes the <c>TMP</c> and <c>TEMP</c> it was given into <paramref name="record"/>, as
+    /// <c>TMP=...</c> and <c>TEMP=...</c> lines, and exits with <paramref name="code"/>.
+    /// </summary>
+    public static string RecordingItsTemp(string record, int code)
+    {
+        var folder = NewFolder();
+        if (OperatingSystem.IsWindows())
+        {
+            var script = Path.Combine(folder, "records.cmd");
+            File.WriteAllText(script, $"@echo TMP=%TMP%> \"{record}\"\r\n@echo TEMP=%TEMP%>> \"{record}\"\r\n@exit /b {code}\r\n");
+            return script;
+        }
+        var shell = Path.Combine(folder, "records");
+        File.WriteAllText(shell, $"#!/bin/sh\nprintf 'TMP=%s\\nTEMP=%s\\n' \"$TMP\" \"$TEMP\" > '{record}'\nexit {code}\n");
+        File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return shell;
+    }
+
+    /// <summary>
     /// An executable that says the server listens on <paramref name="port"/>, as the JVM does, and waits to be killed, so a
     /// <see cref="GhidraServer"/> started on it talks to whatever a test serves there.
     /// </summary>

@@ -1774,3 +1774,54 @@ readers or with nobody, made a second start's write of the same jar throw `Unaut
   with nobody, each taken by a second start with the file unchanged and no draft left; and one held with nothing shared
   past a wait of 400 ms, refused after the wait, naming the file. Red on the code before this: the first two with
   `UnauthorizedAccessException` from the move, the third refused 8 ms after it began.
+
+## B69 — each JVM a start runs has a folder of its own in the launch folder, its temp folder and its crash reports' place
+
+**Accepted (adds to B55, whose launch folder every start shares and is where java runs; D244 in
+[`../mcp/decisions.md`](../mcp/decisions.md) follows it in the test suite and the replay sweep).** Two things every JVM of
+the user shared went wrong. The temp folder a JVM inherited is where Ghidra keeps the cache file of each database it has
+open, `ghidra<number>.cache`, and Ghidra's load deletes every such file it finds there, whichever JVM made it, one no
+handle holds open on Windows, such as one a JVM has made and not yet opened; a replay sweep's row once failed at its import,
+denied the cache file it had made there, by that or by a scanner, which the row does not tell. And since B55 java runs in
+the launch folder, where a JVM that crashes writes `hs_err_pid<pid>.log`, and a crash of its compiler `replay_pid<pid>.log`,
+which nothing read or removed: one user's launch folder held 103 jars, three crash reports and a replay file. Measured on
+the code before this: a start's launch named no place for either file; a JVM that crashed at its start wrote its report at
+the top of the launch folder; and a `ghidra1.cache` put in the temp folder Ghidra reported to one server,
+`Application.getUserTempDirectory()`, was deleted by a second server's load, both servers having inherited the one temp
+folder.
+
+- **A folder for each JVM,** `jvm-` and 16 hex digits drawn at random, made in the launch folder by the start, and handed to
+  java as `TMP` and `TEMP` in its environment, which carries any path whole (B55). On Windows java takes its temp folder
+  from `TMP`, and Ghidra its own in that one; measured with JDK 25, a `TMP` of 259 characters arrives whole, one
+  of 260 a character short, and a longer one falls back to the user's profile, so a folder whose path is longer than 259 is
+  not handed over and the JVM keeps the temp folder it inherits. Measured on Windows alone.
+- **The crash files go there by a path relative to the launch folder,** `-XX:ErrorFile=jvm-<hex>/hs_err_pid%p.log` and
+  `-XX:ReplayDataFile=jvm-<hex>/replay_pid%p.log`, so nothing absolute reaches the command line; before `JvmArgs` and an
+  argfile's own options, so that one naming another place wins, as java takes the last of two `-XX:ErrorFile` options,
+  measured. Java still runs in the launch folder, so a file another option names relatively is where B55 put it.
+- **The start holds the folder while its JVM may run:** a file in it, `host.lock`, opened with nothing shared until the
+  server is disposed, which another start's open finds held.
+- **A dispose waits for the JVM to exit, then removes its folder.** `Dispose` and `DisposeAsync` kill the JVM and now wait for
+  it, up to 5 seconds, as a JVM's exit lags its kill, where they went on at once. A folder that holds a crash report is kept
+  for its reader, with the replay file a compiler's crash writes beside it; a start that fails ends its folder the same
+  way.
+- **The report is named:** `GhidraServerDiedException.CrashReport` gives it by its full path, and the exception's message and
+  a start's failure on a JVM that exited before listening say `Its crash report is kept at <path>.`
+- **A start removes what aged.** It touches the jar it found, which a start before this left at the time it was written, and
+  removes the jars, the drafts of a start that ended in the middle of a write, and the JVM folders last written more than
+  seven days before, as the MCP server's exports age (D196), but a folder a process holds. Every other name stays, the crash
+  reports a build before this left at the top of the launch folder among them.
+- **A launch whose argfile names no classpath** runs java where this process runs, as before, and gets no folder.
+- Rejected: `-Djava.io.tmpdir` or `-Dapplication.tempdir` naming the folder. Either is an absolute path on java's command
+  line, which B55 keeps off it, where the environment carries the path whole.
+- **What holds it:** `JvmArgsTests` for the two options, relative and before the caller's; `ServerLaunchTests` for `TMP` and
+  `TEMP` given a folder in the launch folder that the start removes after a java that exited, and for the aged jars, drafts
+  and folders a start removes, its own jar touched and kept, and a held folder, a loose crash report and a folder of the
+  user's left; `LaunchJarTests` for the touch; `JvmFolderTests` on real JVMs: a running JVM's performance data in its own
+  folder, gone after its dispose; a `ghidra1.cache` in one server's Ghidra temp folder left by a second server's load; and a
+  JVM crashed at its start and one crashed under a call, each a fatal error at an exception `-XX:AbortVMOnException` names,
+  each report in the JVM's own folder, named by the start's failure and by the exception, and kept. Red on the code before
+  this, each for its cause: the plan without the options; the report at the top of the launch folder and none in the JVM's;
+  `TMP` the inherited one, no performance data in the folder, the planted cache file deleted; the folder still there after
+  the dispose and the start; the aged jar left, and the start's own jar removed where it was not touched; no report named;
+  and with a folder that holds a report removed, no report left.

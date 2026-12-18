@@ -41,8 +41,11 @@ public sealed partial class GhidraServer
 
     internal const string MainClass = "io.github.const24.ghidrasharp.server.GhidraSharpServer";
 
-    /// <summary>What a start hands java: its arguments, and the jar that carries the classpath where the launch has one.</summary>
-    internal sealed record ServerLaunch(List<string> Args, LaunchJar? Jar);
+    /// <summary>
+    /// What a start hands java: its arguments; the jar that carries the classpath where the launch has one; and then the
+    /// name of the folder of the JVM's own the start makes in the launch folder, which the arguments name too.
+    /// </summary>
+    internal sealed record ServerLaunch(List<string> Args, LaunchJar? Jar, string? OwnFolder);
 
     internal static List<string> BuildLaunchArgs(GhidraServerOptions options) => PlanLaunch(options).Args;
 
@@ -51,9 +54,6 @@ public sealed partial class GhidraServer
     // and the line names that jar from the folder java runs in (B55).
     internal static ServerLaunch PlanLaunch(GhidraServerOptions options)
     {
-        // JVM options MUST precede -cp.
-        var args = JvmArgs(options);
-
         var server = Locate(options);
         if (server.Source == ServerSource.ArgFileOption)
         {
@@ -67,23 +67,30 @@ public sealed partial class GhidraServer
             var read = ArgFile.Read(server.Path);
             if (read.ClassPath is null)
             {
-                // Nothing here to carry: java reads this one itself, as it always did, from the folder this process runs in.
-                args.Add("@" + server.Path);
-                return new ServerLaunch(args, null);
+                // Nothing here to carry: java reads this one itself, as it always did, from the folder this process runs in,
+                // and runs with no folder of its own there.
+                var plain = JvmArgs(options, ownFolder: null);
+                plain.Add("@" + server.Path);
+                return new ServerLaunch(plain, null, null);
             }
             var jar = LaunchJar.For(read.ClassPath);
             RefuseWhatGhidraCannotRunFrom(jar.ClassPath, options);
+            var own = JvmFolder.NewName();
+            // JVM options MUST precede -cp.
+            var args = JvmArgs(options, own);
             args.AddRange(read.Before);
             args.AddRange(["-cp", jar.FileName]);
             args.AddRange(read.After);
-            return new ServerLaunch(args, jar);
+            return new ServerLaunch(args, jar, own);
         }
         if (server.Path is not null)
         {
             var jar = LaunchJar.For(ServerClassPath(server.Path, options));
             RefuseWhatGhidraCannotRunFrom(jar.ClassPath, options);
+            var own = JvmFolder.NewName();
+            var args = JvmArgs(options, own);
             args.AddRange(["-cp", jar.FileName, MainClass]);
-            return new ServerLaunch(args, jar);
+            return new ServerLaunch(args, jar, own);
         }
 
         var env = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
@@ -212,7 +219,8 @@ public sealed partial class GhidraServer
         (OperatingSystem.IsWindows() ? $", with a path of at most {WindowsWorkingDirectoryLimit} characters," : "") +
         " in GhidraServerOptions.LaunchDirectory.";
 
-    private static List<string> JvmArgs(GhidraServerOptions options)
+    // ownFolder is the name of the JVM's own folder in the launch folder, where java runs, or null for a launch with none.
+    private static List<string> JvmArgs(GhidraServerOptions options, string? ownFolder)
     {
         var args = new List<string>();
         if (options.JvmMaxHeapMb is int mb && mb > 0)
@@ -222,6 +230,11 @@ public sealed partial class GhidraServer
         if (options.ExitOnOutOfMemory)
         {
             args.Add("-XX:+ExitOnOutOfMemoryError");
+        }
+        if (ownFolder is not null)
+        {
+            // Before the caller's options, so that one of theirs naming another place wins: java takes the last.
+            args.AddRange(JvmFolder.CrashOptions(ownFolder));
         }
         if (options.JvmArgs is { Count: > 0 })
         {

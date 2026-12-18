@@ -62,7 +62,32 @@ internal sealed class LaunchJar
     private static readonly TimeSpan BusyPatience = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan BusyRetry = TimeSpan.FromMilliseconds(25);
 
-    /// <summary>Makes sure the jar is in <paramref name="folder"/>, and returns the folder.</summary>
+    /// <summary>
+    /// Whether <paramref name="name"/> is one a start gives a file in the launch folder: a jar, or the draft of one, which
+    /// stays where a start ended in the middle of writing it.
+    /// </summary>
+    internal static bool IsOwnFileName(string name)
+    {
+        const int Hex = 16;
+        const string Jar = ".jar";
+        if (name.Length < Hex + Jar.Length || !IsLowerHex(name.AsSpan(0, Hex)) || !name.AsSpan(Hex).StartsWith(Jar, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var rest = name.AsSpan(Hex + Jar.Length);
+        // A draft is the jar's name, a dot, a Guid in 32 digits and .tmp.
+        return rest.IsEmpty
+            || (rest.Length == 1 + 32 + 4 && rest[0] == '.' && IsLowerHex(rest.Slice(1, 32)) && rest.EndsWith(".tmp", StringComparison.Ordinal));
+    }
+
+    private static readonly System.Buffers.SearchValues<char> LowerHex = System.Buffers.SearchValues.Create("0123456789abcdef");
+
+    internal static bool IsLowerHex(ReadOnlySpan<char> text) => !text.IsEmpty && !text.ContainsAnyExcept(LowerHex);
+
+    /// <summary>
+    /// Makes sure the jar is in <paramref name="folder"/>, and returns the folder. A jar found is touched, as one in use,
+    /// so that no start removes it as aged (<see cref="LaunchFolder.RemoveAged"/>).
+    /// </summary>
     public string WriteTo(string folder) => WriteTo(folder, BusyPatience);
 
     /// <param name="folder">The launch folder.</param>
@@ -78,6 +103,7 @@ internal sealed class LaunchJar
             var (found, busy) = Read(path);
             if (found)
             {
+                Touch(path);
                 return folder;
             }
             if (busy is null)
@@ -98,6 +124,18 @@ internal sealed class LaunchJar
                 throw busy;
             }
             Thread.Sleep(BusyRetry);
+        }
+    }
+
+    // Its time alone, which no handle's sharing keeps from being set. A folder that cannot be written keeps the old time.
+    private static void Touch(string path)
+    {
+        try
+        {
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
         }
     }
 

@@ -439,18 +439,23 @@ public sealed partial class ReplaySweepIntegrationTests
         var launch = Directory.CreateTempSubdirectory("ghs_launch_").FullName;
         var engine = ToolBench.RealEngine();
         var pairs = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => KeptPair.StartAsync(KeptHeapMb, launch)));
+        // The jar of the server's own classpath, the file every cold start of it writes there too, named by what it holds
+        // (LaunchJar): a stand-in's start writes none.
+        var jar = LaunchJar.For(ArgFile.Read(engine.ArgFile!).ClassPath!).FileName;
         try
         {
             var kept = pairs.Select(pair => (Halves: (KeptHalves)pair.Next(), Pair: pair)).ToList();
             var twins = pairs.Select(_ => new ColdHalves(() => new GhidraServerOptions { ArgFile = engine.ArgFile, GhidraInstallDir = engine.GhidraInstallDir, LaunchDirectory = launch })).ToList();
             var taken = await Task.WhenAll(kept.Select(take => (Halves)take.Halves).Concat(twins).Select(halves => TakeAndReplayAsync("R8 T0 I8", halves: halves)));
 
-            // The launch folder holds the jar of the server's own classpath alone, the file every cold start of it writes there
-            // too, named by what it holds (LaunchJar): a stand-in's start writes none.
-            var jar = LaunchJar.For(ArgFile.Read(engine.ArgFile!).ClassPath!).FileName;
-            Assert.Equal([jar], Directory.EnumerateFiles(launch, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
-            // Each pair's JVMs, ports and folders its own, each stand-in started once, and no twin on a kept JVM.
+            // Beside that jar, the launch folder holds a folder of each running JVM's own, its temp folder, and no other: the
+            // cold twins' went with their JVMs (B69).
             var jvms = pairs.SelectMany(pair => new[] { pair.Live, pair.Rebuild }).ToList();
+            Assert.Equal([jar], Directory.EnumerateFiles(launch).Select(Path.GetFileName));
+            Assert.Equal(
+                jvms.Select(jvm => jvm.Server.OwnFolder!).Order(StringComparer.OrdinalIgnoreCase),
+                Directory.EnumerateDirectories(launch).Order(StringComparer.OrdinalIgnoreCase));
+            // Each pair's JVMs, ports and folders its own, each stand-in started once, and no twin on a kept JVM.
             Assert.Equal(6, jvms.Select(jvm => jvm.ProcessId).Distinct().Count());
             Assert.Equal(6, jvms.Select(jvm => jvm.Port).Distinct().Count());
             Assert.Equal(6, jvms.Select(jvm => jvm.Home).Distinct(StringComparer.OrdinalIgnoreCase).Count());
@@ -466,6 +471,9 @@ public sealed partial class ReplaySweepIntegrationTests
                 await pair.DisposeAsync();
             }
         }
+
+        // With every JVM gone, the jar alone.
+        Assert.Equal([jar], Directory.EnumerateFileSystemEntries(launch, "*", SearchOption.AllDirectories).Select(Path.GetFileName));
     }
 
     private static int[] Jvms(string pair) =>

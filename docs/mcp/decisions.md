@@ -6595,3 +6595,21 @@ stated and nothing else could give it to no image, refused as an import that sta
   refuses and leaves one entry in the store; and an ELF's `TMode` alone is taken. `ImportPlanIntegrationTests` reads the four
   in the refusal. Red on the code before this: no context on the second image, no refusal at `0x1000`, the ELF's import
   refused as giving nothing, and the refusal's three.
+
+## D244 — a kept bench's JVMs, and a test's, write their temp files and crash reports each in a folder of its own
+
+**Accepted (amends in D232 the bullet "What a kept bench's servers write, judged against cold", and in D230 the bullet that
+the servers a test starts put their temp files in the suite's home; B69 in [`../bridge/decisions.md`](../bridge/decisions.md)
+gives each started JVM its folder).**
+
+- **What a kept bench's servers write.** The launch jar stays as D232 has it. Each JVM a start runs, kept or cold, writes a
+  crash report in a folder of its own in the launch folder, which goes with its dispose and stays with a report, and on
+  Windows its temp files there too, Ghidra's cache files among them, so that none is in another JVM's temp folder, where a
+  Ghidra load deletes them. Ghidra's user folder is still where every JVM writes it. Three benches' pairs and their cold twins, started at once
+  on one empty launch folder, left there while the pairs ran the one jar and a folder for each of the six kept JVMs, the
+  cold twins' gone with theirs, and the jar alone once the pairs were disposed.
+- **The suite's home.** On Windows a server a test starts with a launch jar takes its folder in the launch folder as its temp
+  folder, so its temp files are not in the suite's home: the launch folder is the user's own where the test names none, and a folder
+  left there goes with its server's dispose, or at a start a week later.
+- **What holds it:** the speedup's G8 test, `Kept_pairs_and_their_twins_started_at_once_add_no_path_that_two_servers_write`,
+  red with the folders kept past their JVMs, where the cold twins' folders were still there; and B69's tests.

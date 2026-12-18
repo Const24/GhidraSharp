@@ -24,17 +24,25 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     private readonly Process _process;
     private readonly ProcessLog _log;
     private readonly ServerCallWatch _calls;
+    private readonly JvmFolder? _own;
 
-    private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit, bool diesWithHost)
+    private GhidraServer(Process process, int port, ProcessLog log, TimeSpan? callLimit, bool diesWithHost, JvmFolder? own)
     {
         _process = process;
         ProcessId = process.Id;
         Port = port;
         DiesWithHost = diesWithHost;
         _log = log;
+        _own = own;
         _calls = new ServerCallWatch(KillFor, ExplainAsync, callLimit);
         Client = GhidraClient.ConnectWatched($"http://127.0.0.1:{port}", _calls);
     }
+
+    /// <summary>The folder of this JVM's own in the launch folder, by its full path, or <c>null</c> where it has none.</summary>
+    internal string? OwnFolder => _own?.Path;
+
+    /// <summary>The crash report this JVM wrote in its folder, by its full path, or <c>null</c>.</summary>
+    internal string? CrashReport => _own?.CrashReport;
 
     /// <summary>The connected client for this server.</summary>
     public GhidraClient Client { get; }
@@ -146,11 +154,20 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         {
             psi.ArgumentList.Add(arg);
         }
+        JvmFolder? own = null;
         if (launch.Jar is { } jar)
         {
             // The line names the jar and no folder, so java runs in the jar's.
             var folder = PrepareLaunchFolder(jar, options);
             psi.WorkingDirectory = folder.Problem is null ? folder.Path! : throw new IOException(LaunchFolderRefusal(folder, options));
+            own = JvmFolder.TryCreate(folder.Path!, launch.OwnFolder!);
+            // Ghidra wipes the cache files of its temp folder as it loads, whoever made them: a JVM's own is no other's (B69).
+            if (own?.TempPath is { } temp)
+            {
+                psi.Environment["TMP"] = temp;
+                psi.Environment["TEMP"] = temp;
+            }
+            LaunchFolder.RemoveAged(folder.Path!, DateTime.UtcNow);
         }
         // 0 has the JVM take any free port and say which. A free port found here and bound there can go to
         // another process in between, and any listener answering on it would pass for the server.
@@ -188,6 +205,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         catch (Win32Exception e)
         {
             process.Dispose();
+            own?.End(jvmExited: true);
             throw new Win32Exception(e.NativeErrorCode, JavaNotStarted(e, psi.WorkingDirectory, RanJava()));
         }
         // Before anything can go wrong: hand the JVM to the OS-level kill-on-close job, so it dies
@@ -199,7 +217,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         GhidraServer? server = null;
         try
         {
-            var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, RanJava, ct).ConfigureAwait(false);
+            var port = await WaitUntilListening(process, announced.Task, options.Port, deadline, log, RanJava, own, ct).ConfigureAwait(false);
             // Read after the listening line, which the server prints second and the handler above passes on second.
             if (!classPathTaken)
             {
@@ -207,7 +225,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
                     $"GhidraSharpServer listens on port {port} and did not say it took its classpath from {launch.Jar!.FileName}, the jar this " +
                     $"start gave java: it is older than this client; {GhidraServerTooOldException.Remedy}.");
             }
-            server = new GhidraServer(process, port, log, options.CallLimit, diesWithHost);
+            server = new GhidraServer(process, port, log, options.CallLimit, diesWithHost, own);
             await server.HandshakeAsync(deadline, ct).ConfigureAwait(false);
             return server;
         }
@@ -220,7 +238,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             else
             {
                 TryKill(process);
+                var exited = WaitForExit(process);
                 process.Dispose();
+                own?.End(exited);
             }
             throw;
         }
@@ -228,6 +248,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         // Read only when a start fails, so a good start pays for no file reads.
         string RanJava() => DescribeJava(InspectJava(java), Environment.GetEnvironmentVariable);
     }
+
+    // What a failure says of the crash report a JVM left in its folder, which stays there for its reader.
+    private static string KeptReport(string? report) => report is null ? "" : $" Its crash report is kept at {report}.";
 
     // ERROR_DIRECTORY: what Windows refused is the folder the process was to run in, and its message, "the directory name
     // is invalid", stands beside the java's path, which is not what to change.
@@ -280,7 +303,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     }
 
     private static async Task<int> WaitUntilListening(
-        Process process, Task<int> announced, int? asked, DateTime deadline, ProcessLog log, Func<string> ranJava, CancellationToken ct)
+        Process process, Task<int> announced, int? asked, DateTime deadline, ProcessLog log, Func<string> ranJava, JvmFolder? own, CancellationToken ct)
     {
         while (DateTime.UtcNow < deadline)
         {
@@ -298,7 +321,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             if (process.HasExited)
             {
                 throw new InvalidOperationException(
-                    $"GhidraSharpServer exited with code {process.ExitCode} before listening. It ran {ranJava()}.\n{log}");
+                    $"GhidraSharpServer exited with code {process.ExitCode} before listening. It ran {ranJava()}.{KeptReport(own?.CrashReport)}\n{log}");
             }
             await Task.WhenAny(announced, Task.Delay(200, ct)).ConfigureAwait(false);
         }
@@ -363,7 +386,9 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         _calls.Dispose();
         Client.Dispose();
         TryKill(_process);
+        var exited = WaitForExit(_process);
         _process.Dispose();
+        _own?.End(exited);
     }
 
     /// <inheritdoc/>
@@ -373,7 +398,40 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         await TryReleaseAsync();
         await Client.DisposeAsync();
         TryKill(_process);
+        var exited = await WaitForExitAsync(_process);
         _process.Dispose();
+        _own?.End(exited);
+    }
+
+    // Whether a process killed has gone, given the time a big heap takes, or was disposed already. Its folder waits for it.
+    private static bool WaitForExit(Process process)
+    {
+        try
+        {
+            return process.WaitForExit(ExitSettleTime);
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            return true;
+        }
+    }
+
+    private static async Task<bool> WaitForExitAsync(Process process)
+    {
+        try
+        {
+            using var settle = new CancellationTokenSource(ExitSettleTime);
+            await process.WaitForExitAsync(settle.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+        {
+            return true;
+        }
     }
 
     // Best-effort: ask the server to close its current project so it releases the on-disk

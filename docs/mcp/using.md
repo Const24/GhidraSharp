@@ -144,8 +144,11 @@ fails with the path, and so does an open.
 The server runs in a folder of the start's own, `ghidrasharp-launch` under the user's local application data,
 where a start keeps the small jar that carries the classpath. `--launch-dir` names another, for a user whose own
 cannot be written or lies deeper than the 258 characters Windows starts a process in, which the `launch` check
-says. A JVM that crashes leaves its `hs_err_pid` log there, and a script resolves a relative path there, to read
-or to write, one among the `args` of `run_script` included: hand a script full paths.
+says. Each JVM has a folder of its own there, `jvm-` and 16 hex digits, which on Windows is its temp folder and goes when
+the JVM is stopped; one that crashes leaves its `hs_err_pid` log in that folder, which then stays, and the error that
+reports its death names the log. A start removes the folders and jars there that no start has used for a week. A script
+resolves a relative path in the launch folder, to read or to write, one among the `args` of `run_script` included: hand a
+script full paths.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

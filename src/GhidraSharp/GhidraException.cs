@@ -55,6 +55,7 @@ public sealed class GhidraServerDiedException : GhidraException
         ExitCode = server.ExitCode;
         LastOutput = server.LastOutput;
         KilledFor = server.KilledFor;
+        CrashReport = server.CrashReport;
     }
 
     /// <summary>The server that died.</summary>
@@ -69,6 +70,13 @@ public sealed class GhidraServerDiedException : GhidraException
     /// <summary>Which call this client killed it over, or <c>null</c> if it died by itself.</summary>
     public string? KilledFor { get; }
 
+    /// <summary>
+    /// The crash report its JVM wrote, <c>hs_err_pid&lt;pid&gt;.log</c>, by its full path, or <c>null</c> if it wrote none. It
+    /// is in the JVM's own folder in the launch folder, which the server's dispose keeps and a start removes once it is seven
+    /// days old.
+    /// </summary>
+    public string? CrashReport { get; }
+
     private static string Describe(GhidraServer server, string method)
     {
         var exit = server.ExitCode is { } code ? code.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
@@ -77,6 +85,7 @@ public sealed class GhidraServerDiedException : GhidraException
             ? $"{reason}, so the GhidraSharpServer process running it was killed (exit code {exit})."
             : $"The GhidraSharpServer process exited under '{method}', with exit code {exit}.";
         return how +
+            (server.CrashReport is { } report ? $"{Environment.NewLine}Its crash report is kept at {report}." : "") +
             (output.Length == 0 ? "" : $"{Environment.NewLine}Its last output:{Environment.NewLine}{output}");
     }
 }

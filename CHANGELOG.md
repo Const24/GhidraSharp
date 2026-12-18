@@ -57,14 +57,21 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   that carries the classpath into `ghidrasharp-launch` under the user's local application data, or into the folder the new
   `GhidraServerOptions.LaunchDirectory` names, and runs java from that folder. A file a request names means what it did: the
   client of a started server sends each one by its full path, taken against your working directory. What moved is what java
-  resolves itself: a file a JVM option names relatively, as `-Xlog:gc:file=gc.log` does, the `hs_err_pid` log of a crashed JVM,
-  and a relative path a script reads or writes, one in its arguments among them. `RunScriptAsync` sends a script's arguments
+  resolves itself: a file a JVM option names relatively, as `-Xlog:gc:file=gc.log` does, and a relative path a script reads
+  or writes, one in its arguments among them. `RunScriptAsync` sends a script's arguments
   as given, so a script handed `in/data.bin` read it from your working directory and now looks for it in that folder. Name
   such a file by its full path. A start that cannot keep the jar in the folder, which it could not write or whose path is
   longer than the 258 characters Windows starts a process in, throws `IOException` naming the folder and the option that
   moves it. A client from `Connect` or `FromChannel` sends paths as given, as before, so one you connect to a
   server you started yourself now names a relative path in that folder: use the server's own `Client`, or send full paths.
   ([B55](docs/bridge/decisions.md))
+- **Each JVM a start runs has a folder of its own in that folder, which on Windows is its temp folder.** A start makes
+  `jvm-<hex>` there and hands it to java as `TMP` and `TEMP`, so what the JVM, Ghidra or a script puts in the temp folder,
+  which 0.7.x left in the one your process has, is there, and goes when the `GhidraServer` is disposed, which now waits for
+  the JVM to exit. A JVM that crashes writes its `hs_err_pid<pid>.log` in that folder, which is then kept, and the new
+  `GhidraServerDiedException.CrashReport`, the exception's message and a start that fails on it name the report. A
+  `-XX:ErrorFile` of your own in `JvmArgs` still wins. A start also removes from the launch folder the jars and the JVM folders
+  no start has used for seven days, but the folder of a server not yet disposed. ([B69](docs/bridge/decisions.md))
 - **The server prints one more line, and a start waits for it.** Started with its classpath in that jar, the server prints
   `[GhidraSharpServer] classpath from <name>.jar: <n> entries` before the line that says it listens, having written the jar's
   classpath into `java.class.path`, where Ghidra looks for its classes. A start that reads the second line without the first
@@ -119,8 +126,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   address order. Catch it and pick an entry, or ask by address. `RenameSymbolByNameAsync` still takes the first.
   ([B14](docs/bridge/decisions.md))
 - **A server a `GhidraServer` started that dies under a call throws `GhidraServerDiedException`,** a `GhidraException` with
-  `ExitCode`, `LastOutput`, `Server` and `KilledFor`. One still running that does not answer says that. Code reading the old
-  message has to change. `GhidraException` is no longer sealed. ([B21](docs/bridge/decisions.md))
+  `ExitCode`, `LastOutput`, `Server`, `KilledFor` and `CrashReport`, the crash report its JVM wrote. One still running that
+  does not answer says that. Code reading the old message has to change. `GhidraException` is no longer sealed.
+  ([B21, B69](docs/bridge/decisions.md))
 - **A server older than this client throws `GhidraServerTooOldException`,** a `GhidraException`, wherever the client finds
   one: first at the wire revision above, and past it, for a server that reports this client's wire but lacks part of it, at an
   RPC the server lacks, an open by hash it answered without the hash, callees without their entries, a function with no body,
