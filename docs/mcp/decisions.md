@@ -6547,3 +6547,26 @@ bind with, a `memoryPlan` range with no `start` binds with a null start, a `defi
   every entry the schema shows, the four above, each required field left out of the second entry of its list, refused naming
   `[1]`, a field given as null refused, and one in another case given. Red on the code before this with the SDK's words for
   the options and the program's own refusals for the entries; the rest of `ToolsListTests` stays green.
+
+## D242 — `find_bytes` and `find_values` end a page where its size does, as the walks do
+
+**Accepted (follows D131 and D220; the known issue the changelog carried for both tools leaves it).** Both cut a page by
+`limit` alone, at most 1000 matches, and a row carries a function's name as long as it is. A fake server answering 1000
+matches with a name of 56 characters gave replies of 173,221 to 296,221 characters, with and without `runs`, where a host
+shows 50,000 whole.
+
+- **The rows end where their size does,** by `SizeCut`, as `find_undefined_code`, `flow_gaps` and
+  `define_pointed_functions` cut theirs: the first rows, the first whatever its size. A row is one start, overlapping
+  starts each a row, or one run, so no two rows share an address, and `next_start` is the first row left off, which the
+  server's walk finds again from there: a run from its first start.
+- **Beside the rest of the reply.** `searched` lists every block walked and skipped, which grows with the program's blocks,
+  so the rows take what the rest leaves under the ceiling, up to `SizeCut.RowsChars`. With 400 blocks listed the rows cut at
+  `RowsChars` alone gave 65,321 and 65,138 characters.
+- **`searched` stays as walked.** It counts what the server read up to its own stop, which on a cut page lies past
+  `next_start`; the descriptions say so, as `find_undefined_code` says of `stopped_at`. No field names why a page ended:
+  `next_start` is where the next one starts either way.
+- Unpublished: neither tool was in 0.7.0.
+- **What holds it:** `SearchToolsTests` over a fake server: 1000 matches, each tool with and without `runs`, a reply within
+  50,000 characters whose last row is the one before `next_start`, and `searched` as the server sent it; 1000 matches beside
+  400 blocks, within it too; and 20 matches, all kept with the server's `next_start`. Red on the code before this with the
+  sizes above, and with the rows' room not taken from the rest's, the two of 400 blocks.

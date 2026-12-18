@@ -872,7 +872,7 @@ below says what an older server answers, it is one that reports this client's wi
 - **`dotnet publish` of the tool lands in a folder the machine's ANSI code page cannot write.** It failed there on Windows,
   in Gradle, which was handed the folder on its command line. ([B55](docs/bridge/decisions.md))
 - **`tools/list` lists 54 tools, 53 without `--dangerously-allow-scripts`,** where 0.7.0 listed 31 and 30, and its result grows
-  from about 20 KB of JSON to about 120 KB. A host that caps how many tools it takes, or loads every schema into context, has to
+  from about 20 KB of JSON to about 123 KB. A host that caps how many tools it takes, or loads every schema into context, has to
   allow for both.
 - **`docs/mcp/using.md` says three more things a caller otherwise meets without warning.** A host entry through
   `dotnet tool execute` or `dnx` unpacks a version at its first start, and first starts of one version at the same time
@@ -959,6 +959,9 @@ below says what an older server answers, it is one that reports this client's wi
 - **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
   last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
   it was a row per address and a call per thousand of them. ([D206](docs/mcp/decisions.md))
+- **A page of `find_bytes` or `find_values` ends where its size does,** before `limit`, as the walks' pages do, so a page of
+  1000 matches stays under the 50,000 characters a host shows whole. `next_start` is then the first match left off, and
+  `searched` still says what the server walked, which reaches past it. ([D242](docs/mcp/decisions.md))
 - **`list_functions` takes `start` and `end`,** and lists the functions whose body holds an address between them, both included,
   one that starts below `start` and runs into the range among them. A bound reads as an address does in any tool, bare hex in
   the default space. A range across two address spaces, or one whose start lies past its end, is refused.
@@ -1344,12 +1347,6 @@ below says what an older server answers, it is one that reports this client's wi
   test that starts the source build checks it and fails, naming the files that differ and
   `cd server && ./gradlew writeServerArgs installDist`. A build from before this has no such record: run that once.
   ([D237](docs/mcp/decisions.md))
-
-### Known issues
-
-- `find_values` and `find_bytes`, with `runs` or without, at their largest `limit` of 1000 can answer past the 50,000 characters
-  a host shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
-  replies end, pass a lower `limit`. ([D131](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

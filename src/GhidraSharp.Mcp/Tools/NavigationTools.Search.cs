@@ -125,7 +125,7 @@ public sealed partial class NavigationTools
         "each, and limit counts them. runs gives match starts that follow one another, each one alignment after the last, " +
         "as one match: address is the first, run_count how many, run_last the last, bytes_hex the first's, and limit " +
         "counts runs, so a fill is one row however long it is. " +
-        "Paginated by next_start: pass it as start, and it is null when no match is left.")]
+        "Paginated by next_start: pass it as start, and it is null when no match is left. " + PageCut)]
     public static async Task<object> FindBytes(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -154,6 +154,10 @@ public sealed partial class NavigationTools
         return await FindBytesOf(lease.Session.Client, bytes, mask, start, end, limit, alignment, runs, ct).ConfigureAwait(false);
     }
 
+    private const string PageCut =
+        "A page also ends where its size would pass what a host shows whole, before limit: next_start is then the " +
+        "first match left off, and searched says what the walk read, which reaches past it.";
+
     private const string RunsDescription =
         "true gives matches that follow one another, each one alignment after the last, as one match with run_count and " +
         "run_last, and limit then counts runs.";
@@ -165,35 +169,52 @@ public sealed partial class NavigationTools
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var found = await client.FindBytesAsync(bytes, mask, start, end, limit, alignment, runs, ct).ConfigureAwait(false);
         var open = mask.Any(b => b != 0xFF);
+        var rows = found.Matches.Select(m => new
+        {
+            address = m.Address,
+            block = m.Block,
+            // Said, because the transport drops a null: a match outside every function would otherwise read like
+            // one whose function was left out.
+            in_function = m.FunctionEntry is not null,
+            function = m.FunctionName,
+            function_entry = m.FunctionEntry,
+            // Only where the pattern left something open: elsewhere it repeats the pattern, a thousand times a page.
+            bytes_hex = open ? Convert.ToHexString(m.Bytes) : null,
+            run_count = runs ? m.RunCount : (long?)null,
+            run_last = runs ? m.RunLast : null,
+        }).ToList();
+        var searched = Searched(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
+        var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
         return new
         {
-            matches = found.Matches.Select(m => new
-            {
-                address = m.Address,
-                block = m.Block,
-                // Said, because the transport drops a null: a match outside every function would otherwise read like
-                // one whose function was left out.
-                in_function = m.FunctionEntry is not null,
-                function = m.FunctionName,
-                function_entry = m.FunctionEntry,
-                // Only where the pattern left something open: elsewhere it repeats the pattern, a thousand times a page.
-                bytes_hex = open ? Convert.ToHexString(m.Bytes) : null,
-                run_count = runs ? m.RunCount : (long?)null,
-                run_last = runs ? m.RunLast : null,
-            }).ToList(),
+            matches = rows.Take(kept).ToList(),
             limit,
-            next_start = found.NextStart,
-            searched = new
-            {
-                bytes = found.SearchedBytes,
-                blocks = found.SearchedBlocks.Select(Extent).ToList(),
-                skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
-                skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
-                skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
-            },
+            next_start = kept < rows.Count ? found.Matches[kept].Address : found.NextStart,
+            searched,
             absence = found.Matches.Count == 0 ? new { scope = BytesScope } : null,
         };
     }
+
+    // A page of a thousand matches is past what a host shows whole (D131), so it ends where its size does, as a walk's
+    // page does, beside the rest of the reply, whose searched lists grow with the program's blocks. A row is one start,
+    // or one run, so the first left off is where the next page starts, and the walk the server made, which searched
+    // counts, reaches past it (D242).
+    private static int MatchesFitting<T>(List<T> rows, object rest)
+    {
+        var budget = SizeCut.RowsBeside(rest);
+        return SizeCut.Fitting(rows, ref budget);
+    }
+
+    private static object Searched(
+        ulong bytes, IReadOnlyList<MemoryBlockExtent> blocks, IReadOnlyList<MemoryBlockExtent> uninitialized,
+        IReadOnlyList<MemoryBlockExtent> notLoaded, IReadOnlyList<MemoryBlockExtent> mapped) => new
+        {
+            bytes,
+            blocks = blocks.Select(Extent).ToList(),
+            skipped_uninitialized = uninitialized.Select(Extent).ToList(),
+            skipped_not_loaded = notLoaded.Select(Extent).ToList(),
+            skipped_mapped = mapped.Select(Extent).ToList(),
+        };
 
     [McpServerTool(Name = "find_values", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
@@ -216,7 +237,7 @@ public sealed partial class NavigationTools
         "among them, and a match inside an instruction has neither. runs gives matches that follow one another, each one alignment after the last, as one match: address, " +
         "value and the rest are the first's, run_count is how many and run_last the last, and limit counts runs, so a " +
         "table of pointers into the range is one row. searched says what was walked, as " +
-        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. An empty " +
+        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. " + PageCut + " An empty " +
         "reply's absence says in which shorter stored forms the value can be searched.")]
     public static async Task<object> FindValues(
         SessionManager sessions,
@@ -270,41 +291,37 @@ public sealed partial class NavigationTools
         limit = limit <= 0 ? Paginate.DefaultLimit : Math.Min(limit, Paginate.MaxLimit);
         var found = await client.FindValuesAsync(min, max, size, alignment, start, end, limit, runs, ct).ConfigureAwait(false);
         var digits = "x" + (size * 2).ToString(CultureInfo.InvariantCulture);
+        var rows = found.Matches.Select(m => new
+        {
+            address = m.Address,
+            value = "0x" + m.Value.ToString(digits, CultureInfo.InvariantCulture),
+            block = m.Block,
+            in_function = m.FunctionEntry is not null,
+            function = m.FunctionName,
+            function_entry = m.FunctionEntry,
+            code_unit = m.CodeUnit,
+            code_unit_start = m.CodeUnitStart,
+            run_count = runs ? m.RunCount : (long?)null,
+            run_last = runs ? m.RunLast : null,
+            // Said as empty on what a pool can be, so "nothing refers to it yet" does not read like a field left out.
+            xref_from = m.CodeUnit == "instruction" ? null : m.Referrers.Select(r => r.FromAddress).ToList(),
+            xref_functions = m.CodeUnit == "instruction"
+                ? null
+                : m.Referrers.Where(r => r.FunctionEntry is not null)
+                    .DistinctBy(r => r.FunctionEntry)
+                    .Select(r => new { name = r.FunctionName, entry = r.FunctionEntry })
+                    .ToList(),
+            xrefs_outside_functions = m.Referrers.Count(r => r.FunctionEntry is null) is > 0 and var outside ? outside : (int?)null,
+            xrefs_total = m.ReferrerCount > m.Referrers.Count ? m.ReferrerCount : (int?)null,
+        }).ToList();
+        var searched = Searched(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
+        var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
         return new
         {
-            matches = found.Matches.Select(m => new
-            {
-                address = m.Address,
-                value = "0x" + m.Value.ToString(digits, CultureInfo.InvariantCulture),
-                block = m.Block,
-                in_function = m.FunctionEntry is not null,
-                function = m.FunctionName,
-                function_entry = m.FunctionEntry,
-                code_unit = m.CodeUnit,
-                code_unit_start = m.CodeUnitStart,
-                run_count = runs ? m.RunCount : (long?)null,
-                run_last = runs ? m.RunLast : null,
-                // Said as empty on what a pool can be, so "nothing refers to it yet" does not read like a field left out.
-                xref_from = m.CodeUnit == "instruction" ? null : m.Referrers.Select(r => r.FromAddress).ToList(),
-                xref_functions = m.CodeUnit == "instruction"
-                    ? null
-                    : m.Referrers.Where(r => r.FunctionEntry is not null)
-                        .DistinctBy(r => r.FunctionEntry)
-                        .Select(r => new { name = r.FunctionName, entry = r.FunctionEntry })
-                        .ToList(),
-                xrefs_outside_functions = m.Referrers.Count(r => r.FunctionEntry is null) is > 0 and var outside ? outside : (int?)null,
-                xrefs_total = m.ReferrerCount > m.Referrers.Count ? m.ReferrerCount : (int?)null,
-            }).ToList(),
+            matches = rows.Take(kept).ToList(),
             limit,
-            next_start = found.NextStart,
-            searched = new
-            {
-                bytes = found.SearchedBytes,
-                blocks = found.SearchedBlocks.Select(Extent).ToList(),
-                skipped_uninitialized = found.SkippedUninitialized.Select(Extent).ToList(),
-                skipped_not_loaded = found.SkippedNotLoaded.Select(Extent).ToList(),
-                skipped_mapped = found.SkippedMapped.Select(Extent).ToList(),
-            },
+            next_start = kept < rows.Count ? found.Matches[kept].Address : found.NextStart,
+            searched,
             absence = found.Matches.Count == 0
                 ? new
                 {

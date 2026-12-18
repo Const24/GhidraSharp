@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Google.Protobuf;
@@ -110,6 +111,110 @@ public sealed class SearchToolsTests
         Assert.Null(ToolReply.Field(matches[1], "xref_functions"));
     }
 
+    // A page of a thousand matches, at the largest limit, answered past what a host shows whole, and the host kept the
+    // reply in a file (D131). It ends where its size does, at a whole row, with and without runs: next_start is the
+    // first match left off, and searched stays what the server walked (D242).
+    [Theory]
+    [InlineData("find_bytes", false)]
+    [InlineData("find_bytes", true)]
+    [InlineData("find_values", false)]
+    [InlineData("find_values", true)]
+    public async Task A_page_of_a_thousand_matches_ends_where_its_size_does(string tool, bool runs)
+    {
+        var fake = new SearchFake { Bytes = ByteMatches(1000, blocks: 1), Values = ValueMatches(1000, blocks: 1) };
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var reply = await SearchAsync(server.Client, tool, runs);
+
+        var matches = ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).ToList();
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        Assert.InRange(matches.Count, 1, 999);
+        // Overlapping starts are each a row, and so is a run: the next page starts at the first row this one left off.
+        Assert.Equal(MatchAddress(matches.Count), ToolReply.Field(reply, "next_start"));
+        Assert.Equal(MatchAddress(matches.Count - 1), ToolReply.Field(matches[^1], "address"));
+        Assert.Equal(4000UL, ToolReply.Field(ToolReply.Field(reply, "searched")!, "bytes"));
+    }
+
+    // The searched lists grow with the program's blocks, and the rows take what they leave under the ceiling.
+    [Theory]
+    [InlineData("find_bytes")]
+    [InlineData("find_values")]
+    public async Task A_page_beside_a_long_list_of_blocks_searched_ends_under_the_ceiling(string tool)
+    {
+        var fake = new SearchFake { Bytes = ByteMatches(1000, blocks: 400), Values = ValueMatches(1000, blocks: 400) };
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var reply = await SearchAsync(server.Client, tool, runs: false);
+
+        Assert.Equal(400, ((IEnumerable<object>)ToolReply.Field(ToolReply.Field(reply, "searched")!, "blocks")!).Count());
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+    }
+
+    // The control: a page that fits keeps every match and the server's next_start.
+    [Theory]
+    [InlineData("find_bytes")]
+    [InlineData("find_values")]
+    public async Task A_page_that_fits_keeps_every_match_and_the_servers_next_start(string tool)
+    {
+        var fake = new SearchFake { Bytes = ByteMatches(20, blocks: 1), Values = ValueMatches(20, blocks: 1) };
+        await using var server = await FakeServer.StartAsync(fake);
+
+        var reply = await SearchAsync(server.Client, tool, runs: false);
+
+        Assert.Equal(20, ((IEnumerable<object>)ToolReply.Field(reply, "matches")!).Count());
+        Assert.Equal(ServersNextStart, ToolReply.Field(reply, "next_start"));
+    }
+
+    private const string ServersNextStart = "00500000";
+
+    private static Task<object> SearchAsync(GhidraClient client, string tool, bool runs) => tool == "find_bytes"
+        ? NavigationTools.FindBytesOf(client, [0x41], [0xDF], null, null, 1000, 1, runs, Ct)
+        : NavigationTools.FindValuesOf(client, 0x2000, 0x2fff, 4, 1, null, null, 1000, runs, Ct);
+
+    private static string MatchAddress(int i) => (0x00401000 + i).ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    // A function name of the length a C++ or a long C name has, which a row carries as long as it is.
+    private const string LongName = "ConfigurationLoader_ReadSectionHeaderAndValidateChecksum";
+
+    private static IEnumerable<BlockExtent> Blocks(int count) =>
+        Enumerable.Range(0, count).Select(i => new BlockExtent { Name = $"segment_{i:d4}_overlay", Start = $"{0x10000000 + (i * 0x1000):x8}", Size = 4096 });
+
+    private static FindBytesReply ByteMatches(int count, int blocks)
+    {
+        var reply = new FindBytesReply { Success = true, NextStart = ServersNextStart, SearchedBytes = 4000, SearchedBlocks = { Blocks(blocks) } };
+        reply.Matches.AddRange(Enumerable.Range(0, count).Select(i => new ByteMatch
+        {
+            Address = MatchAddress(i),
+            Block = ".text",
+            FunctionName = LongName,
+            FunctionEntry = "00401000",
+            Bytes = ByteString.CopyFrom("a"u8),
+            RunCount = 1,
+            RunLast = MatchAddress(i),
+        }));
+        return reply;
+    }
+
+    private static FindValuesReply ValueMatches(int count, int blocks)
+    {
+        var reply = new FindValuesReply { Success = true, NextStart = ServersNextStart, SearchedBytes = 4000, SearchedBlocks = { Blocks(blocks) } };
+        reply.Matches.AddRange(Enumerable.Range(0, count).Select(i => new ValueMatch
+        {
+            Address = MatchAddress(i),
+            Value = 0x2000,
+            Block = ".data",
+            FunctionName = LongName,
+            FunctionEntry = "00401000",
+            CodeUnit = "data",
+            CodeUnitStart = MatchAddress(i),
+            RunCount = 1,
+            RunLast = MatchAddress(i),
+        }));
+        return reply;
+    }
+
+    private static int Chars(object reply) => System.Text.Json.JsonSerializer.Serialize(reply, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length;
+
     // Each form is the low bytes of the value where the bytes above them are what a load would put there: zeros, or
     // ones over a set top bit. 12345678 is no widening of anything shorter.
     [Theory]
@@ -211,6 +316,8 @@ public sealed class SearchToolsTests
 
         public FindBytesReply Bytes { get; init; } = new() { Success = true };
 
+        public FindValuesReply Values { get; init; } = new() { Success = true };
+
         public List<Protocol.Reference> References { get; } = [];
 
         public int FunctionLists { get; private set; }
@@ -220,6 +327,9 @@ public sealed class SearchToolsTests
 
         public override Task<FindBytesReply> FindBytes(FindBytesRequest request, ServerCallContext context) =>
             Task.FromResult(Bytes);
+
+        public override Task<FindValuesReply> FindValues(FindValuesRequest request, ServerCallContext context) =>
+            Task.FromResult(Values);
 
         public override Task<ReferencesReply> GetReferencesTo(ReferencesRequest request, ServerCallContext context) =>
             Task.FromResult(new ReferencesReply { Success = true, References = { References } });
