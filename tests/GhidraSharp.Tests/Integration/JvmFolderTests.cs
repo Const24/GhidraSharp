@@ -60,6 +60,7 @@ public sealed class JvmFolderTests
     [Fact]
     public async Task A_server_s_Ghidra_load_leaves_the_cache_files_in_another_server_s_temp_folder()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "java takes its temp folder from TMP on Windows alone");
         var (argFile, ghidra) = RealGate();
         var work = Directory.CreateTempSubdirectory("ghs_jvm_cache_").FullName;
         var options = new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra, LaunchDirectory = Path.Combine(work, "launch") };
