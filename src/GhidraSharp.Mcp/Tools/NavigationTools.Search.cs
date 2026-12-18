@@ -183,7 +183,7 @@ public sealed partial class NavigationTools
             run_count = runs ? m.RunCount : (long?)null,
             run_last = runs ? m.RunLast : null,
         }).ToList();
-        var searched = Searched(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
+        var searched = SearchedReply(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
         var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
         return new
         {
@@ -205,7 +205,7 @@ public sealed partial class NavigationTools
         return SizeCut.Fitting(rows, ref budget);
     }
 
-    private static object Searched(
+    private static object SearchedReply(
         ulong bytes, IReadOnlyList<MemoryBlockExtent> blocks, IReadOnlyList<MemoryBlockExtent> uninitialized,
         IReadOnlyList<MemoryBlockExtent> notLoaded, IReadOnlyList<MemoryBlockExtent> mapped) => new
         {
@@ -314,7 +314,7 @@ public sealed partial class NavigationTools
             xrefs_outside_functions = m.Referrers.Count(r => r.FunctionEntry is null) is > 0 and var outside ? outside : (int?)null,
             xrefs_total = m.ReferrerCount > m.Referrers.Count ? m.ReferrerCount : (int?)null,
         }).ToList();
-        var searched = Searched(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
+        var searched = SearchedReply(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped);
         var kept = MatchesFitting(rows, new { limit, next_start = found.NextStart, searched });
         return new
         {
