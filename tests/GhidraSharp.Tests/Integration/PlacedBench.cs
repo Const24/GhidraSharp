@@ -17,6 +17,8 @@ internal sealed class PlacedBench : IAsyncDisposable
     private readonly PersistStore _store;
     private readonly string _language;
     private readonly string _placedAt;
+    private readonly Lock _ending = new();
+    private readonly Dictionary<SessionManager, Lazy<Task>> _ends = [];
 
     // The options are each session manager's, the first's and each rebuild's, so that each half can run on servers of its
     // own: a real engine started for each unless given.
@@ -67,9 +69,10 @@ internal sealed class PlacedBench : IAsyncDisposable
     /// <param name="released">Called once the sessions that held the program are gone and before the entry is deleted.</param>
     public async Task<object> RebuildAsync(Func<Task>? released = null)
     {
-        await Sessions.DisposeAsync();
-        // The next sessions before anything can fail, so the bench stays one its dispose can end.
+        // The next sessions first, so that whatever fails from here, the last ones' end included, leaves a bench its dispose can end.
+        var last = Sessions;
         Sessions = NewSessions();
+        await EndAsync(last);
         if (released is not null)
         {
             await released();
@@ -94,9 +97,29 @@ internal sealed class PlacedBench : IAsyncDisposable
 
     public async Task<IReadOnlyList<MarkupEntry>> EditLinesAsync() => [.. (await Journal.ReadAsync(Sha, Ct)).Where(line => line.IsEdit)];
 
+    /// <summary>Ends the current sessions, as the bench's dispose does: whichever of the two asks second joins the first.</summary>
+    public Task EndSessionsAsync() => EndAsync(Sessions);
+
+    // A session manager's second dispose throws ObjectDisposedException on the gate its first one disposed, and would stand
+    // in for the error that ended a take: each is disposed once, whoever asks first.
+    private Task EndAsync(SessionManager sessions)
+    {
+        Lazy<Task> end;
+        lock (_ending)
+        {
+            if (!_ends.TryGetValue(sessions, out var asked))
+            {
+                asked = new Lazy<Task>(() => sessions.DisposeAsync().AsTask());
+                _ends.Add(sessions, asked);
+            }
+            end = asked;
+        }
+        return end.Value;
+    }
+
     public async ValueTask DisposeAsync()
     {
-        await Sessions.DisposeAsync();
+        await EndSessionsAsync();
         Journal.Dispose();
         try
         {

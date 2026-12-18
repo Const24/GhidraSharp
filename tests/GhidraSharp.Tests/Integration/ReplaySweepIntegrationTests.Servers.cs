@@ -262,8 +262,8 @@ public sealed partial class ReplaySweepIntegrationTests
             }
         }
 
-        // Its session manager's dispose cancels an open under way and kills every server it started.
-        public override async Task KillAsync(PlacedBench bench) => await bench.Sessions.DisposeAsync();
+        // Its session manager's end cancels an open under way and kills every server it started; the bench's own end joins it.
+        public override Task KillAsync(PlacedBench bench) => bench.EndSessionsAsync();
     }
 
     /// <summary>A bench's two kept JVMs, one for the live laps and one for the rebuild laps, and how many takes they served.</summary>

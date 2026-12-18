@@ -341,6 +341,18 @@ public sealed partial class ReplaySweepIntegrationTests
         await Assert.ThrowsAsync<StalledTakeException>(async () => await TakeAndReplayAsync("R8 T0", halves: new ColdHalves(), faults: await StallingAsync()));
     }
 
+    // i-once: a cold stall's kill ends its bench's sessions, and the bench's own end joins that end. A second dispose of the
+    // session manager would throw ObjectDisposedException, which would stand in for the stall as the row's error.
+    [Fact]
+    public async Task A_cold_stall_kill_and_its_bench_end_the_sessions_once()
+    {
+        var bench = new PlacedBench([0x90], "x86:LE:32:default", "0x1000", () => new GhidraServerOptions());
+
+        await new ColdHalves().KillAsync(bench);
+
+        Assert.Null(await Record.ExceptionAsync(async () => await bench.DisposeAsync()));
+    }
+
     // twin-own-jvms
     [Fact]
     public async Task A_twin_runs_on_JVMs_of_its_own()
