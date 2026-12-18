@@ -1735,7 +1735,7 @@ message CallArgument {
   // convention's rule and not a place the decompiler read. Empty with no storage.
   string storage_source = 8;
   // Where the value is the stack pointer the calling function had at its entry plus a constant: that constant, the offset in
-  // the caller's frame of what it points to, as Stack[-0x4] names it among the caller's locals. Unset otherwise.
+  // the caller's frame of what it points to, -0x4 for a pointer made four bytes below that stack pointer. Unset otherwise.
   optional sint64 frame_offset = 9;
 }
 

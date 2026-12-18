@@ -280,7 +280,7 @@ public sealed record CallArgument
 
     /// <summary>
     /// Where the value is the stack pointer the calling function had at its entry plus a constant: that constant, the offset
-    /// in the caller's frame of what it points to, as <c>Stack[-0x4]</c> names it among the caller's locals. <c>null</c>
+    /// in the caller's frame of what it points to, -4 for a pointer made four bytes below that stack pointer. <c>null</c>
     /// for any other value.
     /// </summary>
     public long? FrameOffset { get; init; }

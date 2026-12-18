@@ -28,8 +28,8 @@ public sealed partial class GraphTools
         "the decompiler's expression for it folds to a number from constants alone, through copies, casts, extensions, " +
         "arithmetic and bit operations. A value read from a register, memory, a call's result or the stack pointer is no " +
         "constant, so a pointer to a local never is one: frame_offset gives where in the caller's frame such a pointer " +
-        "points, as Stack[-0x4] names that local. For a constant, target_name and target_value say what is " +
-        "at that number read as an address: a small number in a program loaded at zero lands somewhere too, and " +
+        "points, from the stack pointer the caller had at its entry. For a constant, target_name and target_value say " +
+        "what is at that number read as an address: a small number in a program loaded at zero lands somewhere too, and " +
         "data_type says whether the decompiler takes it for a pointer. storage is where the call passes the argument, " +
         "as function full writes a parameter's: ECX:4, Stack[0x4]:4 from the called function's stack pointer at its " +
         "entry, ECX:4 (auto) for one the convention adds, as this. storage_source says what gives it: recorded, the " +

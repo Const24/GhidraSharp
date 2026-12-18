@@ -20,13 +20,18 @@ public sealed class CallArgumentsIntegrationTests
     private const string Unrecorded = "004010a0";
     private const string CallsTheUnrecorded = "004010b7";
     private const string CallsThroughAPointer = "004010de";
+    private const string CallsThroughMemory = "004010f9";
+    private const string CallsNoFunction = "00401112";
+    private const string NamesCdecl = "00401130";
 
     // A caller passing log a string and a number, then zero and log's own result, then one and a pointer to a local;
     // log adds its two stack arguments. Two leaves no call reaches store what ECX points at in a global, one adding a
     // global to it and the other saving EBX around it: a store the decompiler keeps, so the read of ECX stays. Three
     // callers each set EDX, which no convention here passes, before their call: to method, a __thiscall the program records
     // with this in ECX and a number on the stack; to unrecorded, whose signature the program does not record; and through
-    // a pointer the caller was given, which no analysis resolves.
+    // a pointer the caller was given, which no analysis resolves. Two more call through what the pointer they were given
+    // points at, and to an address the image does not reach, where no function starts; the last calls a function that
+    // names __cdecl and records no parameter.
     private static byte[] Image()
     {
         var image = new byte[0x4000];
@@ -67,6 +72,15 @@ public sealed class CallArgumentsIntegrationTests
         Put(0xD9, 0xBA, 0x05, 0, 0, 0);                  // MOV EDX,5
         Put(0xDE, 0xFF, 0xD0);                           // CALL EAX
         Put(0xE0, 0x83, 0xC4, 0x04, 0xC3);               // ADD ESP,4; RET
+        Put(0xF0, 0x8B, 0x44, 0x24, 0x04);               // MOV EAX,[ESP+4]
+        Put(0xF4, 0x68, 0x00, 0x40, 0x40, 0x00);         // PUSH 0x404000
+        Put(0xF9, 0xFF, 0x50, 0x04);                     // CALL dword ptr [EAX+4]
+        Put(0xFC, 0x83, 0xC4, 0x04, 0xC3);               // ADD ESP,4; RET
+        Put(0x110, 0x6A, 0x03, 0xE8, 0xE9, 0xEE, 0x0F, 0x00); // PUSH 3; CALL 0x500000
+        Put(0x117, 0x83, 0xC4, 0x04, 0xC3);              // ADD ESP,4; RET
+        Put(0x130, 0x8B, 0x44, 0x24, 0x04, 0xC3);        // names_cdecl: MOV EAX,[ESP+4]; RET
+        Put(0x140, 0x6A, 0x2B, 0xE8, 0xE9, 0xFF, 0xFF, 0xFF); // PUSH 0x2b; CALL names_cdecl
+        Put(0x147, 0x83, 0xC4, 0x04, 0xC3);              // ADD ESP,4; RET
         Put(0x3000, "hello\0"u8.ToArray());
         return image;
     }
@@ -97,12 +111,14 @@ public sealed class CallArgumentsIntegrationTests
                 createFunction(toAddr(0x401050L), "reads_ecx");
                 disassemble(toAddr(0x401060L));
                 createFunction(toAddr(0x401060L), "saves_ebx");
-                long[] entries = { 0x401070L, 0x401080L, 0x4010a0L, 0x4010b0L, 0x4010d0L };
-                String[] names = { "method", "calls_method", "unrecorded", "calls_unrecorded", "calls_through_a_pointer" };
+                long[] entries = { 0x401070L, 0x401080L, 0x4010a0L, 0x4010b0L, 0x4010d0L, 0x4010f0L, 0x401110L, 0x401130L, 0x401140L };
+                String[] names = { "method", "calls_method", "unrecorded", "calls_unrecorded", "calls_through_a_pointer",
+                    "calls_through_memory", "calls_no_function", "names_cdecl", "calls_names_cdecl" };
                 for (int i = 0; i < entries.length; i++) {
                     disassemble(toAddr(entries[i]));
                     createFunction(toAddr(entries[i]), names[i]);
                 }
+                getFunctionAt(toAddr(0x401130L)).setCallingConvention("__cdecl");
                 var method = getFunctionAt(toAddr(0x401070L));
                 method.setCallingConvention("__thiscall");
                 method.setReturnType(IntegerDataType.dataType, SourceType.USER_DEFINED);
@@ -200,6 +216,20 @@ public sealed class CallArgumentsIntegrationTests
         Assert.Equal((0x2AUL, "Stack[0x4]:4", ArgumentStorageSource.Convention), (argument.Constant!.Value, argument.Storage!, argument.StorageSource!.Value));
     }
 
+    // A function that names its convention and records no parameter: the place is that convention's, not the default's.
+    [Fact]
+    public async Task An_argument_to_a_function_that_names_its_convention_is_placed_by_that_convention()
+    {
+        await using var bench = await OpenAsync();
+
+        var read = await bench.ClientCallAsync(c => c.GetCallArgumentsAsync(NamesCdecl, ct: Ct));
+
+        var site = Assert.Single(read.Sites);
+        Assert.Equal("__cdecl", site.Convention);
+        var argument = Assert.Single(site.Arguments);
+        Assert.Equal((0x2BUL, "Stack[0x4]:4", ArgumentStorageSource.Convention), (argument.Constant!.Value, argument.Storage!, argument.StorageSource!.Value));
+    }
+
     // CALL EAX, through a pointer the caller was given: no analysis resolves it, so it is no recorded call of any function,
     // and it is asked by the address flow_gaps gives it at.
     [Fact]
@@ -207,7 +237,9 @@ public sealed class CallArgumentsIntegrationTests
     {
         await using var bench = await OpenAsync();
         var gaps = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ["unresolved_call_site"], ct: Ct);
-        Assert.Contains(CallsThroughAPointer, ((System.Collections.IEnumerable)ToolReply.Field(gaps, "sites")!).Cast<object>().Select(r => ToolReply.Field(r, "address")));
+        var unresolved = ((System.Collections.IEnumerable)ToolReply.Field(gaps, "sites")!).Cast<object>().Select(r => ToolReply.Field(r, "address")).ToList();
+        Assert.Contains(CallsThroughAPointer, unresolved);
+        Assert.Contains(CallsThroughMemory, unresolved);
 
         var read = await bench.ClientCallAsync(c => c.GetCallSiteArgumentsAsync(CallsThroughAPointer, ct: Ct));
 
@@ -221,6 +253,31 @@ public sealed class CallArgumentsIntegrationTests
         Assert.Equal(GraphTools.NoFunctionCalled, ToolReply.Field(reply, "signature_note"));
         var shown = ((System.Collections.IEnumerable)ToolReply.Field(Assert.Single(ToolReply.Items(reply)), "arguments")!).Cast<object>().Single();
         Assert.Equal(("Stack[0x4]:4", "convention"), ((string)ToolReply.Field(shown, "storage")!, (string)ToolReply.Field(shown, "storage_source")!));
+
+        var throughMemory = await bench.ClientCallAsync(c => c.GetCallSiteArgumentsAsync(CallsThroughMemory, ct: Ct));
+        Assert.Equal("", throughMemory.FunctionEntry);
+        var memorySite = Assert.Single(throughMemory.Sites);
+        Assert.Equal("__stdcall", memorySite.Convention);
+        var passed = Assert.Single(memorySite.Arguments);
+        Assert.Equal((0x404000UL, "Stack[0x4]:4", ArgumentStorageSource.Convention), (passed.Constant!.Value, passed.Storage!, passed.StorageSource!.Value));
+    }
+
+    // CALL 0x500000, where the image has no memory and no function starts: the decompiler has no signature for it, so the
+    // place is the default convention's.
+    [Fact]
+    public async Task A_call_to_an_address_where_no_function_starts_is_placed_by_the_default_convention()
+    {
+        await using var bench = await OpenAsync();
+
+        var reply = await GraphTools.CallArguments(bench.Sessions, bench.ProgramId, callSite: "0x" + CallsNoFunction, ct: Ct);
+
+        Assert.Equal((null, null), (ToolReply.Field(reply, "entry"), ToolReply.Field(reply, "function")));
+        Assert.Equal(GraphTools.NoFunctionCalled, ToolReply.Field(reply, "signature_note"));
+        var site = Assert.Single(ToolReply.Items(reply));
+        Assert.Equal("__stdcall", ToolReply.Field(site, "convention"));
+        var shown = ((System.Collections.IEnumerable)ToolReply.Field(site, "arguments")!).Cast<object>().Single();
+        Assert.Equal(("0x3", "Stack[0x4]:4", "convention"),
+            ((string)ToolReply.Field(shown, "constant")!, (string)ToolReply.Field(shown, "storage")!, (string)ToolReply.Field(shown, "storage_source")!));
     }
 
     // A direct call asked by its address reads as the same call asked through its function, and names the function.
