@@ -56,7 +56,9 @@ that loud: `Ping` answers a whole number, and a client asks for it before its fi
 a server whose number is lower or absent with `GhidraServerTooOldException`, at a start, through `Connect`
 and on a channel alike ([B52](docs/bridge/decisions.md)). **A change to what the proto sends raises the
 number in two places**, `WireRevisionGate.Revision` and `server/src/main/resources/wire-revision`, and
-`WireRevisionTests` is red until it does: the add-rpc skill has the step. One start fails a server from
+`WireRevisionTests` is red until it does: the add-rpc skill has the step. A revision no release has published yet
+stays as it is, since no released client or server speaks it: the change goes inside it, and only the test's pinned
+pair is pinned again to the proto. One start fails a server from
 before 0.8.0 earlier and by another name, the start that gives it no port: asked to pick one, such a server
 names the 0 it was given, and the start throws `InvalidOperationException` before any `Ping`
 ([B24](docs/bridge/decisions.md)).
