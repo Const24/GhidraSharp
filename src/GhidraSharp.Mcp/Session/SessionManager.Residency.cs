@@ -49,7 +49,7 @@ public sealed partial class SessionManager
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                RefuseOnceDisposed();
                 if (session.IsResident)
                 {
                     return;

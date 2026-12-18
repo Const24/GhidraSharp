@@ -40,7 +40,10 @@ public sealed partial class SessionManager(
     private int _separateCopies;
     // By the filter the server compared over; "" is the whole catalog, uncompared.
     private readonly Dictionary<string, Task<IReadOnlyList<GhidraLanguage>>> _languages = new(StringComparer.OrdinalIgnoreCase);
+    // Set under the gate, and read under it by every entry point.
     private bool _disposed;
+    private readonly Lock _ending = new();
+    private Task? _end;
 
     /// <summary>The persist store backing this manager.</summary>
     public PersistStore Store => store;
@@ -59,7 +62,7 @@ public sealed partial class SessionManager(
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                RefuseOnceDisposed();
                 if (!_byId.TryGetValue(programId, out var found))
                 {
                     throw new McpException(
@@ -111,6 +114,7 @@ public sealed partial class SessionManager(
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            RefuseOnceDisposed();
             if (!_byId.TryGetValue(programId, out var found))
             {
                 throw new McpException($"no program '{programId}' to close");
@@ -158,6 +162,7 @@ public sealed partial class SessionManager(
         _gate.Wait();
         try
         {
+            RefuseOnceDisposed();
             foreach (var session in _byId.Values)
             {
                 if (ReferenceEquals(session.Server, died.Server))
@@ -194,14 +199,24 @@ public sealed partial class SessionManager(
         var key = comparedFilter.Trim();
         // Once even under concurrent callers, so the fetch cannot run on any one caller's token: every
         // other caller waits on this same task. Only an answer is kept, or one failure lasts the process.
+        // Made under the gate, so a dispose that has begun sees every fetch it has to wait for.
         Task<IReadOnlyList<GhidraLanguage>>? fetch;
-        lock (_languagesGate)
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            if (!_languages.TryGetValue(key, out fetch))
+            RefuseOnceDisposed();
+            lock (_languagesGate)
             {
-                fetch = FetchLanguagesAsync(key, _stopping.Token);
-                _languages[key] = fetch;
+                if (!_languages.TryGetValue(key, out fetch))
+                {
+                    fetch = FetchLanguagesAsync(key, _stopping.Token);
+                    _languages[key] = fetch;
+                }
             }
+        }
+        finally
+        {
+            _gate.Release();
         }
         try
         {
@@ -244,6 +259,7 @@ public sealed partial class SessionManager(
         _gate.Wait();
         try
         {
+            RefuseOnceDisposed();
             foreach (var session in _byId.Values)
             {
                 session.NoticeDeath();
@@ -321,18 +337,33 @@ public sealed partial class SessionManager(
 
     private static string Short(string sha) => sha.Length >= 12 ? sha[..12] : sha;
 
-    /// <inheritdoc/>
-    public async ValueTask DisposeAsync()
+    // Called under the gate by every entry point: once a dispose has begun, a call that waited for the gate gets this
+    // rather than a gate or a token that went with the manager.
+    private void RefuseOnceDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    /// <summary>
+    /// Ends every program's JVM and waits for every start under way. Safe to call more than once, and at once from several
+    /// callers: the first call starts the end, and every call returns it.
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        // Started off this lock, as the end runs whatever the stop's cancel wakes.
+        lock (_ending)
+        {
+            _end ??= Task.Run(EndAsync);
+            return new ValueTask(_end);
+        }
+    }
+
+    // The gate and the stop are kept, not disposed: neither holds a handle here, and a call still queued on the gate
+    // takes it after the end and is refused as disposed, where a disposed gate failed it in the gate's own words.
+    private async Task EndAsync()
     {
         List<ProgramSession> open;
         List<Task> starting;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_disposed)
-            {
-                return;
-            }
             _disposed = true;
             _stopping.Cancel();
             open = [.. _byId.Values];
@@ -362,7 +393,5 @@ public sealed partial class SessionManager(
         {
             await DeleteCopyAsync(session, resuming: null).ConfigureAwait(false);
         }
-        _gate.Dispose();
-        _stopping.Dispose();
     }
 }

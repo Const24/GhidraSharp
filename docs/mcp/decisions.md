@@ -6489,3 +6489,30 @@ decompiled, and the call goes to a function.
   instruction that is no call is asked after a direct call, after a call through a register and after another
   instruction too, and names the instruction asked about: red at each with the engine stepping back from it through the
   instructions that fall into it, toward a call.
+
+## D240 — a session manager ends once, whoever disposes it, and a call after its end is refused naming it
+
+**Accepted.** `SessionManager.DisposeAsync` disposed its gate and its stop at its end. A second dispose, after the first or
+beside it, then threw `ObjectDisposedException` naming `System.Threading.SemaphoreSlim`, and so did every entry point that
+waited for the gate after the end, but `LanguagesAsync`, which read the stop's token with no look at the manager's state
+and threw that the token's source was disposed. `CloseAsync` did not look at the state either, and with the gate kept it
+would have answered that no such program was open.
+
+- **The first dispose makes the end, and every dispose returns it.** The end is made under a lock of its own and started off
+  it, since the stop's cancel runs whatever waits on it; a later or concurrent dispose gets the same task.
+- **The gate and the stop are kept.** Neither holds a handle here, and a call still queued on the gate takes it after the end
+  and is refused, where a disposed gate failed it in the gate's own words.
+- **Every entry point looks under the gate** and throws `ObjectDisposedException` naming the manager: the opens, the copies,
+  a lease, a close, `OpenSessions` and with it `PlacementOf`, `ExplainDeath`, and `LanguagesAsync`, which makes its fetch
+  under the gate too, so that an end that has begun waits for every fetch made before it.
+- **Two error rows of a sweep closed by this, with no code of their own.** A whole replay sweep (D216) at `e7a0b65` gave 4
+  error rows among 4019, and two of them, `C0 PB` and `C0 C8`, ended in that `SemaphoreSlim` exception; taken alone both
+  passed. The bench's rebuild at that commit disposed the session manager, deleted the store entry and then made the next
+  manager, and the bench's own end disposed the current one: a delete that threw left the old manager current, so the end
+  disposed it a second time, and that exception took the place of the delete's. What the delete met is not known from these
+  rows. The bench ends each manager once since `e206e95`, and with this entry a second dispose ends as the first.
+- **What holds it:** `SessionManagerDisposalTests`, with no JVM: a manager disposed twice, and by eight callers at once,
+  each dispose returning; and ten entry points after the end each refused naming the manager. Red on the code before this
+  with the `SemaphoreSlim` and token exceptions above, and with `CloseAsync`'s look alone taken out, its refusal that no
+  program was open. `ExplainDeath` takes the exception of a JVM that died, which no test makes without one, and shares the
+  look the others are held to.

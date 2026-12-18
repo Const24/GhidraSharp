@@ -35,7 +35,7 @@ public sealed partial class SessionManager
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                RefuseOnceDisposed();
                 if (_keyToId.TryGetValue(key, out var openId) && _byId.TryGetValue(openId, out var open))
                 {
                     open.NoticeDeath();
@@ -150,7 +150,7 @@ public sealed partial class SessionManager
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                RefuseOnceDisposed();
                 if (ResidentCount + _opening.Count + _resuming.Count >= maxOpen)
                 {
                     var victim = PickEvictable() ?? throw NoSlot();
@@ -272,7 +272,7 @@ public sealed partial class SessionManager
                 await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
                 try
                 {
-                    ObjectDisposedException.ThrowIf(_disposed, this);
+                    RefuseOnceDisposed();
                     return Register(key, sourcePath, copy.GprPath, name, opened, imported: null, server, writable: false, copy, copyId);
                 }
                 finally

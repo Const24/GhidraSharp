@@ -57,6 +57,8 @@ durable handle onto a scarce process.
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
+- The manager ends once: its first dispose makes the end and every dispose returns it. The gate outlives the end, and a call
+  that takes it after the end is refused as made on a disposed manager (D240).
 
 ## Two stores, and only one of them is disposable
 

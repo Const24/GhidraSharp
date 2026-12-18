@@ -53,7 +53,7 @@ public sealed partial class SessionManager
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                ObjectDisposedException.ThrowIf(_disposed, this);
+                RefuseOnceDisposed();
 
                 if (_keyToId.TryGetValue(key, out var openId) && _byId.TryGetValue(openId, out var open))
                 {

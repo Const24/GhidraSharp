@@ -1308,6 +1308,9 @@ below says what an older server answers, it is one that reports this client's wi
   `asImported` for working apart from them; a forced close that discarded any answers `closed, discarding` and their count,
   and the description says that callers share a program's unsaved work. A close that discarded nothing still answers
   `closed`. ([D236](docs/mcp/decisions.md))
+- The MCP server's session manager disposed a second time, or by two callers at once, threw `ObjectDisposedException` on a
+  lock its first dispose had disposed, and a call that reached it after its end was refused in that lock's words. Every
+  dispose returns the one end, and a call after it is refused naming the session manager. ([D240](docs/mcp/decisions.md))
 
 ### Under the hood
 
