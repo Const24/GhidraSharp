@@ -888,14 +888,14 @@ That holds for an import this server did not make and the journal has no line fo
 store, an entry you moved out, or a store you wiped: `prior_markup.unrecorded_import` says when and by whom, and
 `replay_markup` puts the markup back (D158).
 
-A program's JVM can die: out of memory, a crash, a kill from outside. What it held since the last save is gone. The next
-call through its id reopens the program from that save and fails once, saying how much went and why; repeat it if it still
-makes sense. `open_program` and `close_program` say the same in their reply, and `list_programs` keeps it under
-`last_jvm_death`. With nothing unsaved, the program just comes back. A call that never returns ends the same way: once the JVM
-has answered nothing for `--call-limit-seconds`, however many callers gave up and retried in that time, the server kills it and
-says which call was waiting. A queue of short calls does not add up to that, because each answer starts the count again. If a save was on
-its way when the JVM went,
-it may have landed, so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
+A program's JVM can die: out of memory, a crash, a kill from outside. What it held since the last save is gone. The next call
+through its id reopens the program from that save and fails once, saying how much went and why, and where the JVM's crash report
+is kept if it wrote one; repeat it if it still makes sense. `open_program` and `close_program` say the same in their reply, and
+`list_programs` keeps it under `last_jvm_death`, the report's path as `crash_report`. With nothing unsaved, the program just
+comes back. A call that never returns ends the same way: once the JVM has answered nothing for `--call-limit-seconds`, however
+many callers gave up and retried in that time, the server kills it and says which call was waiting. A queue of short calls does
+not add up to that, because each answer starts the count again. If a save was on its way when the JVM went, it may have landed,
+so the counts come as `edits_unknown` and `scripts_unknown` instead, and the edits are the thing to read.
 
 A project with part of its structure missing, as a killed import leaves one, is not deleted if it holds a program. It
 moves to `quarantine/` in the store, the next open re-imports, and `prior_markup` names the folder and why on every open until you take the

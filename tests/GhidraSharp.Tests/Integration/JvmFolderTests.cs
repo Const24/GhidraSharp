@@ -132,13 +132,16 @@ public sealed class JvmFolderTests
         };
 
         GhidraServerDiedException died;
-        await using (var server = await GhidraServer.StartAsync(options, Ct))
+        var server = await GhidraServer.StartAsync(options, Ct);
+        await using (server)
         {
             await server.Client.CreateProjectAsync(image, work, "prog", Sh2, ct: Ct);
             died = await Assert.ThrowsAsync<GhidraServerDiedException>(() => server.Client.RunScriptAsync(script, ct: Ct));
             Assert.Equal(server.OwnFolder, Path.GetDirectoryName(died.CrashReport));
         }
 
+        // The server names it too, after its dispose, which kept the folder for it.
+        Assert.Equal(died.CrashReport, server.CrashReport);
         Assert.Matches(@"^hs_err_pid\d+\.log$", Path.GetFileName(died.CrashReport));
         Assert.Contains($"Its crash report is kept at {died.CrashReport}.", died.Message, StringComparison.Ordinal);
         Assert.Contains("GhsCrashHere", await File.ReadAllTextAsync(died.CrashReport!, Ct), StringComparison.Ordinal);

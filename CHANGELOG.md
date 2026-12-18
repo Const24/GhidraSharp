@@ -613,8 +613,9 @@ below says what an older server answers, it is one that reports this client's wi
   with an `ImportReport` of what became of each.
 - **More about a program and its server:** `ProgramInfo` gains `Entry`, `CompilerSpec`, `RawImage`, `CreatedWith`,
   `InstructionCount` and `ImportReport`; `GhidraMemoryBlock` gains `FileBacked`, `Loaded` and `Overlay`; `GhidraServer` gains
-  `Info`, `Locate`, `DiesWithHost`, `CallGivenUp`, `ExitCode`, `LastOutput` and `KilledFor`, and `ProcessId`, the server JVM's
-  process id: the process that holds the lock on whatever project it has open. ([D53, D67](docs/mcp/decisions.md))
+  `Info`, `Locate`, `DiesWithHost`, `CallGivenUp`, `ExitCode`, `LastOutput` and `KilledFor`, `ProcessId`, the server JVM's
+  process id: the process that holds the lock on whatever project it has open, and `CrashReport`, the full path of the crash
+  report its JVM wrote, which stays readable after the dispose. ([D53, D67, D251](docs/mcp/decisions.md))
 - **`GhidraServer.LocateJava` says which java a start runs**, why that one (`JavaSource`: `JavaExe`, `JAVA_HOME`, the first on
   `PATH`, or none), and its version and architecture, read from the runtime's `release` file and the executable's header without
   running it. The launch runs what it finds. ([D97](docs/mcp/decisions.md))
@@ -775,10 +776,11 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_function` refused with `not_a_function`** keeps the code decoding made as an unsaved change, and its `notice` says no
   journal line holds it, so `replay_markup` does not put it back. ([D113, D119](docs/mcp/decisions.md))
 - **When a program's JVM dies, its caller is told.** After a death that took unsaved edits or script runs, the next call through
-  its id fails once (see What you have to change), saying how many edits and script runs went, the exit code and the JVM's last
-  output, and `open_program`, `close_program` and `list_programs` (`jvm_deaths`, `last_jvm_death`) report it. A damaged
-  project holding a program is moved to `<store-dir>/quarantine/` rather than deleted, and reported until you take the folder
-  away. ([D43, D44, D45, D50, D81](docs/mcp/decisions.md))
+  its id fails once (see What you have to change), saying how many edits and script runs went, the exit code, the JVM's last
+  output and, where it left one, the full path of its crash report, and `open_program`, `close_program` and `list_programs`
+  (`jvm_deaths`, `last_jvm_death`) report it, the report as `crash_report`. A damaged project holding a program is moved to
+  `<store-dir>/quarantine/` rather than deleted, and reported until you take the folder away.
+  ([D43, D44, D45, D50, D81, D251](docs/mcp/decisions.md))
 - **A program takes one write at a time,** so a line's place in the journal is the order the engine did things, and a cancel while
   waiting means the write never happens. ([D42](docs/mcp/decisions.md))
 - **`function` and `call_graph` answer `unattributed_call_refs` and `unresolved_call_sites`, and `survey_program` answers

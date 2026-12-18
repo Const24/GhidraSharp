@@ -49,7 +49,8 @@ durable handle onto a scarce process.
   dispose at zero leases, since the client call runs outside the lock (D12). A forced close is the
   exception, and only over edits: not over a read, nor a save or a script that has started while its caller waits (D77).
 - A JVM that died is not resident and takes no slot. The next call through the id brings it back, and if it held unsaved
-  work that call is refused once, saying what went. An open or a close takes that report in its reply (D44).
+  work that call is refused once, saying what went and where its crash report is kept. An open or a close takes that report
+  in its reply (D44, D251).
 - A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
   answer restarts the count and a cancel does not. A script or a run of `analyze` first in line has no limit: nothing is counted while
   one is the oldest call waiting, and it is sent only once an ordinary call has been answered (D47, D51, D138). A read a

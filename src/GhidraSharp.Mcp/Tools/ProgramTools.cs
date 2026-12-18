@@ -408,6 +408,7 @@ public sealed class ProgramTools
         scripts_lost = death.SaveOnItsWay ? (int?)null : death.ScriptsHeld,
         edits_unknown = death.SaveOnItsWay ? death.EditsHeld : (int?)null,
         scripts_unknown = death.SaveOnItsWay ? death.ScriptsHeld : (int?)null,
+        crash_report = death.CrashReport,
         last_output = lastOutput,
     };
 

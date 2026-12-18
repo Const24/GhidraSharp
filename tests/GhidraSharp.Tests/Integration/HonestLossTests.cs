@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -60,10 +62,10 @@ public sealed class HonestLossTests
         /// <summary>End the program's JVM from outside, with no warning to anything in this process.</summary>
         public void KillJvm() => Session.Server!.Kill();
 
-        public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null)
+        public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null, IReadOnlyList<string>? jvmArgs = null)
         {
             var server = RequireServer();
-            var options = new GhidraServerOptions { ArgFile = server.ArgFile, GhidraInstallDir = server.GhidraInstallDir, CallLimit = callLimit };
+            var options = new GhidraServerOptions { ArgFile = server.ArgFile, GhidraInstallDir = server.GhidraInstallDir, CallLimit = callLimit, JvmArgs = jvmArgs };
             var ct = TestContext.Current.CancellationToken;
             var root = Directory.CreateTempSubdirectory(prefix).FullName;
             var image = WriteImage(root, "image.bin");
@@ -359,6 +361,85 @@ public sealed class HonestLossTests
         Assert.NotEqual("closed", await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct));
 
         Assert.Empty(run.Sessions.OpenSessions());
+    }
+
+    // A JVM that died between calls left its crash report in its own folder, and only a death under a call named it: the
+    // next call, the open and the close said how it died with no word of the report, which the JVM's last output names by a
+    // path relative to where it ran, and list_programs kept none.
+    [Theory]
+    [InlineData("the next call")]
+    [InlineData("an open")]
+    [InlineData("a close")]
+    public async Task A_death_between_calls_names_the_crash_report_the_JVM_left_by_its_full_path(string toldBy)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_report_", writable: true);
+        await AnnotationTools.Comment(run.Sessions, run.Journal, run.Id, "1000", "gone with its JVM", "Plate", ct);
+        // Where a crash writes its report; the kill stands in for the crash, which the test after this one makes real.
+        var report = Path.Combine(run.Session.Server!.OwnFolder!, "hs_err_pid1.log");
+        await File.WriteAllTextAsync(report, "", ct);
+        run.KillJvm();
+        var told = $"Its crash report is kept at {report}.";
+
+        if (toldBy == "a close")
+        {
+            Assert.Contains(told, await ProgramTools.CloseProgram(run.Sessions, run.Id, ct: ct), StringComparison.Ordinal);
+            return;
+        }
+        if (toldBy == "an open")
+        {
+            var reopened = await ProgramTools.OpenProgram(run.Sessions, run.Journal, run.Image, writable: true, ct: ct);
+            Assert.Equal(report, Field(Field(reopened, "jvm_death")!, "crash_report"));
+        }
+        else
+        {
+            var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => ProgramTools.MemoryMap(run.Sessions, run.Id, ct));
+            Assert.Contains(told, refused.Message, StringComparison.Ordinal);
+        }
+        var row = Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(run.Sessions));
+        Assert.Equal(report, Field(Field(row, "last_jvm_death")!, "crash_report"));
+    }
+
+    // The positive control of the one above: a real crash, a fatal error at an exception a thread of a script throws after
+    // the script has answered, so the JVM dies between calls and writes its report where it runs.
+    [Fact]
+    public async Task A_JVM_that_crashes_between_calls_is_named_by_its_report_on_the_next_call()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync(
+            "ghs_loss_crash_", writable: true,
+            jvmArgs: ["-XX:+UnlockDiagnosticVMOptions", "-XX:AbortVMOnException=GhsCrashLater", "-XX:-CreateCoredumpOnCrash"]);
+        var server = run.Session.Server!;
+        var script = Path.Combine(run.Root, "CrashLater.java");
+        await File.WriteAllTextAsync(script, """
+            import ghidra.app.script.GhidraScript;
+
+            public class CrashLater extends GhidraScript {
+                static class GhsCrashLater extends RuntimeException {
+                }
+
+                @Override protected void run() throws Exception {
+                    new Thread(() -> {
+                        try { Thread.sleep(3000); } catch (InterruptedException e) { }
+                        throw new GhsCrashLater();
+                    }).start();
+                }
+            }
+            """, ct);
+        await ScriptTools.RunScript(run.Sessions, run.Journal, run.Id, scriptPath: script, ct: ct);
+        var gone = Stopwatch.StartNew();
+        while (!server.HasExited && gone.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            await Task.Delay(100, ct);
+        }
+        Assert.True(server.HasExited, "the JVM did not crash");
+
+        var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => ProgramTools.MemoryMap(run.Sessions, run.Id, ct));
+
+        var report = Path.Combine(server.OwnFolder!, $"hs_err_pid{server.ProcessId.ToString(CultureInfo.InvariantCulture)}.log");
+        Assert.Contains($"Its crash report is kept at {report}.", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("GhsCrashLater", await File.ReadAllTextAsync(report, ct), StringComparison.Ordinal);
+        Assert.Equal(report, server.CrashReport);
     }
 
     [Fact]

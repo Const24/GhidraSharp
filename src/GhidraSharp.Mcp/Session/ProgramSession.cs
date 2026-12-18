@@ -191,7 +191,8 @@ public sealed partial class ProgramSession
         }
         _deadServerNoticed = dead;
         JvmDeaths++;
-        var death = new JvmDeath(dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, ReferenceEquals(Volatile.Read(ref _saveSentTo), dead), dead.LastOutput);
+        var death = new JvmDeath(
+            dead.ExitCode, dead.KilledFor, _unsavedEdits, _unsavedScripts, ReferenceEquals(Volatile.Read(ref _saveSentTo), dead), dead.LastOutput, dead.CrashReport);
         LastDeath = death;
         NoteSaved();
         // A read-only JVM cannot save, so its going says nothing about any edit. Nothing lost means nothing
@@ -270,7 +271,8 @@ public sealed partial class ProgramSession
 /// <param name="ScriptsHeld">Script runs it had, likewise, whose changes are not recorded.</param>
 /// <param name="SaveOnItsWay">A save had been sent and not answered, so what it held may be in the project after all.</param>
 /// <param name="LastOutput">The last it printed, which is the only account of why.</param>
-public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, int ScriptsHeld, bool SaveOnItsWay, string LastOutput)
+/// <param name="CrashReport">The crash report it wrote, by its full path, or <c>null</c> if it wrote none (<see cref="GhidraServer.CrashReport"/>).</param>
+public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, int ScriptsHeld, bool SaveOnItsWay, string LastOutput, string? CrashReport)
 {
     internal bool LostAnything => EditsHeld > 0 || ScriptsHeld > 0;
 
@@ -291,10 +293,14 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
 
     private string LastWords => LastOutput.Length == 0 ? "" : $"\nIts last output:\n{LastOutput}";
 
+    // In the words a death under a call and a failed start use (GhidraServerDiedException), by the path the caller can read:
+    // the JVM's last output names the report relative to where it ran.
+    private string Report => CrashReport is null ? "" : $" Its crash report is kept at {CrashReport}.";
+
     /// <summary>What the next call hears, instead of running, once the program has been reopened.</summary>
     internal string ToldOnTheNextCall(string programId) =>
         $"'{programId}' was reopened from its last save, because its JVM died ({Why}) holding {Held}. " +
-        $"{Where} This call did not run, and can be repeated.{LastWords}";
+        $"{Where} This call did not run, and can be repeated.{Report}{LastWords}";
 
     /// <summary>What a caller hears when the call it is waiting on is what the JVM died under, beside how it died.</summary>
     internal string ToldOnTheCallItEnded(string programId) => LostAnything
@@ -303,7 +309,7 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
 
     /// <summary>What a caller hears on closing a program whose JVM had already died.</summary>
     internal string ToldOnClose =>
-        $"closed. Its JVM had already died ({Why}) holding {Held}. {Saved} Once open_program has opened it again, markup_history {Listed}";
+        $"closed. Its JVM had already died ({Why}) holding {Held}. {Saved} Once open_program has opened it again, markup_history {Listed}{Report}";
 }
 
 /// <summary>What a program's JVM holds that no save has reached, which every caller of the program shares.</summary>

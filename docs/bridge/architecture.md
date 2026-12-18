@@ -125,7 +125,8 @@ start asks as it ends, so `GhidraServer.StartAsync` refuses such a server itself
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
 `Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
 translates only the statuses whose raw form misleads; everything else keeps its status code. A client that
-`GhidraServer` started asks its process first, so a server that died says that, with its exit code and last output (B21).
+`GhidraServer` started asks its process first, so a server that died says that, with its exit code, last output and the crash
+report it left, which `GhidraServer.CrashReport` gives too (B21, B69, D251).
 Given `CallLimit`, the same client ends a server that answers nothing for that long while a call waits on it, because nothing
 else can, and with a script in line it first asks whether a script holds the engine (B22, B23, B27).
 

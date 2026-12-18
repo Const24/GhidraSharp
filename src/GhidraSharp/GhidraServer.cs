@@ -41,8 +41,12 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// <summary>The folder of this JVM's own in the launch folder, by its full path, or <c>null</c> where it has none.</summary>
     internal string? OwnFolder => _own?.Path;
 
-    /// <summary>The crash report this JVM wrote in its folder, by its full path, or <c>null</c>.</summary>
-    internal string? CrashReport => _own?.CrashReport;
+    /// <summary>
+    /// The crash report this JVM wrote, <c>hs_err_pid&lt;pid&gt;.log</c>, by its full path, or <c>null</c> if it wrote none in its
+    /// own folder in the launch folder. Stays readable after the JVM exits and after this object is disposed, which keeps a
+    /// folder that holds one, until a start removes the folder once it is seven days old.
+    /// </summary>
+    public string? CrashReport => _own?.CrashReport;
 
     /// <summary>The connected client for this server.</summary>
     public GhidraClient Client { get; }

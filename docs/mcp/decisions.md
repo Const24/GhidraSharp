@@ -6763,3 +6763,29 @@ left the entry in place, so no run had seen the second check fail.
   the fresh pairs' canaries and the twins taken meanwhile, 13 records each naming it, and the run stopped as three fresh
   pairs in a row failed before their first row.
 - **What holds it:** the mutant runs above, as D247's are held.
+
+## D251 — a JVM's death told after it happened names the crash report the JVM left, by its full path
+
+**Accepted (adds to D44's bullets on the next call and on an open and a close, and to B69's "The report is named" in
+[`../bridge/decisions.md`](../bridge/decisions.md), which named the report under a call and at a start alone).** A JVM that
+crashes between calls writes its report in its own folder as one that crashes under a call does (B69, B70), and the next
+call, the close and `list_programs` said nothing of it: `JvmDeath` held the exit code and the last output, whose words name
+the report by a path relative to where java ran, and `GhidraServer.CrashReport`, which the death under a call read, was
+internal. Measured on the code before this: a writable program with one edit, an `hs_err_pid1.log` put in its JVM's folder
+and the JVM killed; the next call's refusal and the close's reply named no report, and `open_program`'s `jvm_death` and
+`list_programs`' `last_jvm_death` had no field for one.
+
+- **`GhidraServer.CrashReport` is public,** beside `ExitCode`, `LastOutput` and `KilledFor`: the report in the JVM's own
+  folder by its full path, or null. It stays readable after the dispose, which keeps a folder that holds one.
+- **`JvmDeath` carries it,** read where the death is noticed, as the counts are. The next call's refusal and the close's reply
+  add `Its crash report is kept at <path>.`, the words of the death under a call and of a start that fails;
+  `open_program`'s `jvm_death` and `list_programs`' `last_jvm_death` carry `crash_report`. `close_program` answers in words
+  and has no field.
+- **The journal's `jvm_death` line is as it was.** It is a format in the field (D222), and a path to a file a start removes
+  once it is a week old is no record.
+- **What holds it:** `HonestLossTests`, with that planted report, for the next call, an open and a close, and
+  `list_programs` after the first two; and its positive control, a real crash between calls: a script's thread throws, after
+  the script has answered, an exception `-XX:AbortVMOnException` names, and the next call names the JVM's
+  `hs_err_pid<pid>.log` in its folder, which `GhidraServer.CrashReport` gives after the session's dispose of the dead server.
+  `JvmFolderTests` reads `CrashReport` after a dispose. Red on the code before this: the three refusals and replies with no
+  report, and `crash_report` absent.
