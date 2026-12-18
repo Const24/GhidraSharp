@@ -6570,3 +6570,28 @@ shows 50,000 whole.
   50,000 characters whose last row is the one before `next_start`, and `searched` as the server sent it; 1000 matches beside
   400 blocks, within it too; and 20 matches, all kept with the server's `next_start`. Red on the code before this with the
   sizes above, and with the rows' room not taken from the rest's, the two of 400 blocks.
+
+## D243 — `placementFrom` takes the context of the import it names, as it takes the language, the base and the plan
+
+**Accepted (amends D171, whose list of what is taken predates `context`; D177 and D212 stand).** D212 gave an import
+`context` and said it belongs with the language and the base, which D171 takes; the description of `placementFrom` said
+context is not taken. Measured on the code before this: a PowerPC VLE image imported with `vle` 1 everywhere, and another
+image of the same code opened with `placementFrom` naming it, came back with no `context`; and an ELF imported with `TMode`
+stated and nothing else could give it to no image, refused as an import that stated nothing to take.
+
+- **Context is taken where the call states none,** as the others are: what the call states wins, and an empty list takes
+  none, as an empty plan does. `placement_taken` names `context` when it was taken.
+- **A context range taken is checked against the image taking it,** as one stated is (D212) and as a plan's range is (D171):
+  one that holds none of the image's memory refuses the import, and nothing of that image is imported.
+- **An import that stated a context alone gives it.** The refusal of one that stated nothing names the four: `whose import
+  stated no languageId, baseAddress, memoryPlan or context`.
+- **The identity is unchanged** (D123): a context taken is the import the same context stated by hand names. As for any
+  field, a call that states none opens an image's first import whatever context that has, so an empty list given to an
+  image whose first import took a context opens that import.
+- Unpublished: `placementFrom` and `context` are new in this release.
+- **What holds it:** `ContextRegisterIntegrationTests` on the VLE image: another image placed from its import takes `vle`,
+  names `languageId`, `baseAddress` and `context` as taken, imports three instructions and decodes them as VLE, and a third
+  image given an empty list takes none and imports one; a range taken that holds none of an image placed at `0x1000`
+  refuses and leaves one entry in the store; and an ELF's `TMode` alone is taken. `ImportPlanIntegrationTests` reads the four
+  in the refusal. Red on the code before this: no context on the second image, no refusal at `0x1000`, the ELF's import
+  refused as giving nothing, and the refusal's three.

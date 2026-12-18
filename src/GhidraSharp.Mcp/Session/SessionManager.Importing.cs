@@ -401,7 +401,7 @@ public sealed partial class SessionManager
     /// </summary>
     /// <param name="programId">The program whose import is asked about.</param>
     /// <returns>The store key of that import, whose sha says whether it is of the same binary, and its placement.</returns>
-    /// <exception cref="McpException">The id names nothing here, or its import stated no language, base or memory plan.</exception>
+    /// <exception cref="McpException">The id names nothing here, or its import stated no language, base, memory plan or context.</exception>
     public (string Key, PersistStore.ImportSpec Placement) PlacementOf(string programId)
     {
         var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
@@ -410,11 +410,11 @@ public sealed partial class SessionManager
                 $"placementFrom names {programId}, which is no program open here and no entry of the store: list_programs " +
                 "and list_store give the ids there are");
         var placement = store.ReadImport(key);
-        return placement is { LanguageId: null, BaseAddress: null, MemoryPlan: null or { Count: 0 } }
+        return placement is { LanguageId: null, BaseAddress: null, MemoryPlan: null or { Count: 0 }, Context: null or { Count: 0 } }
             ? throw new McpException(
-                $"placementFrom names {programId}, whose import stated no languageId, baseAddress or memoryPlan: the loader " +
-                "placed it by what its file says, as it does a container, so there is nothing to take. State this image's own " +
-                "placement.")
+                $"placementFrom names {programId}, whose import stated no languageId, baseAddress, memoryPlan or context: the " +
+                "loader placed it by what its file says, as it does a container, so there is nothing to take. State this " +
+                "image's own placement.")
             : (key, placement);
     }
 

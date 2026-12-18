@@ -23,16 +23,37 @@ public sealed class ContextRegisterIntegrationTests
 
     private static readonly ContextEntry[] VleEverywhere = [new("vle", 1)];
 
+    private static PlacedBench Bench() => new(Image(), Vle, "0x0");
+
     // se_li r3,1; e_li r3,5; se_blr at 0, and at 0x10 two instructions of the plain set: li r3,1; blr.
-    private static PlacedBench Bench()
+    private static byte[] Image()
     {
         var image = new byte[0x20];
         byte[] vle = [0x48, 0x13, 0x70, 0x60, 0x00, 0x05, 0x00, 0x04];
         byte[] plain = [0x38, 0x60, 0x00, 0x01, 0x4E, 0x80, 0x00, 0x20];
         vle.CopyTo(image, 0);
         plain.CopyTo(image, 0x10);
-        return new PlacedBench(image, Vle, "0x0");
+        return image;
     }
+
+    // Another image of the same hardware: the same code, and a byte near the end that no walk reads, one for each image.
+    private static byte[] OtherImage(byte[] image, int fromEnd = 1)
+    {
+        image[^fromEnd] ^= 0xFF;
+        return image;
+    }
+
+    // Opened by a path of its own, with what the call names and nothing else.
+    private static async Task<object> OpenOtherAsync(
+        PlacedBench bench, byte[] image, string placementFrom, IReadOnlyList<ContextEntry>? context = null, string? baseAddress = null)
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("ghs_context_other_").FullName, "other.bin");
+        await File.WriteAllBytesAsync(path, image, Ct);
+        return await ProgramTools.OpenProgram(
+            bench.Sessions, bench.Journal, path, true, baseAddress: baseAddress, context: context, placementFrom: placementFrom, ct: Ct);
+    }
+
+    private static string[] Taken(object opened) => (string[])ToolReply.Field(ToolReply.Field(opened, "placement_taken")!, "parameters")!;
 
     private static Task<object> OpenAsync(PlacedBench bench, params ContextEntry[] context) =>
         bench.OpenAsync(open: (image, language, at) =>
@@ -210,6 +231,60 @@ public sealed class ContextRegisterIntegrationTests
         Assert.NotEqual(asLoaded, bench.ProgramId);
         Assert.Equal(["stmdb sp!,{r4,lr}", "bl 0x00010074", "same", "same"], [.. asArm, .. armInListing]);
         Assert.Equal(["ands r0,r2", "push {r1}", "same", "same"], [.. asThumb, .. thumbInListing]);
+    }
+
+    // A second image of the same hardware took the language, the base and the plan by placementFrom, and not the context,
+    // so its VLE code read as one plain branch (D243).
+    [Fact]
+    public async Task Another_image_takes_the_context_of_the_import_it_takes_its_placement_from()
+    {
+        await using var bench = Bench();
+        await OpenAsync(bench, VleEverywhere);
+        var first = bench.ProgramId;
+
+        var opened = await OpenOtherAsync(bench, OtherImage(Image()), first);
+
+        Assert.Equal([("vle", 1UL, null, null)], Context(opened));
+        Assert.Equal(["languageId", "baseAddress", "context"], Taken(opened));
+        Assert.Equal(3L, Instructions(opened));
+        var decoded = await NavigationTools.Decode(bench.Sessions, (string)ToolReply.Field(opened, "program_id")!, "0x0", 3, null, null, Ct);
+        Assert.Equal(InVle, ((IEnumerable<object>)ToolReply.Field(decoded, "instructions")!).Select(row => (string)ToolReply.Field(row, "text")!));
+
+        // An empty list takes none, as an empty plan does, and a third image reads as the plain set. Not the second: stating
+        // no context, an open of it is its first import's (D123).
+        var none = await OpenOtherAsync(bench, OtherImage(Image(), fromEnd: 2), first, context: []);
+        Assert.Null(Context(none));
+        Assert.Equal(["languageId", "baseAddress"], Taken(none));
+        Assert.Equal(1L, Instructions(none));
+    }
+
+    // A context range taken is checked against the image taking it, as a plan's ranges are: one that holds none of its
+    // memory refuses the import, and nothing of that image is imported.
+    [Fact]
+    public async Task A_context_range_taken_that_holds_none_of_the_image_taking_it_refuses_the_import()
+    {
+        await using var bench = Bench();
+        await OpenAsync(bench, new ContextEntry("vle", 1, "0x0", "0xf"));
+        var first = bench.ProgramId;
+
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => OpenOtherAsync(bench, OtherImage(Image()), first, baseAddress: "0x1000"));
+
+        Assert.Contains("no memory in", refused.Message, StringComparison.Ordinal);
+        Assert.Single(bench.Sessions.Store.Entries());
+    }
+
+    // A container's import that stated a context and nothing else was refused as one that stated nothing to take.
+    [Fact]
+    public async Task An_import_that_stated_a_context_alone_gives_it_to_another_image()
+    {
+        await using var bench = new PlacedBench(BatchExtractorIntegrationTests.ArmElf(), "", "");
+        await bench.OpenAsync(open: (image, _, _) =>
+            ProgramTools.OpenProgram(bench.Sessions, bench.Journal, image, true, context: [new ContextEntry("TMode", 1)], ct: Ct));
+
+        var opened = await OpenOtherAsync(bench, OtherImage(BatchExtractorIntegrationTests.ArmElf()), bench.ProgramId);
+
+        Assert.Equal(["context"], Taken(opened));
+        Assert.Equal([("TMode", 1UL, null, null)], Context(opened));
     }
 
     [Fact]

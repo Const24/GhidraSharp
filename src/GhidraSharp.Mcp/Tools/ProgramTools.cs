@@ -140,14 +140,15 @@ public sealed class ProgramTools
             "own. Needs the program in the store already.")]
         bool asImported = false,
         [Description(
-            "A program_id, open here or kept in the store, whose import's languageId, baseAddress and memoryPlan this open " +
-            "takes wherever it states none of its own: for another image of the same hardware, or another import of this " +
-            "one, without stating the plan again. What this call states wins, field by field, and an empty memoryPlan " +
-            "takes no plan. The base comes with the plan, whose ranges are addresses, though a base belongs to each image: " +
-            "state baseAddress where this image runs elsewhere. entryPoint, analyzerOptions and seedFile belong to each image " +
-            "and are not taken, nor is context. It is the same import as one stating those values by hand, and the reply " +
-            "says the language, base and plan it has, and under placement_taken which of them were taken, with a note when " +
-            "the base came from another image.")]
+            "A program_id, open here or kept in the store, whose import's languageId, baseAddress, memoryPlan and context " +
+            "this open takes wherever it states none of its own: for another image of the same hardware, or another import " +
+            "of this one, without stating the plan again. What this call states wins, field by field, and an empty " +
+            "memoryPlan or context takes none. The base comes with the plan, whose ranges are addresses, though a base " +
+            "belongs to each image: state baseAddress where this image runs elsewhere. A plan or a context range taken that " +
+            "misses this image refuses the import, as one stated does. entryPoint, analyzerOptions and seedFile belong to " +
+            "each image and are not taken. It is the same import as one stating those values by hand, and the reply says " +
+            "the language, base, plan and context it has, and under placement_taken which of them were taken, with a note " +
+            "when the base came from another image.")]
         string? placementFrom = null,
         CancellationToken ct = default)
     {
@@ -187,6 +188,11 @@ public sealed class ProgramTools
             if (memoryPlan is null && taken.MemoryPlan is not null)
             {
                 (memoryPlan, took) = (taken.MemoryPlan, [.. took, nameof(memoryPlan)]);
+            }
+            // Context decides how every byte decodes, and goes with the language and the base, not with one image (D212, D243).
+            if (context is null && taken.Context is not null)
+            {
+                (context, took) = (taken.Context, [.. took, nameof(context)]);
             }
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens

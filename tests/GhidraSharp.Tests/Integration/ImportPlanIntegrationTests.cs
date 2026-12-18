@@ -582,6 +582,8 @@ public sealed class ImportPlanIntegrationTests
         sibling[^1] ^= 0xFF;
         var nothing = await Assert.ThrowsAsync<McpException>(() => bench.OpenOtherAsync(sibling, placementFrom: container));
         Assert.Contains("nothing to take", nothing.Message, StringComparison.Ordinal);
+        // Each of the four it would have taken, context among them (D243).
+        Assert.Contains("stated no languageId, baseAddress, memoryPlan or context", nothing.Message, StringComparison.Ordinal);
     }
 
     // A plan taken is checked against the image that takes it, as one stated is: the range is named, and nothing is imported.
