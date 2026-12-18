@@ -567,6 +567,13 @@ A few are worth knowing about before you need them:
   under an index: `xrefs` has it where the program has memory at the address, and nothing has it where the program has
   none. Two things near that are rows: a local array under an index, on the stack pointer, and on a 64-bit target a table
   under a 32-bit index, with no base and the table's address as its `offset`.
+- **What a store writes, as a constructor's table at `this+0`** — a `write` row of `field_access` names the store's
+  instruction and not the value. `function` with `detail` `calls` on the same function gives it at that address: in
+  `data`, the row whose `from` holds the store's address has the value as its `to`, where analysis made a reference from
+  the store to an address the program has, as to a table, whether the store carries it, as x86's `MOV dword ptr
+  [ECX],imm32`, or an SH-2 literal pool load before it does; in `constants`, the number a store carries that is no such
+  address. A number loaded by another instruction is at neither: the `data` row from the load names the pool, and its
+  `value` is the number. `data_at` with `asType` `pointer` at the table plus an offset then reads a slot (D133, D234).
 - **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
   afterwards, and a processor's status or control register is the usual one. Code that raises the interrupt mask, does its
   work and puts the mask back decompiles to the work alone, with nothing marking the place, and the saved mask can read as a

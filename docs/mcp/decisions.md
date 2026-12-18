@@ -6334,3 +6334,25 @@ stack offsets worked out by hand.
   three callers sets before its call, named by no argument; and an instruction that is no call and an address inside one,
   refused. `CallArgumentsToolsTests` holds the reply's fields and the refusals of `callSite` beside `address` or
   `offset` and of neither, and `ToolsListTests` the option rule with `callSite` in it.
+
+## D234 — what a store writes is read by joining `field_access` and `function`'s `calls` at the store's instruction
+
+**Accepted (adds to D133, whose finding of a class's table from a constructor it answers by a read, with nothing built).**
+A field row asked for the slot a virtual call goes through, which takes the table a constructor stores at `this+0`.
+`field_access`' write row names the store's instruction and has no field for the value.
+
+- **Measured before any change, on two images written by hand,** each a constructor that stores a table's address at
+  `this+0`, beside one that stores a number at no address of the image: x86, an immediate stored by `MOV dword ptr
+  [ECX],imm32`; and SH-2, a value loaded from a literal pool by `mov.l @(disp,pc),r1` and stored by `mov.l r1,@r4`,
+  imported once with its code read-only under a memory plan and once as loaded. Each store is one write row of
+  `field_access`, at its instruction, base `ECX` or `r4`, offset 0, size 4; and `function` with `detail` `calls` lists the
+  table's address at the same instruction, in `data`, a row from the store to `00402000` on x86 and to `00002100` on SH-2
+  both ways, as analysis made a reference from the stored value. The number is in `constants` at the x86 store. On SH-2
+  the store has neither, and the `data` row from the load before it names the pool, its `value` the number.
+- **So the join answers the row.** `stored_constant` on a write row, the value the decompiler folded into the store, was
+  to be built only where the join failed on SH-2. A number loaded by another instruction is the one case the store's
+  instruction does not give, and the load's row gives it, one instruction back.
+- **No row calls a store a table** (D224): the join gives a value stored, and what it is stays the reader's to say.
+- **No tool of its own** (D133): the slot is then `data_at` with `asType` `pointer` at the table plus the offset.
+- **What holds it:** `StoredValueJoinTests` on both images, the x86 stores moved off their functions' entries, red with
+  `function`'s `calls` naming the entry for each row's instruction.
