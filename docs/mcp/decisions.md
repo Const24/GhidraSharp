@@ -6516,3 +6516,34 @@ would have answered that no such program was open.
   with the `SemaphoreSlim` and token exceptions above, and with `CloseAsync`'s look alone taken out, its refusal that no
   program was open. `ExplainDeath` takes the exception of a JVM that died, which no test makes without one, and shares the
   look the others are held to.
+
+## D241 — a call that leaves out what a tool or an entry needs is refused in the shape an unknown option is
+
+**Accepted (extends D229, whose refusal of an unknown option stands).** Measured on the server before this change: `listing`
+with `programId` alone answered `An error occurred invoking 'listing': ArgumentException: The arguments dictionary is missing a
+value for the required parameter 'address'. (Parameter 'arguments')`, the SDK's binder's words, naming neither what the tool
+takes nor the shape every other refusal of an option has; `listing` with no arguments named `programId` the same way, as the
+call filter skipped a call that gave none. Inside an entry nothing refused a field left out: under the options the tools
+bind with, a `memoryPlan` range with no `start` binds with a null start, a `define_struct` field with no `offset` at 0, and a
+`context` entry with no `value` as 0, and each such call went on to fail, where it failed, on something else.
+
+- **The same filter, the same shape.** After older spellings (D223) and unknown names, the filter refuses what the schema
+  lists as `required` and the call left out or gave as `null`, which binds no value either: `'listing' needs option
+  'address'; it takes programId, address, count, offset, limit`, `'listing' needs options 'programId' and 'address'; ...` for
+  a call with none, and inside an entry `'open_program' needs option 'start' in memoryPlan[0]; it takes name, start, size,
+  permissions, fileOffset, volatile there`. An unknown name is refused first, as it is the likelier mistake: `start` sent to
+  `listing` is refused naming `address`.
+- **It runs on a call with no arguments,** which the filter used to pass unread.
+- **An option by its exact name, an entry's field in any case,** as each binds (D229's reason): `Start` in a plan entry is
+  given.
+- **The schema says it already.** `tools/list` lists each entry's fields with no default as `required`, `name`, `start`,
+  `size` and `permissions` of a plan range, `register` and `value` of a context entry, and `offset` and `type` of a struct
+  field, as it lists a tool's options with none; the refusal reads that list, so a new entry needs nothing.
+- Not taken: the serializer's own check of a record's constructor parameters on the tools' options. The filter refuses before
+  anything binds, in the shape every refusal of an option has, and needs no second check behind it.
+- The refusal's words are no format (D222); the entries are unpublished, and 0.7.0 answered a missing option in the SDK's words.
+- **What holds it:** `ToolsListTests` over a real server process: every tool's every required option left out, and every tool
+  that needs one called with no arguments, each refused in these words, naming what it takes; a required option given as null; and
+  every entry the schema shows, the four above, each required field left out of the second entry of its list, refused naming
+  `[1]`, a field given as null refused, and one in another case given. Red on the code before this with the SDK's words for
+  the options and the program's own refusals for the entries; the rest of `ToolsListTests` stays green.

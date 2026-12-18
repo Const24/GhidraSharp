@@ -97,7 +97,7 @@ var mcp = builder.Services
     .WithRequestFilters(filters => filters
         .AddCallToolFilter(ExplainFailures)
         .AddCallToolFilter(CallProgress.Report)
-        .AddCallToolFilter(ToolOptions.RefuseUnknownNames)
+        .AddCallToolFilter(ToolOptions.HoldToSchema)
         .AddListToolsFilter(ToolOptions.AdvertiseClosedSchemas))
     .WithTools<ServerInfoTools>()
     .WithTools<ProgramTools>()

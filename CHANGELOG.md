@@ -1311,6 +1311,12 @@ below says what an older server answers, it is one that reports this client's wi
 - The MCP server's session manager disposed a second time, or by two callers at once, threw `ObjectDisposedException` on a
   lock its first dispose had disposed, and a call that reached it after its end was refused in that lock's words. Every
   dispose returns the one end, and a call after it is refused naming the session manager. ([D240](docs/mcp/decisions.md))
+- A call that left out an option the tool requires was answered in the MCP SDK's words, `ArgumentException: The arguments
+  dictionary is missing a value for the required parameter 'address'`. It is refused in the shape an option the tool does not
+  have is, naming what it left out and the options the tool takes: `'listing' needs option 'address'; it takes programId,
+  address, count, offset, limit`. So is a call that gives such an option as `null`, or no arguments at all, and an entry of
+  `memoryPlan`, `context` or `define_struct`'s `fields` that leaves out a field the schema lists as required, which was taken
+  with that field's default. ([D241](docs/mcp/decisions.md))
 
 ### Under the hood
 
@@ -1344,10 +1350,6 @@ below says what an older server answers, it is one that reports this client's wi
 - `find_values` and `find_bytes`, with `runs` or without, at their largest `limit` of 1000 can answer past the 50,000 characters
   a host shows whole, and the host then keeps the reply in a file. Until 0.8.1 ends such a reply where its size does, as the walks'
   replies end, pass a lower `limit`. ([D131](docs/mcp/decisions.md))
-- A call that leaves out an option the tool requires is still answered in the MCP SDK's own words, as `ArgumentException: The
-  arguments dictionary is missing a value for the required parameter 'address'`, and not in the shape an option the tool does
-  not have is refused in, which names the options it takes. Until 0.8.1 answers it in that shape, add the option the message
-  names as the required parameter. ([D229](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

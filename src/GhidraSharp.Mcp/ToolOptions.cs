@@ -11,28 +11,46 @@ namespace Const24.GhidraSharp.Mcp;
 internal static partial class ToolOptions
 {
     // The SDK binds an argument by its exact name and drops the rest, so `details: "full"` looked like a
-    // success and answered a question nobody asked.
-    public static McpRequestHandler<CallToolRequestParams, CallToolResult> RefuseUnknownNames(
+    // success and answered a question nobody asked. What a call left out, the SDK answered in its own words at the top level,
+    // and bound as the field's default inside an entry: a plan's range with no start (D241).
+    public static McpRequestHandler<CallToolRequestParams, CallToolResult> HoldToSchema(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         (context, ct) =>
         {
-            if (context.MatchedPrimitive is McpServerTool { ProtocolTool: var tool }
-                && context.Params?.Arguments is { Count: > 0 } given)
+            // A call with no arguments is held too: what it leaves out may be what the tool needs.
+            if (context.MatchedPrimitive is McpServerTool { ProtocolTool: var tool } && context.Params is { } call)
             {
-                var arguments = TakeOlderSpellings(tool.Name, given);
-                context.Params.Arguments = arguments;
+                var arguments = TakeOlderSpellings(tool.Name, call.Arguments ?? new Dictionary<string, JsonElement>());
+                if (call.Arguments is not null)
+                {
+                    call.Arguments = arguments;
+                }
                 var known = KnownNames(tool);
                 var unknown = arguments.Keys.Where(name => !known.Contains(name, StringComparer.Ordinal)).ToList();
                 if (unknown.Count > 0)
                 {
                     throw new McpException(Refusal(tool.Name, unknown, known, path: null));
                 }
-                var properties = tool.InputSchema.GetProperty("properties");
+                // Looked into only for a name the schema lists, so a schema without it is never read.
+                tool.InputSchema.TryGetProperty("properties", out var properties);
                 foreach (var (name, value) in arguments)
                 {
                     if (UnknownField(value, properties.GetProperty(name), name) is { } field)
                     {
                         throw new McpException(Refusal(tool.Name, [field.Name], field.Known, field.Path));
+                    }
+                }
+                // An option binds by its exact name, so it is looked for by it.
+                var missing = Missing(tool.InputSchema, name => arguments.TryGetValue(name, out var value) ? value : null);
+                if (missing.Count > 0)
+                {
+                    throw new McpException(MissingRefusal(tool.Name, missing, known, path: null));
+                }
+                foreach (var (name, value) in arguments)
+                {
+                    if (MissingField(value, properties.GetProperty(name), name) is { } field)
+                    {
+                        throw new McpException(MissingRefusal(tool.Name, field.Names, field.Known, field.Path));
                     }
                 }
             }
@@ -73,9 +91,61 @@ internal static partial class ToolOptions
         var names = unknown.Select(name => Nearest(name, known) is { Count: > 0 } nearest
             ? $"'{name}'{(path is null ? "" : $" in {path}")} (nearest: {string.Join(" and ", nearest.Select(n => $"'{n}'"))})"
             : $"'{name}'{(path is null ? "" : $" in {path}")}");
-        var takes = known.Count > 0 ? $"it takes {string.Join(", ", known)}" : "it takes none";
-        return $"'{tool}' has no option {string.Join(" or ", names)}; {takes}{(path is null ? "" : " there")}";
+        return $"'{tool}' has no option {string.Join(" or ", names)}; {Takes(known, path)}";
     }
+
+    // The same shape for what a call left out, naming all of it (D241).
+    private static string MissingRefusal(string tool, List<string> missing, List<string> known, string? path)
+    {
+        var names = missing.Select(name => $"'{name}'").ToList();
+        var listed = names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
+        return $"'{tool}' needs option{(names.Count == 1 ? "" : "s")} {listed}{(path is null ? "" : $" in {path}")}; {Takes(known, path)}";
+    }
+
+    private static string Takes(List<string> known, string? path) =>
+        $"{(known.Count > 0 ? $"it takes {string.Join(", ", known)}" : "it takes none")}{(path is null ? "" : " there")}";
+
+    // What a schema lists as required and the call left out, or gave as null, which binds no value either.
+    private static List<string> Missing(JsonElement schema, Func<string, JsonElement?> given) =>
+        schema.TryGetProperty("required", out var required)
+            ? [.. required.EnumerateArray()
+                .Select(name => name.GetString()!)
+                .Where(name => given(name) is null or { ValueKind: JsonValueKind.Null })]
+            : [];
+
+    // As UnknownField walks an entry, matching its fields in any case as the entry binds them.
+    private static (string Path, List<string> Names, List<string> Known)? MissingField(JsonElement value, JsonElement schema, string path)
+    {
+        if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out var items))
+        {
+            return value.EnumerateArray()
+                .Select((entry, i) => MissingField(entry, items, $"{path}[{i}]"))
+                .FirstOrDefault(field => field is not null);
+        }
+        if (value.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("properties", out var properties))
+        {
+            return null;
+        }
+        var missing = Missing(schema, name => FieldOf(value, name));
+        if (missing.Count > 0)
+        {
+            return (path, missing, [.. properties.EnumerateObject().Select(p => p.Name)]);
+        }
+        foreach (var field in value.EnumerateObject())
+        {
+            if (FieldOf(properties, field.Name) is { } fieldSchema && MissingField(field.Value, fieldSchema, $"{path}.{field.Name}") is { } inside)
+            {
+                return inside;
+            }
+        }
+        return null;
+    }
+
+    private static JsonElement? FieldOf(JsonElement entry, string name) =>
+        entry.EnumerateObject()
+            .Where(field => string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase))
+            .Select(field => (JsonElement?)field.Value)
+            .FirstOrDefault();
 
     /// <summary>
     /// The options of <paramref name="known"/> a caller who sent <paramref name="asked"/> most likely meant, in the first of
@@ -182,11 +252,7 @@ internal static partial class ToolOptions
         }
         foreach (var field in value.EnumerateObject())
         {
-            var match = properties.EnumerateObject()
-                .Where(property => string.Equals(property.Name, field.Name, StringComparison.OrdinalIgnoreCase))
-                .Select(property => (JsonElement?)property.Value)
-                .FirstOrDefault();
-            if (match is not { } fieldSchema)
+            if (FieldOf(properties, field.Name) is not { } fieldSchema)
             {
                 return (path, field.Name, [.. properties.EnumerateObject().Select(p => p.Name)]);
             }

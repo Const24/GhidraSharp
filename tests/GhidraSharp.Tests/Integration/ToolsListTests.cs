@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp;
 using ModelContextProtocol.Client;
@@ -508,6 +509,138 @@ public sealed class ToolsListTests
         Assert.Matches(
             @"^An error occurred invoking 'open_program': 'open_program' has no option 'file_offset' in memoryPlan\[0\] \(nearest: 'fileOffset'\); it takes [a-zA-Z, ]+ there$",
             Text(reply));
+    }
+
+    // A call that left out an option the tool needs was answered in the SDK's words, an ArgumentException naming a required
+    // parameter, and one with no arguments at all went past the check unread (D241).
+    [Fact]
+    public async Task Each_required_option_left_out_is_refused_in_the_shape_an_unknown_one_is()
+    {
+        await using var client = await StartAsync("--dangerously-allow-scripts");
+        var differing = new List<string>();
+        var asked = new List<string>();
+
+        foreach (var tool in await client.ListToolsAsync(cancellationToken: Ct))
+        {
+            var required = Required(tool.JsonSchema);
+            var takes = string.Join(", ", Properties(tool).EnumerateObject().Select(p => p.Name));
+            var calls = required
+                .Select(left => (Left: new List<string> { left }, Arguments: (Dictionary<string, object?>?)required
+                    .Where(name => name != left)
+                    .ToDictionary(name => name, name => (object?)Element(Sample(Properties(tool).GetProperty(name))))))
+                // And the call that gives no arguments at all.
+                .Append((Left: required, Arguments: (Dictionary<string, object?>?)null))
+                .Where(call => call.Left.Count > 0);
+            foreach (var (left, arguments) in calls)
+            {
+                var expected = $"An error occurred invoking '{tool.Name}': '{tool.Name}' needs option{(left.Count == 1 ? "" : "s")} " +
+                    $"{Joined(left)}; it takes {takes}";
+                var reply = await client.CallToolAsync(tool.Name, arguments, cancellationToken: Ct);
+                asked.Add($"{tool.Name}: {string.Join(" ", left)}");
+                if (reply.IsError != true || Text(reply) != expected)
+                {
+                    differing.Add($"{tool.Name} without {string.Join(" and ", left)}: {Text(reply)}");
+                }
+            }
+        }
+
+        Assert.Contains("listing: address", asked);
+        Assert.Contains("listing: programId address", asked);
+        Assert.True(differing.Count == 0, string.Join(Environment.NewLine, differing));
+    }
+
+    // A required option given as null binds no value either.
+    [Fact]
+    public async Task A_required_option_given_as_null_is_refused_as_left_out()
+    {
+        await using var client = await StartAsync();
+
+        var reply = await client.CallToolAsync(
+            "listing", new Dictionary<string, object?> { ["programId"] = "no_such_program", ["address"] = null }, cancellationToken: Ct);
+
+        Assert.True(reply.IsError);
+        Assert.Matches(@"^An error occurred invoking 'listing': 'listing' needs option 'address'; it takes [a-zA-Z, ]+$", Text(reply));
+    }
+
+    // An entry's field left out was bound as its default: a plan's range with no start was taken with none, a struct's
+    // field with no offset at 0, and a context entry with no value as 0 (D241).
+    [Fact]
+    public async Task Each_required_field_of_an_entry_left_out_is_refused_in_the_shape_an_unknown_one_is()
+    {
+        await using var client = await StartAsync();
+        var entries = (from tool in await client.ListToolsAsync(cancellationToken: Ct)
+                       from option in Properties(tool).EnumerateObject()
+                       where option.Value.TryGetProperty("items", out var items) && items.TryGetProperty("properties", out _)
+                       select (Tool: tool, Option: option.Name, Entry: option.Value.GetProperty("items"))).ToList();
+        // What each entry needs, as the schema shows a client, or the scan below read nothing.
+        Assert.Equal(
+            ["decode.context: register value", "define_struct.fields: offset type", "open_program.context: register value",
+             "open_program.memoryPlan: name start size permissions"],
+            entries.Select(e => $"{e.Tool.Name}.{e.Option}: {string.Join(" ", Required(e.Entry))}").Order(StringComparer.Ordinal));
+        var differing = new List<string>();
+
+        foreach (var (tool, option, entry) in entries)
+        {
+            var takes = string.Join(", ", entry.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+            foreach (var left in Required(entry))
+            {
+                // Second in its list, after an entry that has everything: the refusal names where it stands.
+                var partial = (JsonObject)Sample(entry)!;
+                partial.Remove(left);
+                var arguments = Required(tool.JsonSchema).ToDictionary(name => name, name => (object?)Element(Sample(Properties(tool).GetProperty(name))));
+                arguments[option] = Element(new JsonArray(Sample(entry), partial));
+                var expected = $"An error occurred invoking '{tool.Name}': '{tool.Name}' needs option '{left}' in {option}[1]; it takes {takes} there";
+
+                var reply = await client.CallToolAsync(tool.Name, arguments, cancellationToken: Ct);
+
+                if (reply.IsError != true || Text(reply) != expected)
+                {
+                    differing.Add($"{tool.Name}.{option} without {left}: {Text(reply)}");
+                }
+            }
+        }
+        Assert.True(differing.Count == 0, string.Join(Environment.NewLine, differing));
+
+        // A field given as null is left out too, and one in another case is given, as the entry binds it in any case: past
+        // the check, that call fails on the program it names.
+        Assert.Matches(
+            @"needs option 'start' in memoryPlan\[0\]; it takes",
+            Text(await client.CallToolAsync("open_program", OpenStatingAPlanEntry(""" "start": null, """), cancellationToken: Ct)));
+        var cased = Text(await client.CallToolAsync("open_program", OpenStatingAPlanEntry(""" "Start": "0x90000", """), cancellationToken: Ct));
+        Assert.DoesNotContain("needs option", cased, StringComparison.Ordinal);
+        Assert.Contains("no_such_program", cased, StringComparison.Ordinal);
+    }
+
+    private static Dictionary<string, object?> OpenStatingAPlanEntry(string start) => new()
+    {
+        ["program"] = "no_such_program",
+        ["memoryPlan"] = JsonElement.Parse($$"""[{"name": "mirror", {{start}} "size": "0x10", "permissions": "r"}]"""),
+    };
+
+    private static JsonElement Element(JsonNode? node) => JsonElement.Parse(node?.ToJsonString() ?? "null");
+
+    private static List<string> Required(JsonElement schema) =>
+        schema.TryGetProperty("required", out var required) ? [.. required.EnumerateArray().Select(name => name.GetString()!)] : [];
+
+    private static string Joined(List<string> names) =>
+        names.Count == 1 ? $"'{names[0]}'" : $"{string.Join(", ", names[..^1].Select(n => $"'{n}'"))} and '{names[^1]}'";
+
+    // A value of the type a schema names, which the check reads for being there and nothing more; an entry with every
+    // field it needs.
+    private static JsonNode? Sample(JsonElement schema)
+    {
+        var declared = schema.TryGetProperty("type", out var type)
+            ? type.ValueKind == JsonValueKind.Array ? type.EnumerateArray().Select(t => t.GetString()).FirstOrDefault(t => t != "null") : type.GetString()
+            : null;
+        return declared switch
+        {
+            "integer" or "number" => JsonValue.Create(1),
+            "boolean" => JsonValue.Create(true),
+            "array" => new JsonArray(Sample(schema.GetProperty("items"))),
+            "object" => new JsonObject(Required(schema).Select(name =>
+                KeyValuePair.Create(name, Sample(schema.GetProperty("properties").GetProperty(name))))),
+            _ => JsonValue.Create("no_such_program"),
+        };
     }
 
     [Fact]

@@ -416,7 +416,9 @@ by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D
 is one, and `0xdead` is always the address. A name several functions have is refused with their entries. `rename` takes a symbol's address
 or its current name in `address`, and refuses a value without `0x` that names both. `listing` reads from an address alone: a name that does
 not read as hex is refused, and one that does is read as an address. An option under a name the tool does not have is refused, and the
-refusal names the option nearest to it where one is near (D229).
+refusal names the option nearest to it where one is near (D229). A call that leaves out an option the tool needs, or gives it as `null`,
+is refused in the same shape, naming what it left out, and so is an entry of `memoryPlan`, `context` or `fields` that leaves out a field
+its schema lists as required (D241).
 
 A few are worth knowing about before you need them:
 

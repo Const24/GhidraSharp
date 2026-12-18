@@ -270,9 +270,11 @@ A JVM dying under a call is the filter's other job: the caller hears how it died
 what that cost the program (D45). A caller who has canceled gets no reply, so the report waits for the next call (D50).
 
 An option under a name the tool does not have is refused in the same filter chain, before the tool runs,
-with the names it does have, the one nearest the name given first (D38, D229). One filter holds all the tools to their
-schemas, so a new tool needs nothing. The same filter takes a name 0.7.0 published for an option as the name the schema
-lists, so a published spelling keeps binding while `tools/list` gives each option one name (D228).
+with the names it does have, the one nearest the name given first (D38, D229). After it, the filter refuses in the same shape
+an option or an entry's field the schema lists as required that the call left out or gave as null, a call with no arguments
+included (D241). One filter holds all the tools to their schemas, so a new tool needs nothing. The same filter takes a name
+0.7.0 published for an option as the name the schema lists, so a published spelling keeps binding while `tools/list` gives
+each option one name (D228).
 
 A call that came with a progress token gets a report every ten seconds from another filter, so a new tool needs nothing there
 either (D83). What an agent should know before its first call is sent at `initialize`, as the server's instructions.
