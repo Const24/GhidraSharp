@@ -4,17 +4,24 @@ using System.Security.Cryptography;
 namespace Const24.GhidraSharp.Tests;
 
 /// <summary>
-/// Whether the server build the integration tests start is of the sources the tree holds. <c>writeServerArgs</c> writes,
-/// beside the argfile, a line for each file the build is made from, its SHA-256 and its path; this recomputes the lines
-/// from the files, so a source changed since the build is caught by its content and a file time a checkout sets is not
-/// (D237).
+/// Whether a server build the integration tests start is of the sources the tree holds. <c>writeServerArgs</c> writes,
+/// beside the argfile, a line for each file the build is made from, its SHA-256 and its path, and <c>installDist</c> the
+/// same beside the dist; this recomputes the lines from the files, so a source changed since the build is caught by its
+/// content and a file time a checkout sets is not (D237, D248).
 /// </summary>
 internal static class ServerBuild
 {
-    /// <summary>What makes the build of the sources the tree holds again, the dist with it.</summary>
+    /// <summary>A build the tests start: the classes the argfile names, or the dist <c>installDist</c> lays.</summary>
+    public enum Built
+    {
+        ArgFile,
+        Dist,
+    }
+
+    /// <summary>What makes both builds of the sources the tree holds again.</summary>
     public const string Rebuild = "cd server && ./gradlew writeServerArgs installDist";
 
-    /// <summary>The record's name, beside the argfile in <c>server/build</c>.</summary>
+    /// <summary>The record's name, beside the argfile in <c>server/build</c> and beside the dist in <c>server/build/install</c>.</summary>
     public const string RecordName = "ghidrasharp-sources.sha256";
 
     // As build.gradle's serverSources has them: two folders taken whole, and the build file.
@@ -22,21 +29,23 @@ internal static class ServerBuild
 
     private const int Named = 3;
 
-    /// <summary>The record <c>writeServerArgs</c> wrote of the build under <paramref name="root"/>.</summary>
-    public static string RecordPath(string root) => Path.Combine(root, "server", "build", RecordName);
+    /// <summary>The record its task wrote of the build under <paramref name="root"/>.</summary>
+    public static string RecordPath(string root, Built built = Built.ArgFile) =>
+        Path.Combine([root, "server", "build", .. built == Built.Dist ? ["install"] : Array.Empty<string>(), RecordName]);
 
     /// <summary>Why the build under <paramref name="root"/> is not of the sources there, or <c>null</c> when it is.</summary>
-    public static string? Stale(string root)
+    public static string? Stale(string root, Built built = Built.ArgFile)
     {
-        var record = RecordPath(root);
+        var (folder, what) = built == Built.Dist ? ("server/build/install", "dist") : ("server/build", "server");
+        var record = RecordPath(root, built);
         if (!File.Exists(record))
         {
-            return $"server/build holds no {RecordName}, so nothing says what sources its server was built from; run `{Rebuild}`";
+            return $"{folder} holds no {RecordName}, so nothing says what sources its {what} was built from; run `{Rebuild}`";
         }
-        var built = Parse(File.ReadAllLines(record));
+        var recorded = Parse(File.ReadAllLines(record));
         var now = Hashes(root);
-        var differing = now.Keys.Union(built.Keys, StringComparer.Ordinal)
-            .Where(path => !now.TryGetValue(path, out var hash) || !built.TryGetValue(path, out var was) || hash != was)
+        var differing = now.Keys.Union(recorded.Keys, StringComparer.Ordinal)
+            .Where(path => !now.TryGetValue(path, out var hash) || !recorded.TryGetValue(path, out var was) || hash != was)
             .Order(StringComparer.Ordinal)
             .ToList();
         if (differing.Count == 0)
@@ -45,7 +54,7 @@ internal static class ServerBuild
         }
         var named = string.Join(", ", differing.Take(Named));
         var more = differing.Count > Named ? string.Create(CultureInfo.InvariantCulture, $" and {differing.Count - Named} more") : "";
-        return $"the server in server/build was built from other sources than the tree holds, differing in {named}{more}; " +
+        return $"the {what} in {folder} was built from other sources than the tree holds, differing in {named}{more}; " +
             $"run `{Rebuild}`";
     }
 

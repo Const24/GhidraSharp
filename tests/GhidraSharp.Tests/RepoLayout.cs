@@ -38,8 +38,31 @@ internal static class RepoLayout
         }
     }
 
-    // Once a run: the build under test does not change while it runs.
+    /// <summary>
+    /// The server's dist as <c>server/gradlew installDist</c> lays it, if the repo is present. Where it holds <c>lib/</c>, a
+    /// dist that is not of the sources the tree holds fails the test that asks, as the argfile's build does (D248).
+    /// </summary>
+    public static string? Dist
+    {
+        get
+        {
+            if (Root is null)
+            {
+                return null;
+            }
+            var dist = Path.Combine(Root, "server", "build", "install", "ghidrasharp-server");
+            if (Directory.Exists(Path.Combine(dist, "lib")) && StaleDist.Value is { } stale)
+            {
+                Assert.Fail(stale);
+            }
+            return dist;
+        }
+    }
+
+    // Once a run: the builds under test do not change while it runs.
     private static readonly Lazy<string?> StaleBuild = new(() => ServerBuild.Stale(Root!));
+
+    private static readonly Lazy<string?> StaleDist = new(() => ServerBuild.Stale(Root!, ServerBuild.Built.Dist));
 
     /// <summary>
     /// The MCP server as its project builds it, in this test run's configuration: the copy beside the test assembly

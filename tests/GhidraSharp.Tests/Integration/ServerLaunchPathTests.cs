@@ -95,7 +95,7 @@ public sealed class ServerLaunchPathTests
 
         public Scene(bool underTheTests = false)
         {
-            var dist = RepoLayout.Root is { } repo ? Path.Combine(repo, "server", "build", "install", "ghidrasharp-server") : null;
+            var dist = RepoLayout.Dist;
             var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
             Prerequisite.Require(
                 !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))

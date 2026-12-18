@@ -6703,3 +6703,26 @@ twins and 6 canaries each equal to the take beside it.
   reverted, on `ObjectDisposedException`.
 - **What holds it:** the mutant runs above, as D232's harness mutants are held; `ReplaySweepIntegrationTests`' test of a
   cold stall's single end, which starts no JVM.
+
+## D248 — the tests that start the installed dist refuse one that is not of the sources the tree holds
+
+**Accepted (amends D237, whose check guarded the argfile's build alone; D165's check of a dist at pack time stands).**
+D237's record is of the classes `writeServerArgs` compiled, and the tests that start the source build check it. Two classes
+start the dist `installDist` lays instead, `ServerLaunchPathTests` and, through the tool it packs, `ToolPackageTests`, and
+neither checked anything but that the dist was there: after a source edit and `writeServerArgs` alone, or an edit not
+committed, which the pack's check by commit does not see, they ran the dist of before it with nothing said.
+
+- **`installDist` writes the same record beside the dist,** `build/install/ghidrasharp-sources.sha256`, outside the folder
+  the packages take, so none carries it. It is never up to date either: an edit that compiles to the same classes leaves
+  the jar, and the installed files, as they were.
+- **A test that asks for the dist recomputes its record,** through `RepoLayout.Dist`, as `RepoLayout.ArgFile` does for the
+  source build, and fails, strict or not, naming which build: `the dist in server/build/install was built from other
+  sources than the tree holds`, or that `server/build/install` holds no record. One command makes both builds again and
+  both refusals name it, `cd server && ./gradlew writeServerArgs installDist`.
+- Rejected: saying in `CLAUDE.md` which build the check guards. A rule a reader keeps by attention leaves the defect D237
+  fixed in the other build.
+- **What holds it:** `ServerBuildTests`, each case on a copy of the sources and of one build's record alone: an edited file,
+  an added and a deleted one named for each build, and a missing record named for its build. Red with the dist's check
+  reading the argfile's record, which the copy for the dist lacks. A server source edited with no rebuild: the four tests
+  of `ServerLaunchPathTests` passed on the stale dist with the dist taken unchecked, and each failed with the dist's
+  refusal naming the file with it checked; the source put back, they passed.

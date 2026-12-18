@@ -85,7 +85,10 @@ cd server && ./gradlew test
 - `ToolPackageTests` needs what `PublishedCopyTests` does, and the dist the tool packs,
   `server/build/install/ghidrasharp-server/`, which `cd server && ./gradlew installDist` builds. A pack
   refuses a dist built before the last commit under `server/` or `proto/`, so run it again after one. The
-  three classes that pack need `git` on `PATH`, which a pack asks for that commit.
+  three classes that pack need `git` on `PATH`, which a pack asks for that commit. `installDist` records the dist's
+  sources beside it as `writeServerArgs` records the argfile's, and a test that starts the installed dist, this one and
+  `ServerLaunchPathTests`, fails on a dist whose sources differ, a change not committed among them; one command makes both
+  builds again, `cd server && ./gradlew writeServerArgs installDist` ([D248](docs/mcp/decisions.md)).
 - `ReleasedOlderServerTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and `GHIDRASHARP_V070_SERVER_DIR`, the
   unzipped `ghidrasharp-server` of release 0.7.0: the folder holding `lib/`, from that release's zip or
   from `installDist` at tag `v0.7.0`.

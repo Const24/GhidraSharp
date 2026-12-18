@@ -189,6 +189,19 @@ tasks.register('writeServerArgs') {
     }
 }
 
+// The dist's own record of what it is built from, the same lines, beside the dist and not in it, so no package carries it:
+// the tests that start the installed dist refuse one whose sources have changed since, as they refuse the argfile's build
+// (docs/mcp/decisions.md, D248). Never up to date either: a source edit that compiles to the same classes leaves the jar,
+// and with it the installed files, as they were.
+tasks.named('installDist') {
+    def distSourcesOut = layout.buildDirectory.file('install/ghidrasharp-sources.sha256')
+    outputs.file(distSourcesOut)
+    outputs.upToDateWhen { false }
+    doLast {
+        distSourcesOut.get().asFile.setText(sourcesManifest(), 'UTF-8')
+    }
+}
+
 // What `dotnet publish` of the MCP server runs, with the publish folder in GHIDRASHARP_PUBLISH_DIR: the
 // distribution plus an argfile naming those copies, so nothing in this tree stays on the classpath and
 // rebuilding it cannot change the server under an open session (docs/mcp/decisions.md, D29). The folder comes

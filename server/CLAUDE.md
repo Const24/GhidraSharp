@@ -23,7 +23,8 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   own last install, and refuses a non-empty folder with no `lib/`, which is not one. The jar's manifest names
   the commit this folder and `proto/` last changed at, as `Server-Sources-Commit`, and a `dotnet pack` refuses
   a dist whose jar names another than git gives: after a commit here, `installDist` again before a pack or
-  the tests that pack ([D165](../docs/mcp/decisions.md)).
+  the tests that pack ([D165](../docs/mcp/decisions.md)). It writes the sources record beside the dist, in
+  `build/install/`, and the tests that start the dist refuse one whose sources differ ([D248](../docs/mcp/decisions.md)).
 - **Ghidra's jars are on the main classpath only, never the test set**, so the Gradle tests run no Ghidra
   code; they still compile against it, and need the install above.
 - **Protobuf is a pair.** C# `Google.Protobuf` 3.36.x and Java `protobuf-java` 4.36.x are one protobuf

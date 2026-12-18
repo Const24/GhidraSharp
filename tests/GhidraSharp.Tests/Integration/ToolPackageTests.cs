@@ -31,7 +31,7 @@ public sealed class ToolPackageTests
         // folder before would ride into the package: the server an earlier publish left in the default one, whose
         // argfile names this machine's Ghidra, or a file of an older build.
         var (repo, project, ghidra) = PublishedCopyTests.RequireBuiltCheckout();
-        var dist = RequireDist(repo);
+        var dist = RequireDist();
         string[] thisMachine = [repo, ghidra, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)];
         const string leftBehind = "left-by-an-older-build.txt";
         var defaultFolder = Path.Combine(project, "bin", Configuration, "net10.0", "publish");
@@ -131,7 +131,7 @@ public sealed class ToolPackageTests
     public async Task A_pack_with_no_build_under_a_version_the_build_was_not_of_is_refused(string projectFolder)
     {
         var (repo, _, _) = PublishedCopyTests.RequireBuiltCheckout();
-        RequireDist(repo);
+        RequireDist();
 
         var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
         try
@@ -159,7 +159,7 @@ public sealed class ToolPackageTests
     public async Task A_pack_through_msbuild_is_refused_rather_than_carry_the_server_its_own_publish_lays_down()
     {
         var (repo, project, _) = PublishedCopyTests.RequireBuiltCheckout();
-        RequireDist(repo);
+        RequireDist();
 
         var feed = Directory.CreateTempSubdirectory("ghs_pack_").FullName;
         try
@@ -184,7 +184,7 @@ public sealed class ToolPackageTests
     public async Task A_tool_installed_from_its_package_runs_a_program_on_the_server_beside_its_dll_unless_another_is_named()
     {
         var (repo, project, ghidra) = PublishedCopyTests.RequireBuiltCheckout();
-        RequireDist(repo);
+        RequireDist();
 
         var work = Directory.CreateTempSubdirectory("ghs_tool_").FullName;
         // The tool, its Ghidra and the run's files under a folder no ANSI code page writes, as all of them are under a
@@ -261,7 +261,7 @@ public sealed class ToolPackageTests
     public async Task A_candidate_packed_with_a_version_suffix_installs_and_reports_itself_under_the_suffixed_version_and_its_commit()
     {
         var (repo, project, ghidra) = PublishedCopyTests.RequireBuiltCheckout();
-        RequireDist(repo);
+        RequireDist();
         Prerequisite.Require(CommandLine.IsAvailable("git"), "git is not on PATH: the test reads the commit the candidate is packed from");
 
         var work = Directory.CreateTempSubdirectory("ghs_candidate_").FullName;
@@ -295,11 +295,13 @@ public sealed class ToolPackageTests
         }
     }
 
-    private static string RequireDist(string repo)
+    // The installed dist, refused where it is not of the sources the tree holds (D248), as the pack refuses one of another
+    // commit (D165).
+    private static string RequireDist()
     {
-        var dist = Path.Combine(repo, "server", "build", "install", "ghidrasharp-server");
-        Prerequisite.Require(Directory.Exists(Path.Combine(dist, "lib")), "run `./gradlew installDist` in server/: the tool packs that dist");
-        return dist;
+        var dist = RepoLayout.Dist;
+        Prerequisite.Require(dist is not null && Directory.Exists(Path.Combine(dist, "lib")), "run `./gradlew installDist` in server/: the tool packs that dist");
+        return dist!;
     }
 
     // --no-build: the pack reuses the build this suite already ran from.
