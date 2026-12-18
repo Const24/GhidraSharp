@@ -239,6 +239,11 @@ Four more things only you can know, all part of the import's identity, so one th
     address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
     routine that feeds a register forever decompiles to an empty loop. With the register's range volatile the write is kept.
   - `memory_map` says `volatile` on each block.
+  - **Read `memory_map` after the import.** It gives each block the plan made with its size, its permissions and whether
+    it holds bytes of the file (`file_backed`), so a range stated at the wrong size shows there before anything is built
+    on it, and `verify_image` says whether every byte of the file reads back where the import put it. No byte of the file
+    is left outside a block: a range over the image cuts the loader's block, and the bytes around it keep blocks of their
+    own. A plan found wrong is a new import, below (D238).
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after

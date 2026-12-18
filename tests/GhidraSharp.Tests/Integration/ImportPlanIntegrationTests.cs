@@ -151,6 +151,13 @@ public sealed class ImportPlanIntegrationTests
         Assert.Equal((true, false, true), (code.Read, code.Write, code.Execute));
         var rest = Assert.Single(blocks, b => b.Start == "00002050");
         Assert.True(rest.Write, "the rest of the image keeps what it had");
+
+        // No byte of the file is left outside a block: the range cut the loader's one in two, and verify_image reads the
+        // whole file back where the import put it (D238).
+        Assert.Equal((ulong)Sh2Image.Build().Length, code.Size + rest.Size);
+        var verified = await ProgramTools.VerifyImage(bench.Sessions, bench.ProgramId, Ct);
+        Assert.Equal("matched", ToolReply.Field(verified, "verdict"));
+        Assert.Equal(Sh2Image.Build().Length, (long)ToolReply.Field(ToolReply.Field(verified, "bytes")!, "mapped_bytes")!);
     }
 
     [Fact]

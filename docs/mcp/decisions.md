@@ -6446,3 +6446,26 @@ rebuild ran the tests on the classes from before it.
   added or taken away is named; red with the comparison taken out and with a check of file times in its place. A file
   under `server/src/main` edited with no rebuild failed each test of `StartupIdentityTests` with the refusal, strict and
   not; checked out again, and rebuilt with the edit, it passed.
+
+## D238 — what a memory plan placed is read back through `memory_map` after the import, with no field of its own
+
+**Accepted (D128 and D171 stand).** A field row: an import took a RAM window of 512 KB where 640 were meant, and the plan
+could not be corrected after the import. The plan at import, its refusals and a corrected import beside the first are
+built (D128, D171); what was left was whether the import should say what it placed against the file.
+
+- **What the import placed is read back already.** `memory_map` gives each block its start, end, size, permissions,
+  `initialized` and `file_backed`, so a window stated at the wrong size is a block of that size there, and `verify_image`
+  reads every byte of the file back where the import put it and says how many it mapped.
+- **A raw import leaves no byte of the file outside a block,** so a count of such bytes would be 0 on every raw import. A
+  range over the image splits the loader's one block of the file and leaves the bytes around it in blocks of their own; a
+  range with no `fileOffset` adds a window with no bytes, and one with a `fileOffset` maps those bytes of the file again.
+- **No new field.** `using.md` says, beside `memoryPlan`, to read `memory_map` after the import; a plan found wrong is a new
+  import with the corrected plan (D128), and a second image takes a plan by `placementFrom` (D171).
+- Rejected: saying what size a block should have, from the image or the language. What a window is, is the caller's to
+  state (D224).
+- Rejected: editing blocks after the import (D128).
+- **What holds it:** `ImportPlanIntegrationTests`. A range on the image takes its permissions there, the rest of the image
+  stays in a block of its own, the two hold the whole file, and `verify_image` reads it back `matched` with every byte
+  mapped: red with the split made to drop the image's last 16 bytes, which the test's earlier asserts let through. A range
+  with no file offset is a window with no bytes, and one with an offset reads the file's bytes there; a range that fits
+  nothing refuses the import and leaves room for the corrected one.
