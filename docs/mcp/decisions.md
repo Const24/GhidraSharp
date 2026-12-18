@@ -6679,3 +6679,27 @@ wrong for a variable that names the check's input: `GHIDRASHARP_REPLAY_SWEEP_COM
 - **What holds it:** `PrerequisiteTests` runs both checks with their variable unset and reads each skip naming what its
   variable names, with no `=1` in it: red with the overload's words put back to the old ones, and with the retake's check
   calling the old overload.
+
+## D247 — the replay sweep's rebuild holds itself to importing, so a harness step it skips fails every take
+
+**Accepted (adds to D232's bullet "What holds it", whose harness mutants reached the cold twins as well as the kept rows).**
+A rebuild is one step of the bench that both modes share: a cold row, a kept row and its cold twin each end their live
+half, delete the store entry and open the image again. A mutant of that step changes them alike, so the inline twins agree
+with the rows they stand beside, and the row records differ only against another run's. Measured on the bench before this,
+with the store entry's delete skipped: a kept list run of the 25 named rows passed, its 28 rows breaking nothing, its 25
+twins and 6 canaries each equal to the take beside it.
+
+- **The rebuild's invariant is its own.** The entry is gone before the open, and the open's reply says it imported;
+  else the rebuild throws, naming which, and the take is an error row. An open of the live program, or of an entry left in
+  place, would replay on what live left.
+- **So a harness mutant of the rebuild fails every take.** The same list run with the delete skipped, and with the
+  rebuild reusing the live program, its sessions not ended and no new ones made, each gave 25 error rows of 25 cold, each
+  naming the entry still there; kept, every take erred, the canaries' cold references, the fresh pairs' canaries and the
+  twins taken meanwhile, and the run stopped as three fresh pairs in a row failed before their first row. Unmutated, the
+  kept list run passed, 25 twins and 6 canaries equal.
+- **The bench's own guard on a second dispose goes.** It ended each session manager once because a second dispose threw;
+  since D240 every dispose returns the manager's one end, and the bench disposes it as any caller does. The guard's test,
+  a cold stall's kill and the bench's end, stays, and now holds D240 through the bench: red with D240's single end
+  reverted, on `ObjectDisposedException`.
+- **What holds it:** the mutant runs above, as D232's harness mutants are held; `ReplaySweepIntegrationTests`' test of a
+  cold stall's single end, which starts no JVM.

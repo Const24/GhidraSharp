@@ -17,8 +17,6 @@ internal sealed class PlacedBench : IAsyncDisposable
     private readonly PersistStore _store;
     private readonly string _language;
     private readonly string _placedAt;
-    private readonly Lock _ending = new();
-    private readonly Dictionary<SessionManager, Lazy<Task>> _ends = [];
 
     // The options are each session manager's, the first's and each rebuild's, so that each half can run on servers of its
     // own: a real engine started for each unless given.
@@ -65,21 +63,35 @@ internal sealed class PlacedBench : IAsyncDisposable
         return opened;
     }
 
-    /// <summary>The store entry deleted by hand, as a store goes, and the image opened again from what the journal kept.</summary>
+    /// <summary>
+    /// The store entry deleted by hand, as a store goes, and the image imported again, with what the journal kept; a rebuild
+    /// that finds the entry still there, or whose open imports nothing, throws, so that a step it skips fails every take.
+    /// </summary>
     /// <param name="released">Called once the sessions that held the program are gone and before the entry is deleted.</param>
     public async Task<object> RebuildAsync(Func<Task>? released = null)
     {
         // The next sessions first, so that whatever fails from here, the last ones' end included, leaves a bench its dispose can end.
         var last = Sessions;
         Sessions = NewSessions();
-        await EndAsync(last);
+        await last.DisposeAsync();
         if (released is not null)
         {
             await released();
         }
-        Directory.Delete(_store.DirectoryFor(Sha), recursive: true);
+        var entry = _store.DirectoryFor(Sha);
+        Directory.Delete(entry, recursive: true);
+        // Its own invariant: an open of the live program, or of the entry left in place, replays on what live left, and in a
+        // differential over this shared step a row and its cold twin would agree on it (D247).
+        if (Directory.Exists(entry))
+        {
+            throw new InvalidOperationException($"The rebuild found the store entry {entry} there after its delete, so its open would import nothing");
+        }
         var opened = await ProgramTools.OpenProgram(Sessions, Journal, Image, writable: true, ct: Ct);
         ProgramId = (string)ToolReply.Field(opened, "program_id")!;
+        if (ToolReply.Field(opened, "import") is null)
+        {
+            throw new InvalidOperationException($"The rebuild's open of the image imported nothing: it opened '{ProgramId}' as it stood");
+        }
         return opened;
     }
 
@@ -97,25 +109,8 @@ internal sealed class PlacedBench : IAsyncDisposable
 
     public async Task<IReadOnlyList<MarkupEntry>> EditLinesAsync() => [.. (await Journal.ReadAsync(Sha, Ct)).Where(line => line.IsEdit)];
 
-    /// <summary>Ends the current sessions, as the bench's dispose does: whichever of the two asks second joins the first.</summary>
-    public Task EndSessionsAsync() => EndAsync(Sessions);
-
-    // A session manager's second dispose throws ObjectDisposedException on the gate its first one disposed, and would stand
-    // in for the error that ended a take: each is disposed once, whoever asks first.
-    private Task EndAsync(SessionManager sessions)
-    {
-        Lazy<Task> end;
-        lock (_ending)
-        {
-            if (!_ends.TryGetValue(sessions, out var asked))
-            {
-                asked = new Lazy<Task>(() => sessions.DisposeAsync().AsTask());
-                _ends.Add(sessions, asked);
-            }
-            end = asked;
-        }
-        return end.Value;
-    }
+    /// <summary>Ends the current sessions, as the bench's dispose does: whichever of the two asks second joins the first (D240).</summary>
+    public Task EndSessionsAsync() => Sessions.DisposeAsync().AsTask();
 
     public async ValueTask DisposeAsync()
     {

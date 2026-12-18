@@ -369,8 +369,8 @@ public sealed partial class ReplaySweepIntegrationTests
         await Assert.ThrowsAsync<StalledTakeException>(async () => await TakeAndReplayAsync("R8 T0", halves: new ColdHalves(), faults: await StallingAsync()));
     }
 
-    // i-once: a cold stall's kill ends its bench's sessions, and the bench's own end joins that end. A second dispose of the
-    // session manager would throw ObjectDisposedException, which would stand in for the stall as the row's error.
+    // i-once: a cold stall's kill ends its bench's sessions, and the bench's own end joins that end, as a session manager's
+    // every dispose returns its one end (D240). An end that threw would stand in for the stall as the row's error.
     [Fact]
     public async Task A_cold_stall_kill_and_its_bench_end_the_sessions_once()
     {
