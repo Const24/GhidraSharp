@@ -213,6 +213,9 @@ internal sealed class RawMcpServer : IAsyncDisposable
             "--argfile", argFile,
             "--ghidra", ghidra,
             "--data-dir", Path.Combine(root, "data"),
+            // Its own, as the data is: a test ends this server by killing it, which disposes none of its JVMs, and the
+            // folder each leaves in the launch folder (B69) goes with the root instead of staying in the user's.
+            "--launch-dir", Path.Combine(root, "launch"),
             "--dangerously-allow-scripts",
         }.Concat(flags))
         {
