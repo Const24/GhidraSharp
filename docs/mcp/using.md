@@ -244,9 +244,9 @@ Four more things only you can know, all part of the import's identity, so one th
   - `memory_map` says `volatile` on each block.
   - **Read `memory_map` after the import.** It gives each block the plan made with its size, its permissions and whether
     it holds bytes of the file (`file_backed`), so a range stated at the wrong size shows there before anything is built
-    on it, and `verify_image` says whether every byte of the file reads back where the import put it. No byte of the file
-    is left outside a block: a range over the image cuts the loader's block, and the bytes around it keep blocks of their
-    own. A plan found wrong is a new import, below (D238).
+    on it, and `verify_image` says whether every byte of the file reads back where the import put it. On a raw image no
+    byte of the file is left outside a block: a range over the image cuts the loader's block, and the bytes around it keep
+    blocks of their own. A plan found wrong is a new import, below (D238).
 - **`analyzerOptions`** turns analyzers on and off by name. An unknown name is refused, and the reply's `import.analyzers` says what each
   came to.
 - **`seedFile`** names a list of `address<TAB>function[<TAB>name]` and `address<TAB>code` lines, `#` for a comment. Function seeds go after
@@ -585,8 +585,9 @@ A few are worth knowing about before you need them:
   `data`, the row whose `from` holds the store's address has the value as its `to`, where analysis made a reference from
   the store to an address the program has, as to a table, whether the store carries it, as x86's `MOV dword ptr
   [ECX],imm32`, or an SH-2 literal pool load before it does; in `constants`, the number a store carries that is no such
-  address. A number loaded by another instruction is at neither: the `data` row from the load names the pool, and its
-  `value` is the number. `data_at` with `asType` `pointer` at the table plus an offset then reads a slot (D133, D234).
+  address. A number loaded by another instruction, as a value an SH-2 store took from a literal pool that is no address, is
+  at neither: it is read at the `data` row from the load, the instruction before the store, whose `to` is the pool and
+  whose `value` is the number. `data_at` with `asType` `pointer` at the table plus an offset then reads a slot (D133, D234).
 - **`decompile`, and what its C leaves out** — the decompiler drops a write to a register that nothing it follows reads
   afterwards, and a processor's status or control register is the usual one. Code that raises the interrupt mask, does its
   work and puts the mask back decompiles to the work alone, with nothing marking the place, and the saved mask can read as a

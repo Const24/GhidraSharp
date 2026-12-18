@@ -278,8 +278,9 @@ public sealed record JvmDeath(int? ExitCode, string? KilledFor, int EditsHeld, i
         ? $"{reason}, so this server killed it"
         : ExitCode is { } code ? $"exit code {code.ToString(CultureInfo.InvariantCulture)}" : "exit code unknown";
 
-    private string Held =>
-        $"{new UnsavedWork(EditsHeld, ScriptsHeld)}{(SaveOnItsWay ? " with a save on its way" : " with no save after them")}";
+    private string Held => SaveOnItsWay
+        ? $"{new UnsavedWork(EditsHeld, ScriptsHeld)} with a save on its way"
+        : new UnsavedWork(EditsHeld, ScriptsHeld).WithNoSaveAfter;
 
     private string Where => $"{Saved} markup_history {Listed}";
 
@@ -322,6 +323,12 @@ public readonly record struct UnsavedWork(int Edits, int Scripts)
 
         static string Count(int n, string what) => $"{n.ToString(CultureInfo.InvariantCulture)} {what}{(n == 1 ? "" : "s")}";
     }
+
+    /// <summary>What stands for the counts after them: <c>it</c> for one edit or one script run, <c>them</c> for more.</summary>
+    internal string Them => Edits + Scripts == 1 ? "it" : "them";
+
+    /// <summary>The counts and that no save followed, in number with them: <c>1 edit with no save after it</c>.</summary>
+    internal string WithNoSaveAfter => $"{this} with no save after {Them}";
 }
 
 /// <summary>What a close let go of.</summary>
@@ -331,7 +338,7 @@ public sealed record ClosedProgram(JvmDeath? UntoldDeath, UnsavedWork Discarded)
 {
     /// <summary>What <c>close_program</c> answers: <c>closed</c>, and what went with it.</summary>
     internal string Reply => UntoldDeath?.ToldOnClose
-        ?? (Discarded.Any ? $"closed, discarding {Discarded} with no save after them, for every caller of this program" : "closed");
+        ?? (Discarded.Any ? $"closed, discarding {Discarded.WithNoSaveAfter}, for every caller of this program" : "closed");
 }
 
 /// <summary>

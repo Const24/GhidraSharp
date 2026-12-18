@@ -148,9 +148,9 @@ public sealed partial class SessionManager(
     // The work is every caller's, as the program is (D139), so the way round keeps it for them and gives this caller
     // the program apart from it. It names no way to discard it (D46).
     private static string UnsavedRefusal(string programId, UnsavedWork unsaved) =>
-        $"'{programId}' holds {unsaved} with no save after them, which every caller of this program shares; save_program " +
-        "keeps them. To work apart from them, open_program with separateCopy opens a read-only copy of the program as last " +
-        "saved, and with asImported one as its import left it.";
+        $"'{programId}' holds {unsaved.WithNoSaveAfter}, which every caller of this program shares; save_program keeps " +
+        $"{unsaved.Them}. To work apart from {unsaved.Them}, open_program with separateCopy opens a read-only copy of the " +
+        "program as last saved, and with asImported one as its import left it.";
 
     /// <summary>
     /// What the caller of a call a JVM died under hears: what that means for the program, then how it died.

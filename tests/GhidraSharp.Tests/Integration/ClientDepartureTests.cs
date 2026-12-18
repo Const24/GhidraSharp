@@ -129,7 +129,7 @@ public sealed class ClientDepartureTests
                 var closing = Server.CallAsync("close_program", new() { ["programId"] = ProgramId, ["force"] = true });
                 reply = McpReply.Text(await closing.WaitAsync(TenSecondReleaseAndMargin, ct));
                 // The script ran with no save after it, so the close discards it and says so.
-                if (reply == "closed, discarding 1 script run with no save after them, for every caller of this program")
+                if (reply == "closed, discarding 1 script run with no save after it, for every caller of this program")
                 {
                     return;
                 }

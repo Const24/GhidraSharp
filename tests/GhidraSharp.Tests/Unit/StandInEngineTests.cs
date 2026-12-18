@@ -60,6 +60,26 @@ public sealed class StandInEngineTests
         Assert.Empty((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
     }
 
+    // One edit is "it", in the refusal and in the forced close's words alike.
+    [Fact]
+    public async Task A_close_of_one_unsaved_edit_speaks_of_it_in_the_singular()
+    {
+        await using var bench = await Bench.StartAsync(new StandInEngine());
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+        var programId = (string)ToolReply.Field(opened, "program_id")!;
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, programId, "0x1000", ct: Ct);
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
+
+        Assert.Contains(
+            "holds 1 edit with no save after it, which every caller of this program shares; save_program keeps it. To work apart from it,",
+            refused.Message,
+            StringComparison.Ordinal);
+        Assert.Equal(
+            "closed, discarding 1 edit with no save after it, for every caller of this program",
+            await ProgramTools.CloseProgram(bench.Sessions, programId, force: true, Ct));
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;

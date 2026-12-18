@@ -342,7 +342,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   ([D54](docs/mcp/decisions.md))
 - **`close_program` can answer more than `closed`:** after a JVM died it closes without asking for a save and says what went. With
   `force` it ends writes waiting on the program, and is refused as busy while a save has the turn and a caller, or while a running
-  script's caller still waits. ([D44, D77, D79](docs/mcp/decisions.md))
+  script's caller still waits. A forced close of a program holding unsaved work answers `closed, discarding` and what it
+  discarded, `closed, discarding 2 edits and 1 script run with no save after them, for every caller of this program`.
+  ([D44, D77, D79, D236](docs/mcp/decisions.md))
 - **`list_programs` says `resident` and `unsaved_changes` false for a dead JVM,** which no longer takes a slot, and `resumes`
   counts every new JVM, whatever ended the last.
 - **The next call through a program's id after its JVM died holding unsaved edits or script runs fails once,** where the program

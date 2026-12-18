@@ -14,7 +14,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 public sealed class JournalCancellationTests
 {
     // The script ran, and what it changed has had no save: a forced close discards it for every caller, and says so.
-    private const string ScriptRunDiscarded = "closed, discarding 1 script run with no save after them, for every caller of this program";
+    private const string ScriptRunDiscarded = "closed, discarding 1 script run with no save after it, for every caller of this program";
 
     [Fact]
     public async Task A_caller_leaving_a_script_is_recorded_as_that_because_the_script_goes_on()
