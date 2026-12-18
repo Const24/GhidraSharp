@@ -65,9 +65,17 @@ public sealed class HonestLossTests
         public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null, IReadOnlyList<string>? jvmArgs = null)
         {
             var server = RequireServer();
-            var options = new GhidraServerOptions { ArgFile = server.ArgFile, GhidraInstallDir = server.GhidraInstallDir, CallLimit = callLimit, JvmArgs = jvmArgs };
             var ct = TestContext.Current.CancellationToken;
             var root = Directory.CreateTempSubdirectory(prefix).FullName;
+            // A launch folder of the run's own, not the user's: the folder of a JVM that crashed stays where it is made, with its report.
+            var options = new GhidraServerOptions
+            {
+                ArgFile = server.ArgFile,
+                GhidraInstallDir = server.GhidraInstallDir,
+                LaunchDirectory = Path.Combine(root, "launch"),
+                CallLimit = callLimit,
+                JvmArgs = jvmArgs,
+            };
             var image = WriteImage(root, "image.bin");
             var journal = new MarkupJournal(Path.Combine(root, "journal"));
             var sessions = new SessionManager(
