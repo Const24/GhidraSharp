@@ -193,16 +193,99 @@ public sealed partial class ReplaySweepIntegrationTests
             line.StartsWith("set\tR8\tonly in left\ta partner of 'R8 T0', whose refused calls or error differ: left R8 T0!", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void A_run_cut_after_a_twin_before_its_row_leaves_that_row_to_finish()
+    // A run stopped as it takes the partner of a row whose P0 awaits it, with a torn line at its records' end as a kill
+    // mid-write leaves, then resumed in place: its one record file holds the records of a run never stopped, one row record
+    // a sequence and the P0 record the partner gives, and its TSV and model.tsv are that run's. Kept, a twin taken before
+    // the stop finishes no row, and the canaries' cold references are not taken again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stopped_run_resumed_in_place_holds_the_records_and_verdicts_of_a_run_never_stopped(bool kept)
     {
-        var (twin, done) = (Sample("R8 T0 I8"), Sample("R4 T0 I4"));
-        twin.Role = "twin";
-        string[] log = ["2 sequences (list 2), 1 benches at once, cut", "scheduled\tR8 T0 I8\tlist\ttwin", "scheduled\tR8 T0 I8\tlist", "scheduled\tR4 T0 I4\tlist"];
-        string[] records = [RecordHeader, OwnRecordLine(twin, Digest(Raw(twin)), Raw(twin)), OwnRecordLine(done, Digest(Raw(done)), Raw(done))];
+        Take[] population =
+        [
+            .. kept ? [new Take("R4", TwinRole, "list")] : Array.Empty<Take>(),
+            new("R8 T0", RowRole, "list"), new("R4", RowRole, "list"), new("T0 I4", RowRole, "list"), new("I8", RowRole, "list"),
+        ];
+        var folder = Directory.CreateTempSubdirectory("ghs_sweep_resume_").FullName;
+        var (whole, stopped) = (Path.Combine(folder, "whole.tsv"), Path.Combine(folder, "stopped.tsv"));
+        using var stop = new CancellationTokenSource();
+        await WriteVerdictsAsync(whole, (await SweepAsync(population, 1, whole, "resume", Stopping(null), SyntheticKept(kept))).Outcomes);
 
-        Assert.Equal(["R8 T0 I8"], Unfinished(log, records));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SweepAsync(population, 1, stopped, "resume", Stopping(stop), SyntheticKept(kept), stop: stop));
+        Assert.Equal(["R8 T0"], RowsOf(ReadRecords(await File.ReadAllLinesAsync(stopped + RecordsSuffix, Ct))));
+        await File.AppendAllTextAsync(stopped + RecordsSuffix, "own\trow\tR4\tR4\t\tcold\t0f1e", Ct);
+        var resumed = await SweepAsync(population, 1, stopped, "resume", Stopping(null), SyntheticKept(kept), resume: true);
+        await WriteVerdictsAsync(stopped, resumed.Outcomes);
+
+        var (left, right) = (ReadRecords(await File.ReadAllLinesAsync(whole + RecordsSuffix, Ct)), ReadRecords(await File.ReadAllLinesAsync(stopped + RecordsSuffix, Ct)));
+        var comparison = Compare(left, right, []);
+        Assert.True(comparison is { Agree: true, Rows: 5 }, $"{comparison.Summary}: {string.Join(" | ", comparison.Lines)}");
+        Assert.Single(right, record => record is { Kind: P0Record, Sequence: "R8 T0" });
+        // A synthetic take replays nothing, so the uncut run's TSV holds every row, R8 T0 breaking P0 by its partner too.
+        Assert.Contains((await File.ReadAllLinesAsync(whole, Ct)).Skip(1).Select(line => line.Split('\t')), row => row[0] == "R8 T0!" && row[2].StartsWith("P0,", StringComparison.Ordinal));
+        Assert.Equal(6, (await File.ReadAllLinesAsync(whole, Ct)).Length);
+        Assert.Equal(await File.ReadAllLinesAsync(whole, Ct), await File.ReadAllLinesAsync(stopped, Ct));
+        Assert.Equal(await File.ReadAllLinesAsync(whole + ".model.tsv", Ct), await File.ReadAllLinesAsync(stopped + ".model.tsv", Ct));
+        if (kept)
+        {
+            Assert.Equal(0, resumed.TwinMismatches);
+            Assert.Single(right, record => record.Role == TwinRole);
+            Assert.Equal(CanaryPair, right.Where(record => record is { Role: CanaryRole, Servers: ColdServers }).Select(record => record.Sequence));
+        }
     }
+
+    // A resume holds a stopped run to the run it was, and a fresh run keeps off a TSV whose records a run left, each refusal
+    // leaving those records as they were.
+    [Fact]
+    public async Task A_stopped_run_resumes_only_as_the_run_it_was_and_no_fresh_run_writes_over_its_records()
+    {
+        Take[] population = [new("R8 T0", RowRole, "list"), new("R4", RowRole, "list")];
+        const string Header = "seed 1\tcommit c\tlist none";
+        var stopped = Path.Combine(Directory.CreateTempSubdirectory("ghs_sweep_resume_").FullName, "stopped.tsv");
+        using var stop = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => SweepAsync(population, 1, stopped, Header, Stopping(stop), stop: stop));
+        var records = await File.ReadAllTextAsync(stopped + RecordsSuffix, Ct);
+
+        var fresh = await Assert.ThrowsAsync<InvalidOperationException>(() => SweepAsync(population, 1, stopped, Header, Stopping(null)));
+        Assert.Contains($"holds the records of a run: resume it with {ResumeVariable}", fresh.Message, StringComparison.Ordinal);
+        foreach (var (header, servers, order, rows, named) in new (string, bool, int?, Take[], string)[]
+        {
+            ("seed 2\tcommit c\tlist none", false, null, population, "seed 1 there, 2 here"),
+            ("seed 1\tcommit d\tlist none", false, null, population, "commit c there, d here"),
+            ("seed 1\tcommit c\tlist 0123", false, null, population, "list none there, 0123 here"),
+            (Header, true, null, population, "servers cold there, kept here"),
+            (Header, false, 7, population, "order seed none there, 7 here"),
+            (Header, false, null, [.. population, new("I8", RowRole, "list")], "scheduled another population than this one"),
+        })
+        {
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                SweepAsync(rows, 1, stopped, header, Stopping(null), SyntheticKept(servers), orderSeed: order, resume: true));
+            Assert.Contains(named, refused.Message, StringComparison.Ordinal);
+        }
+        Assert.Equal(records, await File.ReadAllTextAsync(stopped + RecordsSuffix, Ct));
+    }
+
+    // R8 T0 refuses its last call and leaves 0x20a0 otherwise than R8 alone does, so its P0 awaits R8, which is scheduled
+    // ahead of the rest; given a stop, the run stops as R8 is taken.
+    private static Func<Take, int, Halves, Task<Outcome>> Stopping(CancellationTokenSource? stop) => (take, order, _) =>
+    {
+        if (stop is not null && take is { Sequence: "R8", Role: RowRole })
+        {
+            stop.Cancel();
+            stop.Token.ThrowIfCancellationRequested();
+        }
+        return Task.FromResult(Synthetic(take.Sequence, take.Sequence == "R8 T0" ? [1] : [], order, live: take.Sequence));
+    };
+
+    // Kept on synthetic pairs, or cold.
+    private static KeptRules? SyntheticKept(bool kept)
+    {
+        var started = 0;
+        return kept ? new KeptRules(RecycleEvery, long.MaxValue, () => Task.FromResult<Pair>(new SyntheticPair(++started, _ => 0))) : null;
+    }
+
+    private static List<string> RowsOf(IEnumerable<Recorded> records) => [.. records.Where(record => record is { Kind: OwnRecord, Role: RowRole }).Select(record => record.Sequence)];
 
     // An outcome with every member set, every report holding two rows with every member set and a baseline, and a journal of
     // two lines with every member set: each value of it a path walks to.

@@ -120,25 +120,28 @@ from a seed the log names, which `GHIDRASHARP_REPLAY_SWEEP_SEED` sets. A file `G
 sequences to take instead. It runs `GHIDRASHARP_REPLAY_SWEEP_PARALLEL` benches at once (6, at most 8), replays each journal
 on the live program and on a rebuilt store, and writes each sequence that breaks one of its eight properties to the TSV
 `GHIDRASHARP_REPLAY_SWEEP_TSV` names, and each the model reads otherwise than live took it to a `.model.tsv` beside it;
-either fails it. Its `.log` names the commit and the seed and gives each row's verdict as it ends, so a stopped sweep is
-finished by a list of the rows it did not reach (D216). Its last whole run, with a tier of older releases' lines it no
-longer has, took about eleven hours on 3 benches. Run it whole, unattended, before each release candidate, and add each
-sequence it finds to the regression list:
+either fails it. Its `.log` names the commit, the seed and the list and gives each row's verdict as it ends. Its last whole
+run, with a tier of older releases' lines it no longer has, took about eleven hours on 3 benches. Run it whole, unattended,
+before each release candidate, and add each sequence it finds to the regression list:
 `GHIDRASHARP_REPLAY_SWEEP=1 dotnet test --project tests/GhidraSharp.Tests --no-build --filter-trait "Tier=Release"`.
 
 Every take appends its record to `<tsv>.rows.tsv` as it ends, with its role and the servers it ran on, and its row line
-carries the record's digest; `GHIDRASHARP_REPLAY_SWEEP_UNFINISHED`, naming a stopped run's TSV, writes the list that
-finishes it (D232). `GHIDRASHARP_REPLAY_SWEEP_SERVERS=kept` runs a list or the whole sweep kept: each bench serves its rows
-from two JVMs it keeps, one for the live laps and one for the rebuild laps, beside cold twins of every named row,
-regression row and letter alone and of 3% of the rest, each compared inline, and `GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED`
-orders the takes; set both beside the command above. Cold stays the default and the judge until the maintainer's word on
-kept as the sweep of record, which waits on a release check that runs the cold and the kept whole sweeps at one commit and
-sample seed and compares their records: `GHIDRASHARP_REPLAY_SWEEP_COMPARE`, naming the cold run's record file and the kept
-run's with the path separator between them, and `--filter-method "*Two_runs_records_agree*"`. Each row that differs is
-taken again with `GHIDRASHARP_REPLAY_SWEEP_RETAKE`, naming the kept run's TSV and the row with the path separator between
-them, and `--filter-method "*taken_again_on_demand*"`: its pair's history replayed in order on a fresh pair, and the row
-alone three times cold and three times kept. The comparison then rules it field by field: a field stable cold that differs
-in any kept take, the history replay included, blocks kept; where the retakes match kept and not cold, or a field flips
+carries the record's digest. A run that stopped, the whole sweep of a candidate among them, is resumed in place, not
+finished by a second run: the same command with `GHIDRASHARP_REPLAY_SWEEP_RESUME` naming its TSV and every variable it
+ran with, its seed taken from its log where none is set. It refuses another commit, seed, list, servers or order seed,
+takes only the rows its records lack, goes on in the same log and record file, and writes the whole run's TSV and
+`.model.tsv` at its end; a fresh run refuses a TSV that holds a run's records (D245).
+`GHIDRASHARP_REPLAY_SWEEP_SERVERS=kept` runs a list or the whole sweep kept: each bench serves its rows from two JVMs it
+keeps, one for the live laps and one for the rebuild laps, beside cold twins of every named row, regression row and
+letter alone and of 3% of the rest, each compared inline, and `GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED` orders the takes;
+set both beside the command above. Cold stays the default and the judge until the maintainer's word on kept as the sweep
+of record, which waits on a release check that runs the cold and the kept whole sweeps at one commit and sample seed and
+compares their records: `GHIDRASHARP_REPLAY_SWEEP_COMPARE`, naming the cold run's record file and the kept run's with
+the path separator between them, and `--filter-method "*Two_runs_records_agree*"`. Each row that differs is taken again
+with `GHIDRASHARP_REPLAY_SWEEP_RETAKE`, naming the kept run's TSV and the row with the path separator between them, and
+`--filter-method "*taken_again_on_demand*"`: its pair's history replayed in order on a fresh pair, and the row alone
+three times cold and three times kept. The comparison then rules it field by field: a field stable cold that differs in
+any kept take, the history replay included, blocks kept; where the retakes match kept and not cold, or a field flips
 between cold takes, it is cold noise for that field alone; a row that differed once kept and agrees with cold in every
 retake is unreproduced, and one whose difference touches Marked, the broken list, misread or P0 goes to the maintainer;
 more than 5 unreproduced rows in a run block.

@@ -6617,3 +6617,47 @@ gives each started JVM its folder).**
   either way.
 - **What holds it:** the speedup's G8 test, `Kept_pairs_and_their_twins_started_at_once_add_no_path_that_two_servers_write`,
   red with the folders kept past their JVMs, where the cold twins' folders were still there; and B69's tests.
+
+## D245 — a stopped replay sweep resumes in place as the run it was, and writes the whole run's verdicts
+
+**Accepted (supersedes D216's bullet "A stopped sweep can be finished from its log", and in D232's bullet "Every take's
+record" its last sentence, on `GHIDRASHARP_REPLAY_SWEEP_UNFINISHED`).** A stopped sweep was finished by a second run of the
+list that variable wrote, and the two runs did not make one. Measured with no JVM, through the sweep's synthetic take, on
+the code before this: four rows, the first refusing its last call so that its P0 awaits a partner, the run cut after that
+row; the list held that row again beside the rows not reached, so the stopped run's records joined to the list run's held
+two row records of it, a set break against the run that was not cut. The stopped part never wrote its TSV or `.model.tsv`,
+which a run writes at its end, and a new run given the stopped TSV emptied its record file at its start.
+
+- **`GHIDRASHARP_REPLAY_SWEEP_RESUME`, naming a stopped run's TSV, resumes that run in place.** The run it resumes is the
+  one it is: the log's first line names the commit, the seed, the list by its sequences, the servers and the order seed,
+  and a resume that differs in any is refused naming it, as is one whose tiers schedule another population. A seed left
+  unset is the stopped run's.
+- **What it reads.** A torn last line of the log or of the record file, which a stop in the middle of a write leaves, is
+  taken off its file. Each record seeds what its take gave: a row's outcome, a twin, a canary's cold reference, and each
+  row whose P0 awaits its partner, judged when that partner ends. A row whose partner ended before the stop and that has
+  no P0 record gets it, and the twins and canaries already taken count in the run's verdict.
+- **What it takes.** Each row with no row record, the partners the log or the rows' refused calls schedule among them, and
+  each twin with no record of its own; a twin's or a canary's record finishes no row. The log goes on after a `resumed`
+  line and the record file after its last record, so one record file holds one row record for each sequence, and the
+  comparison of a resumed whole run with another run is D232's, unchanged.
+- **The whole run's TSV and `.model.tsv`** are written at the resumed run's end, from every row, those recorded before the
+  stop among them.
+- **A fresh run refuses a TSV whose record file holds a run's records,** naming the resume, so the same command run again
+  after a stop does not empty them.
+- **A finding closed by evidence.** A field row said a stopped sweep could not be finished from its log: its rows' verdicts
+  left out P0 by the partner and the layout model's reading, partners ran only at the end, and the log named no commit.
+  Each was closed before this: the first line names the commit (D216), partners run ahead of the rest, each row line
+  carries its whole verdict with the partner its P0 awaits and a `P0` line follows, and D232 added the list. What was left
+  is what this entry closes: the list run's second record of a row, and the TSV a stopped run never wrote.
+- Rejected: a better list. A second run of any list writes its own log and records and judges its own rows alone, so its
+  records and the stopped run's never make one run's.
+- **What holds it:** `ReplaySweepIntegrationTests`' record tests, which start no JVM. A run stopped as it takes the partner
+  of a row whose P0 awaits it, with a torn line at its record file's end, then resumed, cold and kept, holds the records of
+  the run never stopped, compared under D232's rules with no set break and the one P0 record, and writes that run's TSV and
+  `.model.tsv` byte for byte; kept, a twin taken before the stop finishes no row and the canaries' references are not taken
+  again. A resume with another seed, commit, list, servers or order seed, or another population, is refused naming it, as
+  is a fresh run on that TSV, and the records stay as they were. Red on the revert of each: rows taken again (two row
+  records of the stopped row), the waits not seeded (no P0 record), the torn line kept (the next record glued to it), and
+  each refusal taken out. With real JVMs, a cold list run of the 25 named rows stopped after 9 rows by ending its test
+  host, then resumed, took the 16 rows left and 3 partners, and its records agreed with an uncut run's: 28 rows in both,
+  none differing, no set break, and 4 P0 records each their own records' verdict.

@@ -21,7 +21,7 @@ public sealed partial class ReplaySweepIntegrationTests
     private const string P0Record = "p0";
     private const string RecordHeader = "record\trole\tsequence\tmarked\tbroken\tservers\tdigest\tfields";
     private const string CompareVariable = "GHIDRASHARP_REPLAY_SWEEP_COMPARE";
-    private const string UnfinishedVariable = "GHIDRASHARP_REPLAY_SWEEP_UNFINISHED";
+    private const string ResumeVariable = "GHIDRASHARP_REPLAY_SWEEP_RESUME";
 
     private static readonly JsonSerializerOptions RecordJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -457,19 +457,24 @@ public sealed partial class ReplaySweepIntegrationTests
             .Concat(records.Where(record => record.Kind == P0Record).Select(record => $"{P0Record}\t{record.Sequence}\t{Canonical(record.Fields)}"))
             .Order(StringComparer.Ordinal);
 
-    // What a stopped run left, from its log and its records: each row scheduled with no own row record, and each row whose
-    // P0 awaits, with a partner and no P0 record. A twin's or a canary's record finishes no row.
-    private static List<string> Unfinished(IEnumerable<string> log, IEnumerable<string> records)
+    // A file's whole lines: a torn last one, which a run cut while it wrote leaves, is none.
+    private static async Task<List<string>> WholeLinesAsync(string path)
     {
-        var recorded = ReadRecords(records);
-        var rows = recorded.Where(record => record.Kind == OwnRecord && record.Role == RowRole)
-            .GroupBy(record => record.Sequence, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Fields, StringComparer.Ordinal);
-        var judged = recorded.Where(record => record.Kind == P0Record).Select(record => record.Sequence).ToHashSet(StringComparer.Ordinal);
-        return
-        [
-            .. log.Select(line => line.Split('\t')).Where(field => field is ["scheduled", _, _]).Select(field => field[1]).Distinct(StringComparer.Ordinal)
-                .Where(sequence => !rows.TryGetValue(sequence, out var row) || (PartnerOf(OutcomeOf(row)) is not null && !judged.Contains(sequence))),
-        ];
+        var bytes = await File.ReadAllBytesAsync(path, Ct);
+        var whole = Array.LastIndexOf(bytes, (byte)'\n') + 1;
+        return [.. Encoding.UTF8.GetString(bytes, 0, whole).Split('\n').SkipLast(1).Select(line => line.TrimEnd('\r'))];
+    }
+
+    // The torn last line taken off the file, so that the next line appended starts a line of its own.
+    private static async Task DropTornLineAsync(string path)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, Ct);
+        var whole = Array.LastIndexOf(bytes, (byte)'\n') + 1;
+        if (whole < bytes.Length)
+        {
+            await using var file = new FileStream(path, FileMode.Open, FileAccess.Write);
+            file.SetLength(whole);
+        }
     }
 
     // Two runs' records compared as a release check compares a cold and a kept whole run, under the rules and
@@ -520,17 +525,6 @@ public sealed partial class ReplaySweepIntegrationTests
     private static Dictionary<string, Recorded> RowRecords(IReadOnlyList<Recorded> records) =>
         records.Where(record => record is { Kind: OwnRecord, Role: RowRole }).GroupBy(record => record.Sequence, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-
-    // The list that finishes a stopped run, for GHIDRASHARP_REPLAY_SWEEP_LIST to take at the same commit and seed:
-    // GHIDRASHARP_REPLAY_SWEEP_UNFINISHED names the stopped run's TSV, and the list goes to <tsv>.unfinished.txt.
-    [Fact]
-    public async Task A_stopped_run_leaves_the_list_that_finishes_it()
-    {
-        Prerequisite.OptIn(UnfinishedVariable, "The list that finishes a stopped run");
-        var tsv = Environment.GetEnvironmentVariable(UnfinishedVariable)!;
-        var unfinished = Unfinished(await File.ReadAllLinesAsync(tsv + ".log", Ct), await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct));
-        await File.WriteAllLinesAsync(tsv + ".unfinished.txt", unfinished, Ct);
-    }
 
     private const string RetakeVariable = "GHIDRASHARP_REPLAY_SWEEP_RETAKE";
     private const string RetakesSuffix = ".retakes" + RecordsSuffix;
