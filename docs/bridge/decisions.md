@@ -1732,3 +1732,23 @@ both leave before publication, with no line in the changelog of their own.
   fields; `WireRevisionTests` pins the pair again to the proto with them.
 - **What holds it:** `GhidraSharpServiceImplTest`'s two `callArguments` tests, and `CallArgumentsIntegrationTests` on a
   real engine.
+
+## B67 — `Instruction.stack_variables` carries a message for each stack place, not a name
+
+**Accepted (the wire side of D235 in [`../mcp/decisions.md`](../mcp/decisions.md); the field came with D107 there,
+with no entry here).**
+
+- **`ListingStackVariable`**, beside `ListingOperand` on `Instruction`: `frame_offset`, a `sint64` as
+  `CallArgument.frame_offset` is, but set on every place, so 0 is a place like any other; and `name` and `storage`, both
+  empty where no variable of the frame holds the place. The client reads an empty one as null.
+- **The engine reads it where it read the names:** each `StackReference` on the row's operands, its
+  `getStackOffset()`, and `StackFrame.getVariableContaining` at that offset for the variable, whose storage text is
+  `String.valueOf(getVariableStorage())`, as `GetFunction` writes a local's. Outside a function there is none to read:
+  in Ghidra 12.2's source, `addStackReference` refuses an address no function holds, and removing a function or
+  cutting its body deletes the stack references from what leaves it.
+- **Field 7 keeps its number and changes its type.** No release has published it (0.7.0 had no `stack_variables`), so
+  no released client or server reads the string form.
+- **The wire revision stays 2.** Revision 2 has not been published; `WireRevisionTests` pins the pair again to the proto
+  with the message.
+- **What holds it:** `GhidraSharpServiceImplTest.getInstructions_gives_each_stack_place_a_row_refers_to_with_the_variable_holding_it`,
+  red with `storage` left unmapped, and `ListingRepliesTests` on a real engine.

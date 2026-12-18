@@ -530,7 +530,11 @@ internal sealed class HappyFake : CurrentWireFake
             Representation = "mov r1,r2",
             RawBytes = ByteString.CopyFrom(0x12, 0x34),
             Length = 2,
-            StackVariables = { "local_8" },
+            StackVariables =
+            {
+                new ListingStackVariable { FrameOffset = -8, Name = "local_8", Storage = "Stack[-0x8]:4" },
+                new ListingStackVariable { FrameOffset = -0x14 },
+            },
             Constants = { "0x10" },
             Operands =
             {

@@ -596,9 +596,13 @@ A few are worth knowing about before you need them:
 - **`listing`** — `stopped_by` says why it ended. `default_window` means no function holds the address, so it read 64
   instructions and a `count` reads further. Read from an address no instruction starts at, it lists from the next one, and
   `first_row_at` and `skipped_bytes` say how far on that is; the notice says what is at the address: undefined bytes
-  nothing disassembled, data, the inside of an instruction, or no memory. A row whose operands refer to the stack
-  names the variables there in `stack_variables`, as `function` names its locals and parameters: the text gives
-  `[EBP + -0x4]` where the frame says `Stack[-0x8]:4`.
+  nothing disassembled, data, the inside of an instruction, or no memory. A row whose operands analysis tied to the
+  stack gives each place there in `stack_variables`: `frame_offset`, where the reference points from the stack pointer
+  at the function's entry, and the `name` and `storage` of the local or parameter `function` gives that holds it. The
+  text gives `[EBP + -0x4]` where the frame says `Stack[-0x8]:4`, and `storage` is what ties the row to that local. The
+  offset is the reference's own, so in the middle of a buffer it is not the buffer's start: `[EBP + -0x40]` into a 64-byte buffer
+  at `Stack[-0x50]` is `-0x44`. A reference no variable of the frame holds, as one whose variable was taken out, keeps
+  its `frame_offset`, with no `name` or `storage` (D107, D235).
 - **`define_function`** — makes a function where analysis did not, re-analyzing nothing. Where its flow runs into a word
   that does not decode, defined data or memory that does not exist, the function ends short of that place, and
   `decoding_stopped` gives each one with Ghidra's reason; empty means the flow ended in code. The Error bookmark decoding

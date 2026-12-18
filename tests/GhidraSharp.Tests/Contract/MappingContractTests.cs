@@ -476,12 +476,15 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("00001000", Assert.Single(counted.Instructions).Address);
     }
 
+    // The wire's empty name and storage are a place no variable holds, which reads as null rather than as a name "".
     [Fact]
-    public async Task Instructions_name_the_stack_variables_they_refer_to()
+    public async Task Instructions_give_each_stack_place_they_refer_to_with_the_variable_holding_it()
     {
         var row = Assert.Single(await Client.GetInstructionsAsync("0x1000", ct: TestContext.Current.CancellationToken));
 
-        Assert.Equal(["local_8"], row.StackVariables);
+        Assert.Equal(
+            [new ListedStackVariable(-8, "local_8", "Stack[-0x8]:4"), new ListedStackVariable(-0x14, null, null)],
+            row.StackVariables);
     }
 
     [Fact]

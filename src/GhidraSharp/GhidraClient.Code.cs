@@ -457,7 +457,8 @@ public sealed partial class GhidraClient
         Bytes = i.RawBytes.ToByteArray(),
         Length = i.Length,
         MaskedRepresentation = i.MaskedRepresentation,
-        StackVariables = [.. i.StackVariables],
+        StackVariables = [.. i.StackVariables.Select(s => new ListedStackVariable(
+            s.FrameOffset, s.Name.Length > 0 ? s.Name : null, s.Storage.Length > 0 ? s.Storage : null))],
         Constants = [.. i.Constants],
         Operands = [.. i.Operands.Select(o => new ListedOperand(o.Text, o.IsAddress, o.PcRelative, o.FlowTarget)
         {

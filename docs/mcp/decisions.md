@@ -6356,3 +6356,35 @@ A field row asked for the slot a virtual call goes through, which takes the tabl
 - **No tool of its own** (D133): the slot is then `data_at` with `asType` `pointer` at the table plus the offset.
 - **What holds it:** `StoredValueJoinTests` on both images, the x86 stores moved off their functions' entries, red with
   `function`'s `calls` naming the entry for each row's instruction.
+
+## D235 — a listing row gives each stack place it refers to, with its own offset and the variable holding it
+
+**Accepted (amends D107, whose field of names becomes a field of places; the rest of D107 stands. The wire is B67 in the
+bridge log).** A field row asked for the frame offset beside each name a listing row gives, to tell which of two buffers
+a `LEA` passes. A name says which variable and not where in it: a read into the middle of a buffer the analyst typed
+named the buffer alone. And a reference whose variable was taken out of the frame was dropped with no word.
+
+- **Measured before any change**, on an x86 image written by hand: a frame of `0x470` bytes, `LEA ECX,[EBP-0x4c]` and
+  `LEA EDX,[EBP-0x46c]` each passed to a call, a read of `[EBP-0x40]` and a write of `[EBP-0x8]`. Analysis records a stack
+  reference on each `LEA` operand, at `-0x50` and `-0x470`, and makes a local of one byte at each, `Stack[-0x50]:1` and
+  `Stack[-0x470]:1`, which the decompiler names as `function` does. Typed by a script as two byte arrays of `0x40` and
+  `0x400` at those places, the read of `[EBP-0x40]` refers to `-0x44`, inside the first. Removing the local of `[EBP-0x8]`
+  leaves its reference at `-0xc`, which no variable holds; `listing` gave that row nothing.
+- **An object for each place, not a name:** `frame_offset`, the stack reference's own offset as analysis recorded it
+  (`StackReference.getStackOffset()`), counted from the stack pointer at the function's entry as a variable's storage is;
+  and the `name` and `storage` of the frame variable whose bytes hold it, as `function` `full` writes a local's or a
+  parameter's. `storage` ties a row to a local with no reliance on names; `frame_offset` says where in it. Not computed
+  from the text's register and displacement (D107): the frame setup is the analysis's to know.
+- **The reference's offset, not the variable's start,** since the start is in `storage` already, and a read into the
+  middle of a buffer is the case a reader cannot work out from it.
+- **A reference no variable holds is kept,** with `frame_offset` alone: it is something analysis recorded on the row, and
+  leaving it out read as a row that touches no stack.
+- **One entry for each stack reference,** in operand order, as analysis recorded them.
+- **The listing text stays as it was** (D107, D222): what `function_fingerprint` hashes carries no name or offset of the
+  frame. The field keeps its name, `stack_variables`, and its reshaping breaks no release: 0.7.0 had none.
+- **What holds it:** `ListingRepliesTests` on two x86 images: the earlier one's row at `0040110d`, `-0x8` with the local
+  `function` gives at `Stack[-0x8]:4`; and the image above, each `LEA` at the start of a local `function` gives with the
+  same storage, the read at `-0x44` in `first` at `Stack[-0x50]:64` once the buffers are typed, and the write at `-0xc`
+  with no variable. Red with the variable's start for the offset, with a reference no variable holds dropped, and with a
+  name alone for each place. `MappingContractTests` and `GhidraSharpServiceImplTest` hold the mapping, an empty name
+  and storage on the wire reading as null in the client.

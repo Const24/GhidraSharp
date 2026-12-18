@@ -553,16 +553,28 @@ message Instruction {
   // representation with what moves with the code replaced by ADDR: whatever Ghidra prints as an
   // address, and a value read relative to the program counter
   string masked_representation = 6;
-  // The stack variables of the function holding it that its operands refer to, by the names its locals and
-  // parameters carry, as the text gives a register and an offset: [EBP + -0x4c] where the frame says Stack[-0x50]:4.
-  // Empty outside a function, and where analysis recorded no stack reference.
-  repeated string stack_variables = 7;
+  // The places in the stack frame its operands refer to, one for each stack reference analysis recorded on them, in
+  // operand order, with the frame variable of the function holding it that holds the place: the text gives a register
+  // and an offset, [EBP + -0x4c], where the frame says Stack[-0x50]:4. Empty outside a function, and where analysis
+  // recorded no stack reference.
+  repeated ListingStackVariable stack_variables = 7;
   // The constants in its operands, as the text prints them: a scalar with no register beside it, which would make it
   // a displacement, and no reference made from its operand, which makes it an address. In operand order.
   repeated string constants = 8;
   // One entry for each operand, in operand order: what a reader that masks the text itself has to know of each.
   // Empty from a server older than the field, and for an instruction with no operands.
   repeated ListingOperand operands = 9;
+}
+
+message ListingStackVariable {
+  // Where the reference points, counted from the stack pointer at the function's entry as a stack variable's storage
+  // counts: -0x50 for Stack[-0x50]:4. The reference's own, as analysis recorded it, so one into the middle of a variable
+  // is not the variable's start: [EBP + -0x40] into a 64-byte buffer at Stack[-0x50] is -0x44.
+  sint64 frame_offset = 1;
+  // The frame variable whose bytes hold the place, by the name and the storage the function's locals and parameters
+  // carry. Both empty where none does: the reference stays, with its offset alone.
+  string name = 2;
+  string storage = 3;
 }
 
 message ListingOperand {
@@ -613,9 +625,10 @@ message FlowBodyReply {
   // where DefineFunction makes a thunk of it.
   repeated AddressRange body = 5;
   uint64 size = 6;  // addresses in the body
-  // The body's instructions in address order, as GetInstructions gives a function's. One the listing does not hold
-  // was decoded from the bytes, under the context flow carries to it: its stack_variables are empty, and its
-  // operands' flow_target says where the instruction itself flows, as analysis has recorded nothing of it.
+  // The body's instructions in address order, as GetInstructions gives a function's, but each with stack_variables
+  // empty: no function holds them, so there is no frame to name. One the listing does not hold was decoded from the
+  // bytes, under the context flow carries to it, and its operands' flow_target says where the instruction itself
+  // flows, as analysis has recorded nothing of it.
   repeated Instruction instructions = 7;
   uint32 decoded_instructions = 8;  // how many of them the listing does not hold
   // The functions the body calls, as ListFunctions gives a function's calls: a call to code no function holds is

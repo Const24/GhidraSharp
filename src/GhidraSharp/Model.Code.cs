@@ -462,12 +462,13 @@ public sealed record GhidraInstruction
     public required string MaskedRepresentation { get; init; }
 
     /// <summary>
-    /// The stack variables of the function holding it that its operands refer to, by the names
-    /// <see cref="FunctionDetail.Locals"/> and <see cref="FunctionDetail.Parameters"/> carry: the text gives a register
+    /// The places in the stack frame its operands refer to, one for each stack reference analysis recorded on them, in
+    /// operand order, with the variable of the function holding it that holds the place, as
+    /// <see cref="FunctionDetail.Locals"/> and <see cref="FunctionDetail.Parameters"/> give it: the text gives a register
     /// and an offset, <c>[EBP + -0x4c]</c>, where the frame says <c>Stack[-0x50]:4</c>. Empty outside a function, where
     /// analysis recorded no stack reference, and from an older server.
     /// </summary>
-    public IReadOnlyList<string> StackVariables { get; init; } = [];
+    public IReadOnlyList<ListedStackVariable> StackVariables { get; init; } = [];
 
     /// <summary>
     /// The constants in its operands, in operand order, as <see cref="Representation"/> prints them: <c>0x10</c>,
@@ -482,6 +483,20 @@ public sealed record GhidraInstruction
     /// </summary>
     public IReadOnlyList<ListedOperand> Operands { get; init; } = [];
 }
+
+/// <summary>A place in the stack frame a listed instruction refers to, and the frame variable that holds it.</summary>
+/// <param name="FrameOffset">
+/// Where the reference points, counted from the stack pointer at the function's entry as a variable's
+/// <see cref="GhidraVariable.Storage"/> counts: -0x50 for <c>Stack[-0x50]:4</c>. It is the reference's own, so one into
+/// the middle of a variable is not that variable's start: <c>[EBP + -0x40]</c> into a 64-byte buffer at
+/// <c>Stack[-0x50]</c> is -0x44.
+/// </param>
+/// <param name="Name">The name of the frame variable whose bytes hold the place, or <c>null</c> where none does.</param>
+/// <param name="Storage">
+/// That variable's <see cref="GhidraVariable.Storage"/>, <c>Stack[-0x50]:64</c>, which ties the place to one of
+/// <see cref="FunctionDetail.Locals"/> or <see cref="FunctionDetail.Parameters"/>; <c>null</c> where no variable holds it.
+/// </param>
+public sealed record ListedStackVariable(long FrameOffset, string? Name, string? Storage);
 
 /// <summary>One operand of a listed instruction, and what moves with the code in it.</summary>
 /// <param name="Text">The operand as the listing prints it.</param>
@@ -544,8 +559,8 @@ public sealed record FlowBody
     public ulong Size { get; init; }
 
     /// <summary>
-    /// The body's instructions in address order. One the listing does not hold was decoded from the bytes, and its
-    /// <see cref="GhidraInstruction.StackVariables"/> are empty.
+    /// The body's instructions in address order, each with <see cref="GhidraInstruction.StackVariables"/> empty: no function
+    /// holds them, so there is no frame to name. One the listing does not hold was decoded from the bytes.
     /// </summary>
     public required IReadOnlyList<GhidraInstruction> Instructions { get; init; }
 

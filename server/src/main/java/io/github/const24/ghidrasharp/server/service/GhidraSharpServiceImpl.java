@@ -135,6 +135,7 @@ import io.github.const24.ghidrasharp.proto.Instruction;
 import io.github.const24.ghidrasharp.proto.InstructionsReply;
 import io.github.const24.ghidrasharp.proto.InstructionsRequest;
 import io.github.const24.ghidrasharp.proto.ListingOperand;
+import io.github.const24.ghidrasharp.proto.ListingStackVariable;
 import io.github.const24.ghidrasharp.proto.ListSymbolsReply;
 import io.github.const24.ghidrasharp.proto.ListSymbolsRequest;
 import io.github.const24.ghidrasharp.proto.Reference;
@@ -674,8 +675,13 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setRawBytes(ByteString.copyFrom(i.rawBytes()))
                 .setLength(i.length())
                 .setMaskedRepresentation(nullToEmpty(i.maskedRepresentation()))
-                .addAllStackVariables(i.stackVariables())
                 .addAllConstants(i.constants());
+        for (GhidraEngine.ListingStackVariable place : i.stackVariables()) {
+            instruction.addStackVariables(ListingStackVariable.newBuilder()
+                    .setFrameOffset(place.frameOffset())
+                    .setName(nullToEmpty(place.name()))
+                    .setStorage(nullToEmpty(place.storage())));
+        }
         for (GhidraEngine.ListingOperand operand : i.operands()) {
             instruction.addOperands(ListingOperand.newBuilder()
                     .setText(nullToEmpty(operand.text()))

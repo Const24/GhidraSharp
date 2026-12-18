@@ -392,9 +392,11 @@ public sealed class CodeTools
         "address: the first can be below the address, as a function's body can start there, and with a count or " +
         "a window it is the next instruction at or after it in its address space, however far on. When that is not " +
         "the address, first_row_at and skipped_bytes say how far on, and the notice says what is at the address: " +
-        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory. A row whose " +
-        "operands refer to the stack names the variables there in stack_variables, as function names its locals " +
-        "and parameters, where the text gives a register and an offset. An instruction in the delay slot of the " +
+        "undefined bytes nothing disassembled, data, the inside of an instruction, or no memory. A row whose operands " +
+        "analysis tied to the stack has stack_variables, one entry for each place: frame_offset, the reference's own " +
+        "offset from the stack pointer at the function's entry where the text gives a register and an offset, so in " +
+        "the middle of a buffer not its start; and the name and storage of the local or parameter function gives that holds " +
+        "it, left out where none does. An instruction in the delay slot of the " +
         "branch before it prints with a leading underscore, _mov.l for mov.l, so a count by mnemonic strips it.")]
     public static async Task<object> Listing(
         SessionManager sessions,
@@ -421,7 +423,14 @@ public sealed class CodeTools
             Text = i.Representation,
             BytesHex = Convert.ToHexString(i.Bytes),
             Length = i.Length,
-            StackVariables = i.StackVariables.Count > 0 ? i.StackVariables : null,
+            StackVariables = i.StackVariables.Count > 0
+                ? [.. i.StackVariables.Select(s => new ListingRowStackVariable
+                {
+                    FrameOffset = s.FrameOffset < 0 ? $"-0x{unchecked((ulong)-s.FrameOffset):x}" : $"0x{s.FrameOffset:x}",
+                    Name = s.Name,
+                    Storage = s.Storage,
+                })]
+                : null,
         }).ToList();
 
         var stoppedBy = holdingFunction is not null

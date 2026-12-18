@@ -334,7 +334,8 @@ class FakeEngine implements GhidraEngine {
     public InstructionsResult instructionsAt(String address, int maxInstructions) {
         // A read with a count goes in address order, and this one starts two bytes short of its first instruction.
         return new InstructionsResult(true,
-                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR", List.of("local_8"), List.of("0x10"),
+                List.of(new InstructionInfo("00001000", "mov", "mov r1,r2", new byte[] {0x12, 0x34}, 2, "mov r1,ADDR",
+                        List.of(new ListingStackVariable(-8, "local_8", "Stack[-0x8]:4"), new ListingStackVariable(-0x14, "", "")), List.of("0x10"),
                         List.of(new ListingOperand("r1", false, false, false, "", "r1"), new ListingOperand("0x1028", true, true, true, ",", "ADDR")))),
                 maxInstructions > 0 ? 2 : -1, "");
     }

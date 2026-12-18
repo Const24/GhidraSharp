@@ -135,11 +135,19 @@ class GhidraSharpServiceImplTest {
         assertFalse(whole.hasSkippedBytes());
     }
 
+    // A negative offset is the common one, and a place no variable holds keeps its offset with both names empty.
     @Test
-    void getInstructions_names_the_stack_variables_a_row_refers_to() {
+    void getInstructions_gives_each_stack_place_a_row_refers_to_with_the_variable_holding_it() {
         InstructionsReply r = stub.getInstructions(InstructionsRequest.newBuilder().setAddress("0x1000").build());
 
-        assertEquals(List.of("local_8"), r.getInstructions(0).getStackVariablesList());
+        List<ListingStackVariable> places = r.getInstructions(0).getStackVariablesList();
+        assertEquals(2, places.size());
+        assertEquals(-8L, places.get(0).getFrameOffset());
+        assertEquals("local_8", places.get(0).getName());
+        assertEquals("Stack[-0x8]:4", places.get(0).getStorage());
+        assertEquals(-0x14L, places.get(1).getFrameOffset());
+        assertEquals("", places.get(1).getName());
+        assertEquals("", places.get(1).getStorage());
     }
 
     @Test

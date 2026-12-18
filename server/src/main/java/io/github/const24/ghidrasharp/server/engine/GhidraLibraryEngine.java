@@ -2154,11 +2154,12 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables) {
+    private static InstructionInfo toInstruction(Instruction ins, List<ListingStackVariable> stackVariables) {
         return toInstruction(ins, stackVariables, null);
     }
 
-    private static InstructionInfo toInstruction(Instruction ins, List<String> stackVariables, Set<Address> decodedFlows) {
+    private static InstructionInfo toInstruction(
+            Instruction ins, List<ListingStackVariable> stackVariables, Set<Address> decodedFlows) {
         byte[] bytes;
         try {
             bytes = ins.getBytes();
@@ -2225,10 +2226,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         return values;
     }
 
-    // Named from the stack references analysis recorded, and not drawn into the text, which is hashed and compared
-    // across programs whose variables are named apart (D107).
-    private List<String> stackVariables(Instruction ins) {
-        List<String> names = new ArrayList<>();
+    // From the stack references analysis recorded, and not drawn into the text, which is hashed and compared across
+    // programs whose variables are named apart (D107). The offset is the reference's own, which inside a buffer is not
+    // the variable's start, and a reference no variable holds stays, as deleting a variable leaves its references (D235).
+    private List<ListingStackVariable> stackVariables(Instruction ins) {
+        List<ListingStackVariable> places = new ArrayList<>();
         Function fn = null;
         for (int operand = 0; operand < ins.getNumOperands(); operand++) {
             for (Reference ref : ins.getOperandReferences(operand)) {
@@ -2238,16 +2240,17 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (fn == null) {
                     fn = program.getFunctionManager().getFunctionContaining(ins.getAddress());
                     if (fn == null) {
-                        return names;
+                        return places;
                     }
                 }
-                Variable variable = fn.getStackFrame().getVariableContaining(stack.getStackOffset());
-                if (variable != null && !names.contains(variable.getName())) {
-                    names.add(variable.getName());
-                }
+                int offset = stack.getStackOffset();
+                Variable variable = fn.getStackFrame().getVariableContaining(offset);
+                places.add(variable == null
+                        ? new ListingStackVariable(offset, "", "")
+                        : new ListingStackVariable(offset, variable.getName(), String.valueOf(variable.getVariableStorage())));
             }
         }
-        return names;
+        return places;
     }
 
     /**

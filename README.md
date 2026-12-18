@@ -137,8 +137,8 @@ unless its line names the client's methods in parentheses after the RPC.
   undefined bytes are there, where none of them is an answer and not an error
 - `GetInstructions` — the disassembly listing: mnemonic, operands, bytes, and the text with what moves with the code masked,
   for each operand whether it prints an address, names the program counter beside a number or has a jump or a call analysis
-  recorded from it, what prints before it and its masked text, the stack variables its operands refer to, and the constants in
-  them;
+  recorded from it, what prints before it and its masked text, each place in the stack frame its operands refer to with the
+  local holding it, and the constants in them;
   `ReadListing` adds how many bytes a read in address order went past before its first instruction
 - `GetInstructionDetail` — one instruction's structured operands and raw PCode
 - `DecodeInstructions` — the bytes at an address decoded into instructions in address order, under the program's language

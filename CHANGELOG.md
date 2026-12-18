@@ -621,10 +621,13 @@ below says what an older server answers, it is one that reports this client's wi
   uninitialized memory is refused. A server older than the field answers with the program's item, and `ReadDataAsAsync` refuses
   that answer with `GhidraServerTooOldException` rather than pass it off as the reading. ([D106](docs/mcp/decisions.md),
   [B34](docs/bridge/decisions.md))
-- **`GhidraInstruction.StackVariables`** names the stack variables a row's operands refer to, as `function` names its locals and
-  parameters, where the text gives `[EBP + -0x4]` and the frame `Stack[-0x8]:4`; **`GhidraInstruction.Constants`** gives the
-  constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made from its
-  operand. Both are empty where there are none, and from an older server. ([D107, D108](docs/mcp/decisions.md))
+- **`GhidraInstruction.StackVariables`** gives each place in the stack frame a row's operands refer to, where the text gives
+  `[EBP + -0x4]` and the frame `Stack[-0x8]:4`, as a `ListedStackVariable`: `FrameOffset`, the reference's own offset from the
+  stack pointer at the function's entry, which in the middle of a buffer is not its start, and the `Name` and `Storage` of the
+  local or parameter holding it, as `FunctionDetail` gives them, both null where no variable holds it; **`GhidraInstruction.Constants`**
+  gives the constants in a row's operands as its text prints them: a scalar with no register beside it and no reference made
+  from its operand. Both are empty where there are none, and from an older server.
+  ([D107, D108, D235](docs/mcp/decisions.md), [B67](docs/bridge/decisions.md))
 - **`ListProjectProgramsAsync(projectPath)`** lists every program in a project, in every folder, with its path, language and the
   SHA-256 of the file it was imported from. It reads the project under its lock, which it lets go before it returns; a project
   another process holds fails with `Unable to lock project`, as an open of it does, naming the user and host its lock file names.
@@ -915,9 +918,10 @@ below says what an older server answers, it is one that reports this client's wi
   reads as its text, and the constants in its operands, without decompiling. The first 100 places are named.
   ([D108](docs/mcp/decisions.md))
 - **`listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`,** and its notice says what is at
-  the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row names in
-  `stack_variables` the stack variables its operands refer to, and leaves the field out where it refers to none.
-  ([D105, D107](docs/mcp/decisions.md))
+  the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row gives in
+  `stack_variables` each place in the stack frame its operands refer to: `frame_offset`, and the `name` and `storage` of the
+  local or parameter `function` gives that holds it, both left out where no variable holds it. A row that refers to none has
+  no `stack_variables`. ([D105, D107, D235](docs/mcp/decisions.md))
 - **`data_at` takes `asType`,** which reads the bytes as that type with nothing written, as `ReadDataAsAsync` does. Its notice says
   what the program holds on every byte the type covers: a data item that starts below the address or further in, or code. On
   undefined bytes `data_at` points at `asType`. ([D106](docs/mcp/decisions.md))

@@ -716,9 +716,17 @@ public interface GhidraEngine {
             byte[] rawBytes,
             int length,
             String maskedRepresentation,
-            List<String> stackVariables,
+            List<ListingStackVariable> stackVariables,
             List<String> constants,
             List<ListingOperand> operands) {
+    }
+
+    /**
+     * A place in the stack frame a listed instruction refers to: frameOffset is the stack reference's own offset, from the
+     * stack pointer at the function's entry; name and storage are the frame variable holding it, both empty where none
+     * does.
+     */
+    record ListingStackVariable(long frameOffset, String name, String storage) {
     }
 
     /**
