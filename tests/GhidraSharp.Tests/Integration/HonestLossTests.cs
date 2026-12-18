@@ -33,16 +33,7 @@ public sealed class HonestLossTests
         return path;
     }
 
-    private static GhidraServerOptions RequireServer()
-    {
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var argFile = RepoLayout.ArgFile;
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
-        return new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra };
-    }
+    private static GhidraServerOptions RequireServer() => TestEngine.Real();
 
     private static object? Field(object value, string name) =>
         value.GetType().GetProperty(name)?.GetValue(value);
@@ -78,8 +69,8 @@ public sealed class HonestLossTests
             };
             var image = WriteImage(root, "image.bin");
             var journal = new MarkupJournal(Path.Combine(root, "journal"));
-            var sessions = new SessionManager(
-                maxOpen, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+            var sessions = ToolBench.NewSessions(
+                options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: maxOpen);
             var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable, Sh2, Base, ct: ct);
             return new Run
             {
@@ -527,12 +518,8 @@ public sealed class HonestLossTests
         var root = Directory.CreateTempSubdirectory("ghs_loss_oom_").FullName;
         var image = WriteImage(root, "image.bin");
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(
-            1,
-            new GhidraServerOptions { ArgFile = options.ArgFile, GhidraInstallDir = options.GhidraInstallDir, JvmMaxHeapMb = 20 },
-            new PersistStore(Path.Combine(root, "store")),
-            new DirectoryProgramResolver(Path.GetTempPath()),
-            journal);
+        await using var sessions = ToolBench.NewSessions(
+            new GhidraServerOptions { ArgFile = options.ArgFile, GhidraInstallDir = options.GhidraInstallDir, JvmMaxHeapMb = 20 }, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1);
 
         var died = await Assert.ThrowsAsync<GhidraServerDiedException>(() => ProgramTools.OpenProgram(sessions, journal, image, ct: ct));
 
@@ -549,12 +536,8 @@ public sealed class HonestLossTests
         var root = Directory.CreateTempSubdirectory("ghs_loss_languages_").FullName;
         var argFile = Path.Combine(root, "server.args");
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(
-            1,
-            new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = options.GhidraInstallDir },
-            new PersistStore(Path.Combine(root, "store")),
-            new DirectoryProgramResolver(Path.GetTempPath()),
-            journal);
+        await using var sessions = ToolBench.NewSessions(
+            new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = options.GhidraInstallDir }, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1);
 
         // A start that fails on a server a flag names says what to point the flag at, around the client's own failure.
         var failed = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => sessions.LanguagesAsync(ct));
@@ -573,8 +556,8 @@ public sealed class HonestLossTests
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_loss_languages_left_").FullName;
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(
-            1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(
+            options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1);
 
         using var leaving = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var first = sessions.LanguagesAsync(leaving.Token);
@@ -683,8 +666,8 @@ public sealed class HonestLossTests
         var root = Directory.CreateTempSubdirectory("ghs_loss_blind_").FullName;
         var image = WriteImage(root, "image.bin");
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(
-            1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(
+            options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1);
 
         await Assert.ThrowsAsync<ModelContextProtocol.McpException>(() => ProgramTools.OpenProgram(sessions, journal, image, ct: ct));
         var opened = await ProgramTools.OpenProgram(sessions, journal, image, languageId: Sh2, baseAddress: Base, ct: ct);

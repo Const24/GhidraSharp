@@ -85,14 +85,13 @@ public sealed class SuiteTempTests
     [Fact]
     public async Task An_MCP_server_a_test_starts_runs_java_in_the_suites_launch_folder()
     {
-        var engine = ToolBench.RealEngine();
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var engine = TestEngine.Real();
+        var dll = TestEngine.McpServer();
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
             Arguments = SuiteTemp.McpServerArguments(
-                dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_suite_mcp_").FullName, "--argfile", engine.ArgFile!, "--ghidra", engine.GhidraInstallDir!),
+                dll, "--data-dir", Directory.CreateTempSubdirectory("ghs_suite_mcp_").FullName, "--argfile", engine.ArgFile!, "--ghidra", engine.GhidraInstallDir!),
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
 

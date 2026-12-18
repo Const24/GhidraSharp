@@ -152,13 +152,9 @@ public sealed class JvmDeathTests
     {
         public static async Task<Program> OpenAsync(string prefix, params string[] flags)
         {
-            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-            var argFile = RepoLayout.ArgFile;
-            Prerequisite.Require(
-                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                    && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile)
-                    && File.Exists(RepoLayout.McpServerDll),
-                "set GHIDRA_INSTALL_DIR + JAVA_HOME, run `server/gradlew writeServerArgs`, and build in the source tree");
+            var engine = TestEngine.Real();
+            TestEngine.McpServer();
+            var (argFile, ghidra) = (engine.ArgFile, engine.GhidraInstallDir);
 
             var folder = Directory.CreateTempSubdirectory(prefix).FullName;
             var image = Path.Combine(folder, "image.bin");

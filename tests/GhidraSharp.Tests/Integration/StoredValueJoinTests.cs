@@ -1,4 +1,3 @@
-using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using static Const24.GhidraSharp.Tests.Integration.X86Image;
@@ -81,19 +80,13 @@ public sealed class StoredValueJoinTests
     // does.
     private static async Task<Opened> OpenAsync(byte[] image, string language, string baseAddress, IReadOnlyList<MemoryPlanEntry>? plan, string second)
     {
-        var work = Directory.CreateTempSubdirectory("ghs_stored_").FullName;
-        var path = Path.Combine(work, "image.bin");
-        await File.WriteAllBytesAsync(path, image, Ct);
-        var sessions = new SessionManager(
-            2, ToolBench.RealEngine(), new PersistStore(Path.Combine(work, "store")), new DirectoryProgramResolver(Path.GetTempPath()),
-            new MarkupJournal(Path.Combine(work, "markup")));
-        var session = await sessions.OpenAsync(path, true, new PersistStore.ImportSpec(language, baseAddress, null) { MemoryPlan = plan }, Ct);
-        using (var lease = await sessions.LeaseAsync(session.ProgramId, Ct))
+        var bench = await ToolBench.OpenAsync(image, true, new PersistStore.ImportSpec(language, baseAddress, null) { MemoryPlan = plan });
+        await bench.ClientCallAsync(async c =>
         {
-            await lease.Session.Client.DefineFunctionAsync(second, ct: Ct);
-            await lease.Session.Client.AnalyzeAsync(ct: Ct);
-        }
-        return new Opened(sessions, session.ProgramId, work);
+            await c.DefineFunctionAsync(second, ct: Ct);
+            return await c.AnalyzeAsync(ct: Ct);
+        });
+        return new Opened(bench.Sessions, bench.ProgramId, bench.Work);
     }
 
     private static Task<Opened> OpenX86Async() => OpenAsync(X86(), Language, Base, null, X86StoresANumber);

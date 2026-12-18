@@ -21,7 +21,7 @@ public sealed class JournalCancellationTests
     {
         // The JVM has no way to stop it, so calling this "canceled" says a thing that is not so: the
         // script below writes to the program after the line claiming it had ended.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_left_").FullName;
         var image = WriteRawImage(root);
@@ -60,7 +60,7 @@ public sealed class JournalCancellationTests
     {
         // Sent, an edit waits on the engine lock and lands whether or not anyone still waits, so its line and
         // the session's dirty flag cannot depend on the caller staying.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_cancel_").FullName;
         var image = WriteRawImage(root);
@@ -103,7 +103,7 @@ public sealed class JournalCancellationTests
     {
         // Nothing stops a script, so a write sent to the engine behind one that never ends could never
         // come back: its caller's cancel did nothing, and neither could anything else.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_giveup_").FullName;
         var image = WriteRawImage(root);
@@ -150,7 +150,7 @@ public sealed class JournalCancellationTests
     [Fact]
     public async Task A_forced_close_ends_a_write_whose_caller_still_waits_behind_a_script()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_forced_").FullName;
         var image = WriteRawImage(root);
@@ -187,7 +187,7 @@ public sealed class JournalCancellationTests
     {
         // The engine would do the save anyway, so a close let through here leaves a project holding what its
         // journal says it does not. The hold makes "a save already in the engine's queue" last long enough to ask.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_forced_save_").FullName;
         var image = WriteRawImage(root);
@@ -217,7 +217,7 @@ public sealed class JournalCancellationTests
     public async Task A_forced_close_ends_a_save_its_caller_left_behind_a_call_that_never_ends()
     {
         // The way out D42 kept: with no caller to tell, a save queued on a stuck engine holds nothing up.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_forced_left_").FullName;
         var image = WriteRawImage(root);
@@ -250,7 +250,7 @@ public sealed class JournalCancellationTests
     public async Task A_forced_close_ends_a_rename_still_waiting_behind_a_script()
     {
         // A bare target goes through reads first, and those queue on the engine like the write itself.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_forced_rename_").FullName;
         var image = WriteRawImage(root);
@@ -280,7 +280,7 @@ public sealed class JournalCancellationTests
     {
         // The caller has gone and the script has not, so the write still goes behind it. Sent now it would
         // sit where no cancel reaches, which is how the wedge came about.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_behind_").FullName;
         var image = WriteRawImage(root);

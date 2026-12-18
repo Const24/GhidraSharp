@@ -131,17 +131,15 @@ public sealed class PublishedCopyTests
     // --no-build: the publish reuses the build this suite already ran from, which keeps it in seconds.
     internal static (string Repo, string Project, string Ghidra) RequireBuiltCheckout()
     {
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
+        var ghidra = TestEngine.Ghidra();
         var repo = RepoLayout.Root;
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(ghidra) && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && repo is not null,
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME, and run from the repo");
+        Prerequisite.Require(repo is not null, "run from the repo");
         Prerequisite.Require(CommandLine.IsAvailable("dotnet"), "dotnet is not on PATH");
         var project = Path.Combine(repo!, "src", "GhidraSharp.Mcp");
         Prerequisite.Require(
             File.Exists(Path.Combine(project, "bin", Configuration, "net10.0", Dll)),
             $"no {Configuration} build in the source tree to publish; a build under --artifacts-path leaves none");
-        return (repo!, project, ghidra!);
+        return (repo!, project, ghidra);
     }
 
     // Hands back the argfile the publish left beside the dll.

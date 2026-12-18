@@ -17,12 +17,12 @@ public sealed class HeldProjectTests
     {
         private TwoServers(string root, string image)
         {
-            var engine = ToolBench.RealEngine();
+            var engine = TestEngine.Real();
             Image = image;
             HolderJournal = new MarkupJournal(Path.Combine(root, "journal"));
             OtherJournal = new MarkupJournal(Path.Combine(root, "journal"));
-            Holder = new SessionManager(1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), HolderJournal);
-            Other = new SessionManager(1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), OtherJournal);
+            Holder = ToolBench.NewSessions(engine, new PersistStore(Path.Combine(root, "store")), HolderJournal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
+            Other = ToolBench.NewSessions(engine, new PersistStore(Path.Combine(root, "store")), OtherJournal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
         }
 
         public SessionManager Holder { get; }

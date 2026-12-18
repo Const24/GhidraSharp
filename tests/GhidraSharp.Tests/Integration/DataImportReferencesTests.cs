@@ -30,18 +30,14 @@ public sealed class DataImportReferencesTests
     [Fact]
     public async Task Anchors_given_the_name_imports_hands_out_finds_who_reads_a_namespaced_datum()
     {
-        var argFile = RepoLayout.ArgFile;
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+        var engine = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_data_import_").FullName;
         var image = Path.Combine(root, "image.bin");
         await File.WriteAllBytesAsync(image, new byte[0x200], ct);
         Directory.CreateDirectory(Path.Combine(root, "project"));
 
-        await using var server = await GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, ct);
+        await using var server = await GhidraServer.StartAsync(engine, ct);
         await server.Client.CreateProjectAsync(
             image, Path.Combine(root, "project"), "shape", languageId: "SuperH:BE:32:SH-2", analyze: false, baseAddress: "0x1000", ct: ct);
 

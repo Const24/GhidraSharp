@@ -30,13 +30,8 @@ public sealed class SharedStartTests
 
     private static (string ArgFile, string Ghidra) RequireServer()
     {
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var argFile = RepoLayout.ArgFile;
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
-        return (argFile!, ghidra!);
+        var engine = TestEngine.Real();
+        return (engine.ArgFile!, engine.GhidraInstallDir!);
     }
 
     private sealed class Run : IAsyncDisposable
@@ -51,12 +46,8 @@ public sealed class SharedStartTests
             Sha = PersistStore.Sha256OfFile(Image);
             Store = new PersistStore(Path.Combine(root, "store"));
             _journal = new MarkupJournal(Path.Combine(root, "journal"));
-            Sessions = new SessionManager(
-                2,
-                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra },
-                Store,
-                new DirectoryProgramResolver(Path.GetTempPath()),
-                _journal);
+            Sessions = ToolBench.NewSessions(
+                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, Store, _journal, maxOpen: 2);
         }
 
         public string Image { get; }
@@ -71,8 +62,8 @@ public sealed class SharedStartTests
         public SessionManager AnotherServer()
         {
             var (argFile, ghidra) = RequireServer();
-            return new SessionManager(
-                2, new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, Store, new DirectoryProgramResolver(Path.GetTempPath()), _journal);
+            return ToolBench.NewSessions(
+                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, Store, _journal, maxOpen: 2);
         }
 
         public Task<ProgramSession> OpenAsync(CancellationToken ct) =>

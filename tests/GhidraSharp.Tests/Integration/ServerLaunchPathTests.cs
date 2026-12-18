@@ -95,16 +95,9 @@ public sealed class ServerLaunchPathTests
 
         public Scene(bool underTheTests = false)
         {
-            var dist = RepoLayout.Dist;
-            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-            Prerequisite.Require(
-                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                    && !string.IsNullOrEmpty(ghidra)
-                    && dist is not null
-                    && Directory.Exists(Path.Combine(dist, "lib")),
-                "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew installDist`");
-            Dist = dist!;
-            Ghidra = Path.GetFullPath(ghidra!);
+            var dist = TestEngine.Dist();
+            Dist = dist.ServerDirectory!;
+            Ghidra = Path.GetFullPath(dist.GhidraInstallDir!);
             Root = underTheTests
                 ? Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"ghs_launch_{Guid.NewGuid():N}")).FullName
                 : Directory.CreateTempSubdirectory("ghs_launch_").FullName;

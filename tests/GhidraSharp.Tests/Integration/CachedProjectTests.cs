@@ -15,7 +15,7 @@ public sealed class CachedProjectTests
     public async Task An_open_of_a_whole_project_with_an_unreadable_database_names_its_store_entry()
     {
         // Nothing moves such a project aside, so without the folder in the error every open fails alike and the caller has nowhere to look.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_cached_unreadable_").FullName;
         var image = WriteRawImage(root);

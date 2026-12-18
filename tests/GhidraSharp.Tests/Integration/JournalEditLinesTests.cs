@@ -19,7 +19,7 @@ public sealed class JournalEditLinesTests
     [Fact]
     public async Task Each_edit_records_what_a_later_reader_needs_to_place_it()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_edits_").FullName;
         var image = WriteRawImage(root);
@@ -117,7 +117,7 @@ public sealed class JournalEditLinesTests
     {
         // The clear takes everything the type's length covers. Started at the return, disassembly leaves
         // the nops before it undefined, so an int at the last of them starts on nothing and ends on code.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_span_").FullName;
         var image = WriteRawImage(root);
@@ -137,7 +137,7 @@ public sealed class JournalEditLinesTests
     [Fact]
     public async Task A_type_over_data_and_an_instruction_says_it_displaced_the_instruction()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_mixed_").FullName;
         var image = WriteRawImage(root);
@@ -163,7 +163,7 @@ public sealed class JournalEditLinesTests
     {
         // createData refuses these only after the clear has run, and a failed edit keeps what it did. That
         // read as an error on a clean session, with code gone from the listing and no line anywhere.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_refused_").FullName;
         var image = WriteRawImage(root);
@@ -194,7 +194,7 @@ public sealed class JournalEditLinesTests
         // At 1001 the image holds 09 00, a two-byte string that runs into the instruction at 1002. Sized
         // from the type alone the clear took one byte, took the instruction at 1000 with it, and the
         // create then failed on the one at 1002.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_dynamic_").FullName;
         var image = WriteRawImage(root);
@@ -214,7 +214,7 @@ public sealed class JournalEditLinesTests
     {
         // The clear widens to a unit straddling the start and runs the type's whole length, and the name
         // of what it took is gone after this. A bare name would say it sat at the address asked about.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_replaced_").FullName;
         var image = WriteRawImage(root);
@@ -273,7 +273,7 @@ public sealed class JournalEditLinesTests
     [Fact]
     public async Task A_script_run_keeps_its_source_beside_the_journal_and_then_its_outcome()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_script_").FullName;
         var image = WriteRawImage(root);
@@ -362,7 +362,7 @@ public sealed class JournalEditLinesTests
     {
         // The edit had landed and its reply was an I/O error, so a caller took it for one that had not and made it
         // again. A missing line only omits, and the reply is where that is said.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_refused_edit_").FullName;
         var image = WriteRawImage(root);

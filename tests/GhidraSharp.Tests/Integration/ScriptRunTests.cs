@@ -23,14 +23,14 @@ public sealed class ScriptRunTests
 
         public static async Task<Run> OpenAsync(bool writable)
         {
-            var engine = ToolBench.RealEngine();
+            var engine = TestEngine.Real();
             var root = Directory.CreateTempSubdirectory("ghs_script_run_").FullName;
             var image = Path.Combine(root, "image.bin");
             await File.WriteAllBytesAsync(image, Sh2Image.Build(), Ct);
             var journalDir = Path.Combine(root, "journal");
             var journal = new MarkupJournal(journalDir);
-            var sessions = new SessionManager(
-                1, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+            var sessions = ToolBench.NewSessions(
+                engine, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1);
             var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable, Sh2Image.Language, Sh2Image.Base, ct: Ct);
             return new Run
             {

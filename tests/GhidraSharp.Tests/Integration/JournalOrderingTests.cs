@@ -17,7 +17,7 @@ public sealed class JournalOrderingTests
     {
         // The journal is held shut so that the first write has its reply and no line. Lines in reply order
         // could differ from the engine's order, with nothing to say which way round it was.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_order_").FullName;
         var image = WriteRawImage(root);
@@ -57,7 +57,7 @@ public sealed class JournalOrderingTests
         // The defect: a save reaches the engine, an edit lands just after it, and their lines land the
         // other way round. The log then calls that edit saved, and the save's false can be set last on
         // the flag, over changes the engine holds, with nothing left to stop an eviction.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_saveorder_").FullName;
         var image = WriteRawImage(root);

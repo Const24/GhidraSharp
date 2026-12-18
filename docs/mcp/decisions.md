@@ -6866,3 +6866,27 @@ the script around it turns off what a build leaves running.
 - Rejected: a `Directory.Build.rsp` at the root with the switches, which would reach every build of the tree, a
   contributor's own among them, for a need of a script's.
 - **What holds it:** the two sentences in `CLAUDE.md`, each true by the run above.
+
+## D255 — a test takes its server from one helper and its session manager from one factory
+
+**Accepted (adds to D230 and D253, whose folders a start takes wherever a test builds it).** Seventeen classes besides
+`ToolBench` read `JAVA_HOME`, `GHIDRA_INSTALL_DIR` and the argfile themselves, with nine wordings of the skip, and 38
+statements in 22 files made a session manager by hand, one of them because `ToolBench.OpenAsync` took a language and a base
+and no memory plan. A change to how a test's servers start, as a kept bench's lease, had as many places to reach.
+
+- **`TestEngine` holds each server a test starts:** `Real`, the source build on real Ghidra; `Stub`, that build for the stub
+  engine; `Dist`, the installed dist; `ReleasedOlder`, 0.7.0's server; and beside them `Ghidra`, `Java` and `McpServer`, for
+  a test that brings a server build of its own, runs java with no server, or starts the MCP server as a process. Each checks
+  what it needs by one `Prerequisite.Require` and says it in one message. `RealOrNull` serves a fixture that builds before
+  its tests ask, and its tests skip with `Real`'s message.
+- **`ToolBench.NewSessions` builds every test's session manager,** on an engine, a store and a journal, the resolver the
+  temp folder's unless one is named; an overload puts the store and the journal in a work folder. It is the one place a run
+  can route the servers sessions start.
+- **`ToolBench.OpenAsync` takes a `PersistStore.ImportSpec`,** a memory plan among what it names, and `StoredValueJoinTests`
+  opens through it. `ToolBench.RealEngine` goes: its callers take `TestEngine.Real`.
+- Left as each was: what a test checks beyond the server, Ghidra's own binaries for `McpSessionTests` and a `javac` for the
+  JVM target, each its own `Prerequisite.Require`.
+- **What holds it:** the 81 classes whose files change or that call what changed, run as one command under the strict flag
+  before this and with it: 967 tests and 968, every test of the first with the same outcome in the second, 0 failed, and
+  44 skipped in both, each a row of the replay sweep, which runs only when asked (D216). The one more is D253's cache test,
+  which landed between the two runs and passed.

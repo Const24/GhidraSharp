@@ -48,14 +48,13 @@ public sealed class OlderSpellingsTests
 
     private static async Task<McpClient> StartAsync()
     {
-        var options = ToolBench.RealEngine();
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var options = TestEngine.Real();
+        var dll = TestEngine.McpServer();
         var data = Directory.CreateTempSubdirectory("ghs_older_spellings_").FullName;
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", data, "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
+            Arguments = SuiteTemp.McpServerArguments(dll, "--data-dir", data, "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
         });
         return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }

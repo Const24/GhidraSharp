@@ -50,7 +50,7 @@ public sealed class AnalyzeIntegrationTests
             Sha = PersistStore.Sha256OfFile(_image);
             Directory.CreateDirectory(Path.Combine(_work, "journal"));
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
-            Sessions = new SessionManager(3, ToolBench.RealEngine(), _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+            Sessions = ToolBench.NewSessions(TestEngine.Real(), _store, Journal, maxOpen: 3);
         }
 
         public MarkupJournal Journal { get; }

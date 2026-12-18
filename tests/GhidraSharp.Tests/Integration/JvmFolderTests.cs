@@ -152,7 +152,7 @@ public sealed class JvmFolderTests
     [Fact]
     public async Task A_JVM_that_crashes_at_its_start_leaves_its_report_in_its_own_folder_named_by_the_start()
     {
-        Prerequisite.Require(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")), "set JAVA_HOME");
+        TestEngine.Java();
         var work = Directory.CreateTempSubdirectory("ghs_jvm_crash_start_").FullName;
         var launch = Path.Combine(work, "launch");
         var argFile = Path.Combine(work, "crash.args");
@@ -179,7 +179,7 @@ public sealed class JvmFolderTests
     public async Task A_JVM_that_crashes_with_a_dump_leaves_the_dump_in_its_own_folder()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "a crash writes a minidump where java runs on Windows alone");
-        Prerequisite.Require(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")), "set JAVA_HOME");
+        TestEngine.Java();
         var work = Directory.CreateTempSubdirectory("ghs_jvm_crash_dump_").FullName;
         var launch = Path.Combine(work, "launch");
         var argFile = Path.Combine(work, "crash.args");
@@ -202,18 +202,11 @@ public sealed class JvmFolderTests
         Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(dump)!, "hs_err_pid*.log"));
     }
 
-    private static string StubGate()
-    {
-        var argFile = RepoLayout.ArgFile;
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && argFile is not null && File.Exists(argFile),
-            "set JAVA_HOME and run `server/gradlew writeServerArgs`");
-        return argFile!;
-    }
+    private static string StubGate() => TestEngine.Stub().ArgFile!;
 
     private static (string ArgFile, string Ghidra) RealGate()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         return (options.ArgFile!, options.GhidraInstallDir!);
     }
 }

@@ -28,8 +28,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task Pool_runs_every_item_across_servers_and_reports_progress()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -51,8 +50,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task Pool_captures_per_item_errors_and_keeps_going()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -75,8 +73,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task A_crashed_server_is_restarted_and_the_batch_finishes()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -103,8 +100,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task A_batch_ended_by_failed_restarts_says_how_many_items_had_completed()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
         var ct = TestContext.Current.CancellationToken;
         var folder = Directory.CreateTempSubdirectory("ghidrasharp-pool-").FullName;
@@ -143,8 +139,7 @@ public sealed class ServerPoolTests
         // Cancellation has to surface as OperationCanceledException, which the pool's filters match, not as
         // RpcException(Cancelled), or a canceled batch records every queued item as a failure. The cancel
         // goes through a real RPC, so this does not hold the drain loop's own check of the token.
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -175,8 +170,7 @@ public sealed class ServerPoolTests
         // dies on that — it passes with or without the drain-loop check. This one is the drain-loop
         // check's own case: a body that never looks at its token. Without the check the queue is
         // already full, so all 200 items run to completion after cancellation.
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -205,8 +199,7 @@ public sealed class ServerPoolTests
         // A second concurrent batch would put two items on one server, and a server holds ONE
         // program: the second open swaps the program under the first item, whose output is then
         // written from the wrong binary with no error anywhere.
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         await using var pool = await GhidraServerPool.StartAsync(
@@ -232,8 +225,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_turns_pool_errors_into_failure_summaries_in_input_order()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         // The stub engine fails OpenProgram, so every item takes the pool-error path:
@@ -268,8 +260,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_gives_each_path_a_row_of_the_index_and_the_same_bytes_one_analysis()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -310,8 +301,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_keeps_the_rows_of_the_index_an_earlier_run_wrote_for_other_paths()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -341,8 +331,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_keeps_one_row_of_a_path_an_earlier_index_has_twice()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -374,8 +363,7 @@ public sealed class ServerPoolTests
     public async Task BatchExtractor_gives_a_file_one_row_of_the_index_under_two_spellings_of_its_path()
     {
         Assert.SkipWhen(OperatingSystem.IsLinux(), "ext4, Linux's usual file system, keeps paths differing in case apart");
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -407,8 +395,7 @@ public sealed class ServerPoolTests
     public async Task BatchExtractor_gives_a_file_one_row_of_the_index_under_either_case_of_its_drive_letter()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows names a volume by a drive letter");
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -436,8 +423,7 @@ public sealed class ServerPoolTests
     public async Task BatchExtractor_gives_two_files_whose_names_differ_in_case_alone_a_row_each()
     {
         Assert.SkipWhen(OperatingSystem.IsMacOS(), "APFS, macOS's usual file system, folds case, and no case-sensitive volume is made here");
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -469,8 +455,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_gives_a_path_given_twice_in_one_run_one_row_of_the_index()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -497,8 +482,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_leaves_the_index_of_a_run_canceled_as_its_last_binary_ends()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -543,8 +527,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_returns_the_summaries_of_a_run_canceled_on_its_last_report()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -577,8 +560,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_refuses_a_null_path_before_it_opens_any_binary()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -604,8 +586,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_takes_a_relative_output_and_cache_folder_against_the_current_directory_once()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var work = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -648,8 +629,7 @@ public sealed class ServerPoolTests
     [Fact]
     public async Task BatchExtractor_refuses_a_second_run_into_a_folder_a_run_is_writing_into()
     {
-        var (ok, reason, argFile) = Gate();
-        Prerequisite.Require(ok, reason);
+        var argFile = TestEngine.Stub().ArgFile!;
         using var _ = StubEngine();
 
         var outDir = Directory.CreateTempSubdirectory("ghs_batch_").FullName;
@@ -732,18 +712,7 @@ public sealed class ServerPoolTests
     private static IEnumerable<string> IndexedPaths(string outDir) =>
         File.ReadAllLines(Path.Combine(outDir, BatchExtractor.IndexFileName)).Skip(1).Select(row => row.Split('\t')[1]);
 
-    // --- gate + stub-engine scope ------------------------------------------------
-
-    private static (bool ok, string reason, string argFile) Gate()
-    {
-        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var argFile = RepoLayout.ArgFile;
-        if (string.IsNullOrEmpty(javaHome) || argFile is null || !File.Exists(argFile))
-        {
-            return (false, "set JAVA_HOME and run `server/gradlew writeServerArgs`", "");
-        }
-        return (true, "", argFile);
-    }
+    // --- stub-engine scope ------------------------------------------------
 
     private static StubEngineScope StubEngine() => new();
 

@@ -24,7 +24,7 @@ public sealed class BatchExtractorIntegrationTests
         var work = Directory.CreateTempSubdirectory("ghs_batch_anchors_").FullName;
         var path = Path.Combine(work, "library.so");
         await File.WriteAllBytesAsync(path, ElfWithImports.Build().Image, Ct);
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summaries = await BatchExtractor.RunAsync(
             pool,
@@ -60,7 +60,7 @@ public sealed class BatchExtractorIntegrationTests
         var work = Directory.CreateTempSubdirectory("ghs_batch_refused_").FullName;
         var path = Path.Combine(work, "long.bin");
         await File.WriteAllBytesAsync(path, ElfWithLongFunction.Build(), Ct);
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summary = (await BatchExtractor.RunAsync(
             pool,
@@ -97,7 +97,7 @@ public sealed class BatchExtractorIntegrationTests
         var work = Directory.CreateTempSubdirectory("ghs_batch_cache_").FullName;
         var path = await LibraryAsync(work, "library.so");
         var options = OnlyTheTables with { CacheDirectory = Path.Combine(work, "cache") };
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var first = (await BatchExtractor.RunAsync(pool, [path], Path.Combine(work, "first"), options, ct: Ct)).Single();
         var second = (await BatchExtractor.RunAsync(pool, [path], Path.Combine(work, "second"), options, ct: Ct)).Single();
@@ -125,7 +125,7 @@ public sealed class BatchExtractorIntegrationTests
         var path = await LibraryAsync(work, "library.so");
         var cache = Path.Combine(work, "cache");
         BinaryExtractSummary summary;
-        await using (var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct))
+        await using (var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct))
         {
             summary = (await BatchExtractor.RunAsync(
                 pool, [path], Path.Combine(work, "out"), OnlyTheTables with { CacheDirectory = cache }, ct: Ct)).Single();
@@ -135,8 +135,8 @@ public sealed class BatchExtractorIntegrationTests
         var store = new PersistStore(cache);
         var entry = Assert.Single(store.Entries());
         Assert.Equal((summary.OutputStem, summary.LanguageId), (entry.Sha256, entry.ImportedAs?.LanguageId));
-        await using var sessions = new SessionManager(
-            1, ToolBench.RealEngine(), store, new DirectoryProgramResolver(Path.GetTempPath()), new MarkupJournal(Path.Combine(work, "markup")));
+        await using var sessions = ToolBench.NewSessions(
+            TestEngine.Real(), store, new MarkupJournal(Path.Combine(work, "markup")), maxOpen: 1);
         var session = await sessions.OpenAsync(summary.OutputStem, writable: false, ct: Ct);
 
         Assert.Equal(summary.LanguageId, session.Language);
@@ -152,7 +152,7 @@ public sealed class BatchExtractorIntegrationTests
         var copy = await LibraryAsync(work, "renamed.so");
         var outDir = Path.Combine(work, "out");
         var progress = new LastProgress();
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summaries = await BatchExtractor.RunAsync(pool, [path, copy], outDir, OnlyTheTables, progress, Ct);
 
@@ -176,7 +176,7 @@ public sealed class BatchExtractorIntegrationTests
     {
         var work = Directory.CreateTempSubdirectory("ghs_batch_listing_").FullName;
         var path = await LibraryAsync(work, "library.so");
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
 
@@ -211,7 +211,7 @@ public sealed class BatchExtractorIntegrationTests
     {
         var work = Directory.CreateTempSubdirectory("ghs_batch_strings_").FullName;
         var path = await LibraryAsync(work, "library.so");
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
 
@@ -242,7 +242,7 @@ public sealed class BatchExtractorIntegrationTests
         var stem = AnalysisStore.Sha256OfFile(changing);
         var options = OnlyTheTables with { CacheDirectory = Path.Combine(work, "cache") };
         var outDir = Path.Combine(work, "out");
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var run = await BatchExtractor.RunAsync(
             pool, [first, changing], outDir, options, new OnProgress(p =>
@@ -279,7 +279,7 @@ public sealed class BatchExtractorIntegrationTests
         var never = Path.Combine(work, "never.bin");
         await File.WriteAllBytesAsync(never, ElfWithLongFunction.Build(), Ct);
         var outDir = Path.Combine(work, "out");
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => BatchExtractor.RunAsync(
@@ -391,7 +391,7 @@ public sealed class BatchExtractorIntegrationTests
         var work = Directory.CreateTempSubdirectory("ghs_batch_thumb_").FullName;
         var path = Path.Combine(work, "thumb.elf");
         await File.WriteAllBytesAsync(path, ThumbElf(), Ct);
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
 
@@ -420,7 +420,7 @@ public sealed class BatchExtractorIntegrationTests
         var work = Directory.CreateTempSubdirectory("ghs_batch_words_").FullName;
         var path = Path.Combine(work, file);
         await File.WriteAllBytesAsync(path, file == "x64.elf" ? X64Elf() : ArmElf(), Ct);
-        await using var pool = await GhidraServerPool.StartAsync(1, ToolBench.RealEngine(), Ct);
+        await using var pool = await GhidraServerPool.StartAsync(1, TestEngine.Real(), Ct);
 
         var summary = (await BatchExtractor.RunAsync(pool, [path], work, OnlyTheTables, ct: Ct)).Single();
 

@@ -18,8 +18,8 @@ public sealed class TransferRefusalTests : IDisposable
     private async Task<string> RefusalAsync(int maxOpen = 2, string onConflict = "keep_target", int minInstructions = 5)
     {
         using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
-        await using var sessions = new SessionManager(
-            maxOpen, new GhidraServerOptions(), new PersistStore(Path.Combine(_root, "store")), new DirectoryProgramResolver(_root), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            new GhidraServerOptions(), new PersistStore(Path.Combine(_root, "store")), journal, maxOpen: maxOpen, resolver: new DirectoryProgramResolver(_root));
         var refused = await Assert.ThrowsAsync<McpException>(() => AnnotationTools.TransferMarkup(
             sessions, journal, "prog_old", "prog_new", onConflict: onConflict, minInstructions: minInstructions, ct: Ct));
         return refused.Message;

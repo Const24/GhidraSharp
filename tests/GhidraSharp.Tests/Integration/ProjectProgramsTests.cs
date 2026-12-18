@@ -45,7 +45,7 @@ public sealed class ProjectProgramsTests
             await bench.DisposeAsync();
         }
 
-        await using var opener = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        await using var opener = await GhidraServer.StartAsync(TestEngine.Real(), Ct);
         var programs = await opener.Client.ListProjectProgramsAsync(gpr, Ct);
         Assert.Equal(["/image.bin", "/older/image.bin"], programs.Select(p => p.Path));
         Assert.All(programs, p => Assert.Equal(
@@ -75,7 +75,7 @@ public sealed class ProjectProgramsTests
             {
                 gpr = lease.Session.GprPath;
             }
-            await using var other = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+            await using var other = await GhidraServer.StartAsync(TestEngine.Real(), Ct);
             var held = await Assert.ThrowsAsync<GhidraException>(() => other.Client.OpenProgramBySha256Async(gpr, sha, ct: Ct));
             Assert.Contains("Unable to lock project", held.Message, StringComparison.Ordinal);
         }
@@ -84,7 +84,7 @@ public sealed class ProjectProgramsTests
             await bench.DisposeAsync();
         }
 
-        await using var opener = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        await using var opener = await GhidraServer.StartAsync(TestEngine.Real(), Ct);
         var opened = await opener.Client.OpenProgramBySha256Async(gpr, sha.ToUpperInvariant(), writable: true, Ct);
         Assert.Equal(("image.bin", "/image.bin"), (opened.Name, opened.PathInProject));
         var nobody = new string('0', 64);
@@ -104,7 +104,7 @@ public sealed class ProjectProgramsTests
         {
             gpr = lease.Session.GprPath;
         }
-        await using var other = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        await using var other = await GhidraServer.StartAsync(TestEngine.Real(), Ct);
 
         var before = ProjectFiles(gpr);
         for (var i = 0; i < 20; i++)
@@ -132,7 +132,7 @@ public sealed class ProjectProgramsTests
         }
         var file = Path.Combine(Directory.CreateTempSubdirectory("ghs_hash_alone_").FullName, "image.bin");
         await File.WriteAllBytesAsync(file, image, Ct);
-        await using var server = await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct);
+        await using var server = await GhidraServer.StartAsync(TestEngine.Real(), Ct);
         using var channel = GrpcChannel.ForAddress($"http://127.0.0.1:{server.Port}");
         var wire = new Protocol.GhidraSharpService.GhidraSharpServiceClient(channel);
 

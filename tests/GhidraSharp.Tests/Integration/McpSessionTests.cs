@@ -19,8 +19,7 @@ public sealed class McpSessionTests
     [Fact]
     public async Task SessionManager_opens_a_real_PE_and_the_new_import_export_type_RPCs_work()
     {
-        var (ok, reason, argFile, binary) = Gate();
-        Prerequisite.Require(ok, reason);
+        var (argFile, binary) = Gate();
         var ct = TestContext.Current.CancellationToken;
 
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_mcp_store_").FullName);
@@ -31,7 +30,7 @@ public sealed class McpSessionTests
         };
         using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
         // Opens are by path here, so the sha->source resolver is never consulted; any dir suffices.
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(options, store, journal, maxOpen: 2);
 
         // First open imports+analyzes (blocking); it is cached in the store afterwards.
         var session = await sessions.OpenAsync(binary, writable: false, ct: ct);
@@ -95,24 +94,18 @@ public sealed class McpSessionTests
         }
     }
 
-    private static (bool ok, string reason, string argFile, string binary) Gate()
+    private static (string ArgFile, string Binary) Gate()
     {
-        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var argFile = RepoLayout.ArgFile;
-        var binary = DecompileBinary(ghidra);
-        if (string.IsNullOrEmpty(javaHome) || string.IsNullOrEmpty(ghidra) || argFile is null || !File.Exists(argFile) || binary is null)
-        {
-            return (false, "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`", "", "");
-        }
-        return (true, "", argFile, binary);
+        var engine = TestEngine.Real();
+        var binary = DecompileBinary(engine.GhidraInstallDir);
+        Prerequisite.Require(binary is not null, "Ghidra's decompile binary was not found");
+        return (engine.ArgFile!, binary!);
     }
 
     [Fact]
     public async Task Rename_refuses_a_name_several_symbols_have_and_lists_their_addresses()
     {
-        var (ok, reason, argFile, binary) = Gate();
-        Prerequisite.Require(ok, reason);
+        var (argFile, binary) = Gate();
         var ct = TestContext.Current.CancellationToken;
 
         var root = Directory.CreateTempSubdirectory("ghs_rename_shared_").FullName;
@@ -122,7 +115,7 @@ public sealed class McpSessionTests
             ArgFile = argFile,
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
-        await using var sessions = new SessionManager(2, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 2);
         var session = await sessions.OpenAsync(binary, writable: true, ct: ct);
         var functions = await session.Client.ListFunctionsAsync(ct: ct);
         var (first, second) = (functions[0].EntryPoint, functions[1].EntryPoint);
@@ -142,9 +135,9 @@ public sealed class McpSessionTests
     {
         // With more binaries than slots, an eviction that dropped the session would void every program_id a
         // caller had written down. The JVM goes, the handle stays, and the next call resumes from the store.
-        var (ok, reason, argFile, binary) = Gate();
+        var (argFile, binary) = Gate();
         var second = SleighBinary(Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"));
-        Prerequisite.Require(ok && second is not null, ok ? "Ghidra's sleigh binary was not found" : reason);
+        Prerequisite.Require(second is not null, "Ghidra's sleigh binary was not found");
         var ct = TestContext.Current.CancellationToken;
 
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_mcp_evict_").FullName);
@@ -155,7 +148,7 @@ public sealed class McpSessionTests
         };
         using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
         // One slot, two binaries: opening the second must push the first out.
-        await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(options, store, journal, maxOpen: 1);
 
         var first = await sessions.OpenAsync(binary, writable: false, ct: ct);
         var firstId = first.ProgramId;
@@ -187,8 +180,7 @@ public sealed class McpSessionTests
     {
         // Ghidra has no container to read a raw image's processor from, so without languageId reaching the
         // import, no headerless input opens at all.
-        var (ok, reason, argFile, _) = Gate();
-        Prerequisite.Require(ok, reason);
+        var (argFile, _) = Gate();
         var ct = TestContext.Current.CancellationToken;
 
         // A raw image with no header, built here: SH-2 big-endian instruction words, nothing more.
@@ -209,7 +201,7 @@ public sealed class McpSessionTests
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
         using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_mcp_journal_").FullName);
-        await using var sessions = new SessionManager(2, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(options, store, journal, maxOpen: 2);
 
         // The id has to be discoverable, or naming it is guesswork against a minutes-long import.
         var languages = await sessions.LanguagesAsync(ct);
@@ -276,8 +268,7 @@ public sealed class McpSessionTests
     [Fact]
     public async Task A_wrong_stated_entry_on_a_container_is_refused_without_the_headerless_advice()
     {
-        var (ok, reason, argFile, binary) = Gate();
-        Prerequisite.Require(ok, reason);
+        var (argFile, binary) = Gate();
         var ct = TestContext.Current.CancellationToken;
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_entry_store_").FullName);
         var options = new GhidraServerOptions
@@ -286,7 +277,7 @@ public sealed class McpSessionTests
             GhidraInstallDir = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR"),
         };
         using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_entry_journal_").FullName);
-        await using var sessions = new SessionManager(1, options, store, new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        await using var sessions = ToolBench.NewSessions(options, store, journal, maxOpen: 1);
 
         var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => sessions.OpenAsync(binary, writable: false, new PersistStore.ImportSpec(null, null, "0"), ct));

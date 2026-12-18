@@ -108,7 +108,7 @@ public sealed class StandInEngineTests
             await File.WriteAllBytesAsync(image, [0x00, 0x09, 0x00, 0x0B]);
             var options = new GhidraServerOptions { JavaExe = FakeJava.Announcing(new Uri(engine.Url).Port), ArgFile = argFile };
             var journal = new MarkupJournal(Path.Combine(root, "journal"));
-            var sessions = new SessionManager(1, options, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), journal);
+            var sessions = Integration.ToolBench.NewSessions(options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
             return new Bench(engine, sessions, journal, image);
         }
 

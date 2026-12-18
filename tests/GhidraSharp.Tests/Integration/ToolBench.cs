@@ -27,19 +27,6 @@ internal sealed class ToolBench : IAsyncDisposable
         Journal = new MarkupJournal(Path.Combine(work, "markup"));
     }
 
-    public static GhidraServerOptions RealEngine()
-    {
-        var argFile = RepoLayout.ArgFile;
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME"))
-                && !string.IsNullOrEmpty(ghidra)
-                && argFile is not null
-                && File.Exists(argFile),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
-        return new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra };
-    }
-
     public SessionManager Sessions { get; }
 
     public string Work { get; }
@@ -51,23 +38,44 @@ internal sealed class ToolBench : IAsyncDisposable
     public McpOptions Options =>
         new() { ExportDir = Path.Combine(Work, "exports"), StoreDir = Path.Combine(Work, "store"), JournalDir = Path.Combine(Work, "markup") };
 
-    public static async Task<ToolBench> OpenAsync(byte[] image, bool writable, string? baseAddress = X86Image.Base, string? language = X86Image.Language)
+    /// <summary>
+    /// A session manager on <paramref name="engine"/>: the one place a test's session managers are made, and so the one
+    /// through which a run routes the servers they start. A program a test names by its path is found under the temp
+    /// folder unless <paramref name="resolver"/> says otherwise.
+    /// </summary>
+    public static SessionManager NewSessions(
+        GhidraServerOptions engine,
+        PersistStore store,
+        MarkupJournal journal,
+        int maxOpen = 2,
+        IProgramResolver? resolver = null,
+        Func<string, string?>? environment = null,
+        Func<string?>? client = null) =>
+        new(maxOpen, engine, store, resolver ?? new DirectoryProgramResolver(Path.GetTempPath()), journal, environment, client);
+
+    /// <summary>A session manager whose store and journal are in <paramref name="work"/>, on the real engine where none is named.</summary>
+    public static SessionManager NewSessions(string work, GhidraServerOptions? engine = null, int maxOpen = 2, MarkupJournal? journal = null) =>
+        NewSessions(
+            engine ?? TestEngine.Real(),
+            new PersistStore(Path.Combine(work, "store")),
+            journal ?? new MarkupJournal(Path.Combine(work, "markup")),
+            maxOpen);
+
+    public static Task<ToolBench> OpenAsync(byte[] image, bool writable, string? baseAddress = X86Image.Base, string? language = X86Image.Language) =>
+        OpenAsync(image, writable, new PersistStore.ImportSpec(language, baseAddress, null));
+
+    /// <summary>The image opened on the real engine as <paramref name="spec"/> places it, a memory plan among what it can name.</summary>
+    public static async Task<ToolBench> OpenAsync(byte[] image, bool writable, PersistStore.ImportSpec spec)
     {
-        var engine = RealEngine();
+        var engine = TestEngine.Real();
 
         var work = Directory.CreateTempSubdirectory("ghs_replies_").FullName;
         var path = Path.Combine(work, "image.bin");
         await File.WriteAllBytesAsync(path, image, Ct);
 
-        var sessions = new SessionManager(
-            2,
-            engine,
-            new PersistStore(Path.Combine(work, "store")),
-            new DirectoryProgramResolver(Path.GetTempPath()),
-            new MarkupJournal(Path.Combine(work, "markup")));
-        var session = await sessions.OpenAsync(
-            path, writable, new PersistStore.ImportSpec(language, baseAddress, null), Ct);
-        return new ToolBench(sessions, work, path, baseAddress, language, writable, session.ProgramId);
+        var sessions = NewSessions(work, engine);
+        var session = await sessions.OpenAsync(path, writable, spec, Ct);
+        return new ToolBench(sessions, work, path, spec.BaseAddress, spec.LanguageId, writable, session.ProgramId);
     }
 
     // Each from a folder of its own, named for the class, as Ghidra's script loader requires.

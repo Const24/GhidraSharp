@@ -78,11 +78,7 @@ public sealed class StartupIdentityTests
 
     private static (string ArgFile, string Ghidra) Gate()
     {
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var argFile = RepoLayout.ArgFile;
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
-        return (argFile!, ghidra!);
+        var engine = TestEngine.Real();
+        return (engine.ArgFile!, engine.GhidraInstallDir!);
     }
 }

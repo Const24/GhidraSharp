@@ -51,8 +51,7 @@ public sealed class ServerHostTests
     [Fact]
     public async Task A_running_server_ignores_a_settings_file_in_its_working_directory()
     {
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var dll = TestEngine.McpServer();
 
         var work = Directory.CreateTempSubdirectory("ghs_host_").FullName;
         await File.WriteAllTextAsync(
@@ -63,7 +62,7 @@ public sealed class ServerHostTests
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Path.Combine(work, "data")),
+            Arguments = SuiteTemp.McpServerArguments(dll, "--data-dir", Path.Combine(work, "data")),
             WorkingDirectory = work,
             StandardErrorLines = line =>
             {

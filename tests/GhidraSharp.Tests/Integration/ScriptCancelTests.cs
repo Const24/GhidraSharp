@@ -58,15 +58,11 @@ public sealed class ScriptCancelTests
 
         public static async Task<Scene> StartAsync()
         {
-            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-            var argFile = RepoLayout.ArgFile;
-            Prerequisite.Require(
-                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-                "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+            var engine = TestEngine.Real();
             var dir = Directory.CreateTempSubdirectory("ghs_script_cancel_").FullName;
             var image = Path.Combine(dir, "image.bin");
             await File.WriteAllBytesAsync(image, new byte[64], Ct);
-            var server = await GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra }, Ct);
+            var server = await GhidraServer.StartAsync(engine, Ct);
             var created = await server.Client.CreateProjectAsync(image, dir, "prog", Sh2, ct: Ct);
             var scene = new Scene(dir, server, created.Name);
             await scene.Reopen();

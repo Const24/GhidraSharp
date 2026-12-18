@@ -75,8 +75,8 @@ public sealed class VersionAgreementTests
     {
         var dir = Directory.CreateTempSubdirectory("ghs_norevision_").FullName;
         var options = new McpOptions { StoreDir = Path.Combine(dir, "store"), JournalDir = Path.Combine(dir, "journal") };
-        await using var sessions = new SessionManager(
-            1, options.ToServerOptions(), new PersistStore(options.StoreDir), new DirectoryProgramResolver(dir), new MarkupJournal(options.JournalDir));
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(dir));
 
         var none = JsonSerializer.SerializeToElement(ServerInfoTools.ServerInfo(options, sessions, sourceRevision: null), McpJsonUtilities.DefaultOptions);
         var some = JsonSerializer.SerializeToElement(ServerInfoTools.ServerInfo(options, sessions, sourceRevision: "0123"), McpJsonUtilities.DefaultOptions);
@@ -91,13 +91,12 @@ public sealed class VersionAgreementTests
     [Fact]
     public async Task The_handshake_reports_the_version_server_info_does()
     {
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var dll = TestEngine.McpServer();
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Directory.CreateTempSubdirectory("ghs_version_").FullName),
+            Arguments = SuiteTemp.McpServerArguments(dll, "--data-dir", Directory.CreateTempSubdirectory("ghs_version_").FullName),
         });
         await using var client = await McpClient.CreateAsync(transport, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -189,8 +188,8 @@ public sealed class VersionAgreementTests
     {
         var dir = Directory.CreateTempSubdirectory("ghs_version_").FullName;
         var options = new McpOptions { StoreDir = Path.Combine(dir, "store"), JournalDir = Path.Combine(dir, "journal") };
-        await using var sessions = new SessionManager(
-            1, options.ToServerOptions(), new PersistStore(options.StoreDir), new DirectoryProgramResolver(dir), new MarkupJournal(options.JournalDir));
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(dir));
         var info = ServerInfoTools.ServerInfo(options, sessions);
         return (string)info.GetType().GetProperty("version")!.GetValue(info)!;
     }

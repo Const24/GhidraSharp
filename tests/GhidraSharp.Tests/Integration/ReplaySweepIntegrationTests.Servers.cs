@@ -238,7 +238,7 @@ public sealed partial class ReplaySweepIntegrationTests
 
         public override string Pair => $"live {Jvms[0]}, rebuild {Jvms[1]}";
 
-        protected override GhidraServerOptions OptionsFor(int half) => (options ?? ToolBench.RealEngine)();
+        protected override GhidraServerOptions OptionsFor(int half) => (options ?? TestEngine.Real)();
 
         protected override void OpenedOn(int half, GhidraServer? server)
         {
@@ -304,7 +304,7 @@ public sealed partial class ReplaySweepIntegrationTests
         /// <summary>Both JVMs at once, over a real engine's options with the heap a kept JVM takes.</summary>
         public static async Task<KeptPair> StartAsync(int? heapMb, string? launchDirectory = null)
         {
-            var engine = ToolBench.RealEngine();
+            var engine = TestEngine.Real();
             var options = new GhidraServerOptions
             {
                 ArgFile = engine.ArgFile,

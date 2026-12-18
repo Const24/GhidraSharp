@@ -78,7 +78,7 @@ public sealed class ServerBuildTests
         var tree = RepoLayout.Root;
         Prerequisite.Require(
             tree is not null && File.Exists(RecordOf(tree, dist)),
-            "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `cd server && ./gradlew writeServerArgs installDist`");
+            TestEngine.DistNeeds);
         var root = Directory.CreateTempSubdirectory("ghs_server_build_").FullName;
         Copy(Path.Combine(tree!, "server", "src", "main"), Path.Combine(root, "server", "src", "main"));
         Copy(Path.Combine(tree!, "proto"), Path.Combine(root, "proto"));

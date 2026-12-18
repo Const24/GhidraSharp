@@ -19,7 +19,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 public sealed class ReleasedOlderServerTests
 {
     /// <summary>The folder holding <c>lib/</c> of the 0.7.0 server, from that release's zip or from its tag's <c>installDist</c>.</summary>
-    internal const string DistVariable = "GHIDRASHARP_V070_SERVER_DIR";
+    internal const string DistVariable = TestEngine.ReleasedOlderVariable;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -76,7 +76,7 @@ public sealed class ReleasedOlderServerTests
         Contract.CachedProject.Write(store, image);
         var cached = Contract.CachedProject.Files(options.StoreDir);
         using var journal = new MarkupJournal(options.JournalDir);
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), store, new DirectoryProgramResolver(root), journal);
+        await using var sessions = ToolBench.NewSessions(options.ToServerOptions(), store, journal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
 
         var refused = await Assert.ThrowsAsync<McpException>(() => ProgramTools.OpenProgram(sessions, journal, image, ct: Ct));
         var wire = ServerDiagnostics.Run(options, Environment.GetEnvironmentVariable).Single(c => c.Name == "server_wire");
@@ -89,13 +89,8 @@ public sealed class ReleasedOlderServerTests
 
     private static (string Dist, string Ghidra) Gate()
     {
-        var dist = Environment.GetEnvironmentVariable(DistVariable);
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        Prerequisite.Require(
-            !string.IsNullOrEmpty(dist) && Directory.Exists(Path.Combine(dist, "lib"))
-                && !string.IsNullOrEmpty(ghidra) && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")),
-            $"set GHIDRA_INSTALL_DIR + JAVA_HOME, and {DistVariable} to the unzipped ghidrasharp-server of 0.7.0");
-        return (Path.GetFullPath(dist!), ghidra!);
+        var older = TestEngine.ReleasedOlder();
+        return (older.ServerDirectory!, older.GhidraInstallDir!);
     }
 
     private static int FreePort()

@@ -105,15 +105,11 @@ public sealed class ProgramIdentityTests
 
         public static Scene Create()
         {
-            var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-            var argFile = RepoLayout.ArgFile;
-            Prerequisite.Require(
-                !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")) && !string.IsNullOrEmpty(ghidra) && argFile is not null && File.Exists(argFile),
-                "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`");
+            var engine = TestEngine.Real();
             var dir = Directory.CreateTempSubdirectory("ghs_identity_").FullName;
             return new Scene(
                 dir,
-                new GhidraServerOptions { ArgFile = argFile, GhidraInstallDir = ghidra },
+                engine,
                 new PersistStore(Path.Combine(dir, "store")),
                 new MarkupJournal(Path.Combine(dir, "journal")));
         }

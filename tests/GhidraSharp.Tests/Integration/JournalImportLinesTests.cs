@@ -17,7 +17,7 @@ public sealed class JournalImportLinesTests
     [Fact]
     public async Task A_refused_raw_import_leaves_nothing_the_next_open_reports()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_raw_fail_").FullName;
         var image = WriteRawImage(root);
@@ -39,7 +39,7 @@ public sealed class JournalImportLinesTests
     {
         // Canceling a long import given the wrong base and opening again at the right one is the ordinary way out,
         // and nothing can be saved in a project no caller ever reached. Told otherwise, the caller goes looking for it.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_raw_cancel_").FullName;
         // Big enough that its analysis outlasts the moment the database appears, which is what the cancel waits for.
@@ -75,7 +75,7 @@ public sealed class JournalImportLinesTests
         // The marker is what makes a project count, and a caller can leave any time after it appears.
         // Later opens are cached and write nothing, so a line owed by this one would never come, and the
         // journal would go on describing old edits as if they could be in this project.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_import_").FullName;
         var image = WriteRawImage(root);
@@ -125,7 +125,7 @@ public sealed class JournalImportLinesTests
     [Fact]
     public async Task An_open_reads_an_import_and_a_folder_set_aside_that_the_store_has_and_no_line_records()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_unrecorded_").FullName;
         var image = WriteRawImage(root);

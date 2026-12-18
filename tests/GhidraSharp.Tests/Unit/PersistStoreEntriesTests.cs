@@ -157,7 +157,7 @@ public sealed class PersistStoreEntriesTests
     private static async Task<List<object>> ListStoreAsync(string root)
     {
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(1, new GhidraServerOptions(), new PersistStore(root), new DirectoryProgramResolver(root), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(new GhidraServerOptions(), new PersistStore(root), journal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
         return ToolReply.Rows(ProgramTools.ListStore(sessions));
     }
 

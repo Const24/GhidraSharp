@@ -230,7 +230,7 @@ public sealed class ClearDataTests
         {
             _root = root;
             _journal = new MarkupJournal(Path.Combine(root, "journal"));
-            _sessions = Sessions(root, "store", ToolBench.RealEngine(), _journal);
+            _sessions = Sessions(root, "store", TestEngine.Real(), _journal);
         }
 
         public static async Task<Bench> OpenAsync(bool writable = true)

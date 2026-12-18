@@ -16,7 +16,7 @@ public sealed class JournalSaveLinesTests
     [Fact]
     public async Task An_open_says_what_became_of_earlier_edits()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_prior_").FullName;
         var image = WriteRawImage(root);
@@ -76,7 +76,7 @@ public sealed class JournalSaveLinesTests
     {
         // Each of these ends a JVM holding unsaved edits, and each is followed by a save with nothing
         // to do, which must not call them saved: they are in no project, and no script can find them.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_lost_").FullName;
         var image = WriteRawImage(root);
@@ -162,7 +162,7 @@ public sealed class JournalSaveLinesTests
     public async Task A_save_sent_to_a_JVM_already_dead_says_nothing_of_the_next_one()
     {
         // A save queued behind what killed the JVM goes out after the death was noticed, and reaches nothing.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var session = new ProgramSession
         {
@@ -202,7 +202,7 @@ public sealed class JournalSaveLinesTests
     [Fact]
     public async Task A_function_defined_and_not_saved_goes_with_its_JVM_and_says_so()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_define_lost_").FullName;
         var image = WriteRawImage(root);
@@ -228,7 +228,7 @@ public sealed class JournalSaveLinesTests
     [Fact]
     public async Task A_read_only_JVM_writes_no_line_because_it_cannot_save()
     {
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_readonly_").FullName;
         var image = WriteRawImage(root);
@@ -249,7 +249,7 @@ public sealed class JournalSaveLinesTests
     public async Task A_save_whose_line_the_journal_refuses_answers_saved_and_says_how_the_journal_will_count_it()
     {
         // The save had landed and its reply was an I/O error, so a caller took its edits for unsaved.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_refused_save_").FullName;
         var image = WriteRawImage(root);
@@ -289,7 +289,7 @@ public sealed class JournalSaveLinesTests
     public async Task A_save_whose_first_line_the_journal_refuses_is_not_sent_and_says_so()
     {
         // The bare I/O error read as a save that failed on its way, which may have half landed, and named no way out.
-        var options = ToolBench.RealEngine();
+        var options = TestEngine.Real();
         var ct = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("ghs_journal_refused_attempt_").FullName;
         var image = WriteRawImage(root);

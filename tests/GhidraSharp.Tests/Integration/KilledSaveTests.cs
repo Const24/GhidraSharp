@@ -19,7 +19,7 @@ public sealed class KilledSaveTests
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_killed_save_").FullName;
-        private readonly GhidraServerOptions _options = ToolBench.RealEngine();
+        private readonly GhidraServerOptions _options = TestEngine.Real();
         private readonly PersistStore _store;
         private readonly MarkupJournal _journal;
         private readonly string _image;

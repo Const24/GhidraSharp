@@ -29,8 +29,8 @@ public sealed class KeptBinaryTests
             Sha = PersistStore.Sha256OfFile(Image);
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
             // A resolver that finds nothing, as a server started with no --source-dir has.
-            Sessions = new SessionManager(
-                2, ToolBench.RealEngine(), Store, new DirectoryProgramResolver(Path.Combine(_work, "no-sources")), Journal);
+            Sessions = ToolBench.NewSessions(
+                TestEngine.Real(), Store, Journal, maxOpen: 2, resolver: new DirectoryProgramResolver(Path.Combine(_work, "no-sources")));
         }
 
         public PersistStore Store { get; }

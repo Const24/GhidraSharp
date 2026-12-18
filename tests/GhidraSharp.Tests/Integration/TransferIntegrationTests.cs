@@ -106,8 +106,8 @@ public sealed class TransferIntegrationTests
         public Bench()
         {
             Journal = new MarkupJournal(Path.Combine(_work, "journal"));
-            Sessions = new SessionManager(
-                2, ToolBench.RealEngine(), new PersistStore(Path.Combine(_work, "store")), new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+            Sessions = ToolBench.NewSessions(
+                TestEngine.Real(), new PersistStore(Path.Combine(_work, "store")), Journal, maxOpen: 2);
         }
 
         public MarkupJournal Journal { get; }

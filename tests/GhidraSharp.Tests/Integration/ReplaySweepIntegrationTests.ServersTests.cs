@@ -437,7 +437,7 @@ public sealed partial class ReplaySweepIntegrationTests
     {
         Prerequisite.OptIn(SweepVariable, TheGuards);
         var launch = Directory.CreateTempSubdirectory("ghs_launch_").FullName;
-        var engine = ToolBench.RealEngine();
+        var engine = TestEngine.Real();
         var pairs = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => KeptPair.StartAsync(KeptHeapMb, launch)));
         // The jar of the server's own classpath, the file every cold start of it writes there too, named by what it holds
         // (LaunchJar): a stand-in's start writes none.
@@ -481,7 +481,7 @@ public sealed partial class ReplaySweepIntegrationTests
 
     private static GhidraServerOptions KeptOptions()
     {
-        var engine = ToolBench.RealEngine();
+        var engine = TestEngine.Real();
         return new GhidraServerOptions { ArgFile = engine.ArgFile, GhidraInstallDir = engine.GhidraInstallDir, JvmMaxHeapMb = KeptHeapMb };
     }
 
@@ -587,7 +587,7 @@ public sealed partial class ReplaySweepIntegrationTests
     // that lingers until it is killed, or one that names a relay's port for java's and writes java's own to a file.
     private static GhidraServerOptions Wrapped(Launcher launcher, int relayPort = 0, string portFile = "")
     {
-        var engine = ToolBench.RealEngine();
+        var engine = TestEngine.Real();
         var java = Path.Combine(Environment.GetEnvironmentVariable("JAVA_HOME")!, "bin", FakeJava.FileName);
         var folder = Directory.CreateTempSubdirectory("ghs_launcher_").FullName;
         string script;

@@ -149,7 +149,7 @@ public sealed class PersistStoreHealTests : IDisposable
         var store = NewStore();
         var setAside = Directory.CreateDirectory(Path.Combine(store.BaseDirectory, "quarantine", $"{Sha}.20200101T000000000Z", "prog.rep")).Parent!.FullName;
         using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
-        await using var sessions = new SessionManager(1, new GhidraServerOptions(), store, new DirectoryProgramResolver(_root), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(new GhidraServerOptions(), store, journal, maxOpen: 1, resolver: new DirectoryProgramResolver(_root));
 
         Exception failed;
         using (new FileStream(database, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -175,7 +175,7 @@ public sealed class PersistStoreHealTests : IDisposable
         File.WriteAllBytes(database, [1, 2, 3]);
         var store = NewStore();
         using var journal = new MarkupJournal(Path.Combine(_root, "journal"));
-        await using var sessions = new SessionManager(1, new GhidraServerOptions(), store, new DirectoryProgramResolver(_root), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(new GhidraServerOptions(), store, journal, maxOpen: 1, resolver: new DirectoryProgramResolver(_root));
 
         using (new FileStream(store.GprPathFor(Sha), FileMode.Open, FileAccess.Read, FileShare.None))
         {

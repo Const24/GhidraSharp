@@ -18,7 +18,7 @@ public sealed class ImportPlanIntegrationTests
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_plan_").FullName;
-        private readonly GhidraServerOptions _options = ToolBench.RealEngine();
+        private readonly GhidraServerOptions _options = TestEngine.Real();
         private readonly PersistStore _store;
         private readonly string _image;
 

@@ -24,7 +24,7 @@ public sealed class SharedWritabilityTests
 
         public static async Task<Shared> StartAsync()
         {
-            var engine = ToolBench.RealEngine();
+            var engine = TestEngine.Real();
             var root = Directory.CreateTempSubdirectory("ghs_shared_id_").FullName;
             var image = Path.Combine(root, "image.bin");
             await File.WriteAllBytesAsync(image, X86Image.FiveFunctions(), Ct);
@@ -35,8 +35,8 @@ public sealed class SharedWritabilityTests
                 JournalDir = journalDir,
                 Image = image,
                 Journal = journal,
-                Sessions = new SessionManager(
-                    2, engine, new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(Path.GetTempPath()), journal),
+                Sessions = ToolBench.NewSessions(
+                    engine, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 2),
             };
         }
 

@@ -330,8 +330,8 @@ public sealed class ServerDiagnosticsTests
         var run = new Scene();
         run.BlockTheLaunchFolder();
         var options = run.Options;
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
-            new DirectoryProgramResolver(options.StoreDir), new MarkupJournal(options.JournalDir), environment: _ => null);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(options.StoreDir), environment: _ => null);
 
         var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
 
@@ -423,8 +423,8 @@ public sealed class ServerDiagnosticsTests
             ArgFile = argFile,
             JavaExe = FakeJava.ExitingWith(3),
         };
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
-            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(root), environment: _ => null);
 
         var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
 
@@ -446,8 +446,8 @@ public sealed class ServerDiagnosticsTests
             ServerDir = Path.Combine(root, "old-unzipped", "ghidrasharp-server"),
             JavaExe = FakeJava.ExitingWith(3),
         };
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
-            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(root), environment: _ => null);
 
         var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
 
@@ -470,8 +470,8 @@ public sealed class ServerDiagnosticsTests
             JournalDir = Path.Combine(root, "journal"),
             JavaExe = FakeJava.ExitingWith(3),
         };
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), new PersistStore(options.StoreDir),
-            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), new PersistStore(options.StoreDir), new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(root), environment: _ => null);
 
         var failed = await Assert.ThrowsAsync<McpException>(() => sessions.LanguagesAsync(TestContext.Current.CancellationToken));
 
@@ -517,8 +517,8 @@ public sealed class ServerDiagnosticsTests
         Directory.CreateDirectory(Path.Combine(entry, PersistStore.ProjectName + ".rep"));
         File.WriteAllText(Path.Combine(entry, PersistStore.ProjectName + ".gpr"), "");
         File.WriteAllText(Path.Combine(entry, ".program"), "image.bin");
-        await using var sessions = new SessionManager(1, options.ToServerOptions(), store,
-            new DirectoryProgramResolver(root), new MarkupJournal(options.JournalDir), environment: _ => null);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            options.ToServerOptions(), store, new MarkupJournal(options.JournalDir), maxOpen: 1, resolver: new DirectoryProgramResolver(root), environment: _ => null);
 
         var failed = await Assert.ThrowsAsync<McpException>(
             () => sessions.OpenSnapshotAsync(image, ct: TestContext.Current.CancellationToken));

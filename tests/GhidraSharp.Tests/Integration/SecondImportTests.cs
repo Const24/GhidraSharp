@@ -25,7 +25,7 @@ public sealed class SecondImportTests
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_second_import_").FullName;
-        private readonly GhidraServerOptions _options = ToolBench.RealEngine();
+        private readonly GhidraServerOptions _options = TestEngine.Real();
 
         public Bench(byte[]? image = null)
         {
@@ -225,16 +225,15 @@ public sealed class SecondImportTests
     [Fact]
     public async Task The_client_list_store_names_is_the_one_that_said_its_name_in_the_handshake()
     {
-        var options = ToolBench.RealEngine();
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var options = TestEngine.Real();
+        var dll = TestEngine.McpServer();
         var work = Directory.CreateTempSubdirectory("ghs_second_import_client_").FullName;
         var image = Path.Combine(work, "image.bin");
         await File.WriteAllBytesAsync(image, Sh2Image.Build(), Ct);
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = SuiteTemp.McpServerArguments(dll!, "--data-dir", Path.Combine(work, "data"), "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
+            Arguments = SuiteTemp.McpServerArguments(dll, "--data-dir", Path.Combine(work, "data"), "--argfile", options.ArgFile!, "--ghidra", options.GhidraInstallDir!),
         });
         var named = new McpClientOptions { ClientInfo = new Implementation { Name = "handshake-client", Version = "2.0" } };
 

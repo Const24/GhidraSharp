@@ -22,7 +22,7 @@ internal sealed class PlacedBench : IAsyncDisposable
     // own: a real engine started for each unless given.
     public PlacedBench(byte[] image, string language, string placedAt, Func<GhidraServerOptions>? options = null)
     {
-        _options = options ?? ToolBench.RealEngine;
+        _options = options ?? TestEngine.Real;
         _language = language;
         _placedAt = placedAt;
         _store = new PersistStore(Path.Combine(_work, "store"));

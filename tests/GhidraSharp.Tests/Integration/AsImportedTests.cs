@@ -19,7 +19,7 @@ public sealed class AsImportedTests
     private sealed class Bench : IAsyncDisposable
     {
         private readonly string _work = Directory.CreateTempSubdirectory("ghs_as_imported_").FullName;
-        private readonly GhidraServerOptions _options = ToolBench.RealEngine();
+        private readonly GhidraServerOptions _options = TestEngine.Real();
 
         public Bench()
         {

@@ -32,15 +32,17 @@ public sealed class IntegrationFixture : IAsyncLifetime
         _staleServerDir = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
         Environment.SetEnvironmentVariable("GHIDRASHARP_SERVER_DIR", null);
 
-        var ghidra = Environment.GetEnvironmentVariable("GHIDRA_INSTALL_DIR");
-        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
-        var argfile = RepoLayout.ArgFile;
-        var javac = javaHome is null ? null
-            : Path.Combine(javaHome, "bin", OperatingSystem.IsWindows() ? "javac.exe" : "javac");
-
-        if (string.IsNullOrEmpty(ghidra) || argfile is null || !File.Exists(argfile) || javac is null || !File.Exists(javac))
+        // A fixture builds before a test asks, so it reads the engine as Real does and leaves the skip to the tests.
+        var engine = TestEngine.RealOrNull();
+        if (engine is null)
         {
-            SkipReason = "set GHIDRA_INSTALL_DIR + JAVA_HOME and run `server/gradlew writeServerArgs`";
+            SkipReason = TestEngine.RealNeeds;
+            return;
+        }
+        var javac = Path.Combine(Environment.GetEnvironmentVariable("JAVA_HOME")!, "bin", OperatingSystem.IsWindows() ? "javac.exe" : "javac");
+        if (!File.Exists(javac))
+        {
+            SkipReason = $"JAVA_HOME has no {javac}: a JDK builds the JVM test target";
             return;
         }
 
@@ -59,7 +61,7 @@ public sealed class IntegrationFixture : IAsyncLifetime
         }
 
         // 2) spawn the real server and create a persistent project from the .class
-        _server = await GhidraServer.StartAsync(new GhidraServerOptions { ArgFile = argfile, GhidraInstallDir = ghidra });
+        _server = await GhidraServer.StartAsync(engine);
         _proj = Directory.CreateTempSubdirectory("ghs_itproj_").FullName;
         var created = await Client.CreateProjectAsync(Path.Combine(_work, "Hello.class"), _proj, "IT");
         ProgramName = created.Name;

@@ -15,8 +15,8 @@ public sealed class OpenInputTests
         // All three read "neither an existing file nor a sha256", and a caller who passed a folder went to check its spelling.
         var root = Directory.CreateTempSubdirectory("ghs_open_input_").FullName;
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
-        await using var sessions = new SessionManager(
-            1, new GhidraServerOptions(), new PersistStore(Path.Combine(root, "store")), new DirectoryProgramResolver(root), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            new GhidraServerOptions(), new PersistStore(Path.Combine(root, "store")), journal, maxOpen: 1, resolver: new DirectoryProgramResolver(root));
         var missing = Path.Combine(root, "image.bin");
 
         var folder = await Assert.ThrowsAsync<McpException>(() => sessions.OpenAsync(root, writable: false, ct: Ct));

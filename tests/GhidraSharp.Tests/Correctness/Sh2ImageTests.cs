@@ -1407,16 +1407,12 @@ public sealed class Sh2ImageTests
 
         public static Bench Create()
         {
-            var options = ToolBench.RealEngine();
+            var options = TestEngine.Real();
             var work = Directory.CreateTempSubdirectory("ghs_correct_").FullName;
             var journal = new MarkupJournal(Path.Combine(work, "markup"));
             return new Bench(
-                new SessionManager(
-                    2,
-                    options,
-                    new PersistStore(Path.Combine(work, "store")),
-                    new DirectoryProgramResolver(Path.GetTempPath()),
-                    journal),
+                ToolBench.NewSessions(
+                    options, new PersistStore(Path.Combine(work, "store")), journal, maxOpen: 2),
                 journal,
                 work);
         }

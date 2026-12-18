@@ -892,13 +892,12 @@ public sealed class ToolsListTests
 
     private static async Task<McpClient> StartAsync(params string[] flags)
     {
-        var dll = RepoLayout.McpServerDll;
-        Prerequisite.Require(File.Exists(dll), "needs the MCP server built in this checkout, which --artifacts-path moves");
+        var dll = TestEngine.McpServer();
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
         {
             Command = "dotnet",
-            Arguments = SuiteTemp.McpServerArguments(dll!, ["--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName, .. flags]),
+            Arguments = SuiteTemp.McpServerArguments(dll, ["--data-dir", Directory.CreateTempSubdirectory("ghs_tools_").FullName, .. flags]),
         });
         return await McpClient.CreateAsync(transport, cancellationToken: Ct);
     }

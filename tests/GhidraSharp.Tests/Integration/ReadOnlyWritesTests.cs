@@ -204,7 +204,7 @@ public sealed class ReadOnlyWritesTests
         // Leaves the server with no program open, so the project's files are as its last save left them.
         public static async Task<Bench> StartAsync()
         {
-            var bench = new Bench(await GhidraServer.StartAsync(ToolBench.RealEngine(), Ct));
+            var bench = new Bench(await GhidraServer.StartAsync(TestEngine.Real(), Ct));
             try
             {
                 var image = Sh2Image.Build();

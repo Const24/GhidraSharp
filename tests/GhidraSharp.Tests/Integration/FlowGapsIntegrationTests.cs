@@ -38,12 +38,8 @@ public sealed class FlowGapsIntegrationTests
                 seedFile = Path.Combine(bench._work, "seeds.tsv");
                 await File.WriteAllTextAsync(seedFile, seeds, Ct);
             }
-            bench.Sessions = new SessionManager(
-                2,
-                ToolBench.RealEngine(),
-                new PersistStore(Path.Combine(bench._work, "store")),
-                new DirectoryProgramResolver(Path.GetTempPath()),
-                bench.Journal);
+            bench.Sessions = ToolBench.NewSessions(
+                TestEngine.Real(), new PersistStore(Path.Combine(bench._work, "store")), bench.Journal, maxOpen: 2);
             var opened = await ProgramTools.OpenProgram(
                 bench.Sessions, bench.Journal, path, writable: true, Sh2Image.Language, Sh2Image.Base, Sh2Image.Base, seedFile: seedFile, ct: Ct);
             bench.ProgramId = (string)ToolReply.Field(opened, "program_id")!;
