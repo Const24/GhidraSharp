@@ -1777,10 +1777,11 @@ readers or with nobody, made a second start's write of the same jar throw `Unaut
 
 ## B69 — each JVM a start runs has a folder of its own in the launch folder, its temp folder and its crash reports' place
 
-**Accepted (adds to B55, whose launch folder every start shares and is where java runs; D244 in
-[`../mcp/decisions.md`](../mcp/decisions.md) follows it in the test suite and the replay sweep).** Two things every JVM of
-the user shared went wrong. The temp folder a JVM inherited is where Ghidra keeps the cache file of each database it has
-open, `ghidra<number>.cache`, and Ghidra's load deletes every such file it finds there, whichever JVM made it, one no
+**Accepted (amends in B55 the bullet on java's working directory, whose `hs_err_pid` log of a crashed JVM is now in that
+JVM's own folder; D244 in [`../mcp/decisions.md`](../mcp/decisions.md) follows it in the test suite and the sweep).** Two
+things every JVM of the user shared went wrong. The temp folder a JVM inherited is where Ghidra keeps the cache file of
+each database it has open, `ghidra<number>.cache`, and Ghidra's load deletes every such file it finds there, whichever JVM
+made it, one no
 handle holds open on Windows, such as one a JVM has made and not yet opened; a replay sweep's row once failed at its import,
 denied the cache file it had made there, by that or by a scanner, which the row does not tell. And since B55 java runs in
 the launch folder, where a JVM that crashes writes `hs_err_pid<pid>.log`, and a crash of its compiler `replay_pid<pid>.log`,
