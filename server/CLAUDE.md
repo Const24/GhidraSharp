@@ -13,7 +13,9 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
   out of a class in the jar (65 is Java 21): the build succeeds either way.
 - **The source-build loop:** `./gradlew writeServerArgs` writes the `@argfile` `build/ghidrasharp-java.args`;
   launch with `java @build/ghidrasharp-java.args`, or hand it to `GhidraServerOptions.ArgFile`. The tests
-  take this path, and `installDist` produces the shippable dist. Gradle writes the file in UTF-8, which is how
+  take this path, and `installDist` produces the shippable dist. Beside the argfile it writes
+  `build/ghidrasharp-sources.sha256`, a line for each file of `src/main`, `../proto` and `build.gradle`, and the tests
+  refuse a build those files no longer match ([D237](../docs/mcp/decisions.md)). Gradle writes the file in UTF-8, which is how
   the client reads it; java itself reads an argfile through the ANSI code page of Windows, so by hand it
   wants a checkout under a path that code page writes as UTF-8 does, plain ASCII for one.
 - **The dist is a build artifact.** After a new RPC, `./gradlew installDist`; without it a consumer calling

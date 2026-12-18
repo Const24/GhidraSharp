@@ -1330,6 +1330,11 @@ below says what an older server answers, it is one that reports this client's wi
   ([D230, D231](docs/mcp/decisions.md))
 - `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
   a `bin/` folder, and this dist keeps its launchers at its root.
+- The integration tests refuse a server build that is not of the sources the tree holds, which they ran on before with
+  nothing said. `gradlew writeServerArgs` writes, beside the argfile, the SHA-256 of each file the build is made from, and a
+  test that starts the source build checks it and fails, naming the files that differ and
+  `cd server && ./gradlew writeServerArgs installDist`. A build from before this has no such record: run that once.
+  ([D237](docs/mcp/decisions.md))
 
 ### Known issues
 

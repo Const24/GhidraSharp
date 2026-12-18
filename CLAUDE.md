@@ -73,7 +73,10 @@ cd server && ./gradlew test
 `Prerequisite.Require` when a prerequisite is missing:
 
 - `EngineIntegrationTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and the argfile
-  `server/build/ghidrasharp-java.args`, which `cd server && ./gradlew writeServerArgs` writes.
+  `server/build/ghidrasharp-java.args`, which `cd server && ./gradlew writeServerArgs` writes. Beside it that task records
+  the SHA-256 of each file the build is made from, and a test that starts the source build fails, strict or not, when a
+  file differs: run it again after any change under `server/src/main`, `proto` or `server/build.gradle`
+  ([D237](docs/mcp/decisions.md)).
 - `ServerPoolTests` runs the stub engine and needs only `JAVA_HOME` and that argfile.
 - `PublishedCopyTests` needs `GHIDRA_INSTALL_DIR`, `JAVA_HOME` and the build in the source tree it
   publishes, which a build under `--artifacts-path` does not leave.

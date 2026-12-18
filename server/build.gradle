@@ -152,14 +152,40 @@ def javaArgFile = { String classpath, String mainClass ->
     "-cp\n\"${classpath.replace('\\', '/')}\"\n${mainClass}\n"
 }
 
+// What the argfile's classes are built from, a line for each file: its SHA-256 and its path from the repository root,
+// sorted by path, as sha256sum writes them. The tests recompute it and refuse a build whose sources have changed since,
+// by content, so the file times a checkout sets play no part (docs/mcp/decisions.md, D237). Every file is read, with
+// none of the patterns fileTree leaves out: the tests walk the same folders whole.
+def repositoryRoot = projectDir.parentFile
+def serverSources = [new File(projectDir, 'src/main'), new File(repositoryRoot, 'proto'), new File(projectDir, 'build.gradle')]
+def sourcesManifest = { ->
+    def found = []
+    serverSources.each { top ->
+        if (top.isDirectory()) {
+            top.eachFileRecurse(groovy.io.FileType.FILES) { found << it }
+        } else {
+            found << top
+        }
+    }
+    found.collect { f ->
+        def path = repositoryRoot.toPath().relativize(f.toPath()).toString().replace('\\', '/')
+        [path, java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString()]
+    }.sort { a, b -> a[0] <=> b[0] }.collect { "${it[1]}  ${it[0]}\n" }.join('')
+}
+
 tasks.register('writeServerArgs') {
     dependsOn 'classes'
     def out = layout.buildDirectory.file('ghidrasharp-java.args')
+    def sourcesOut = layout.buildDirectory.file('ghidrasharp-sources.sha256')
     outputs.file(out)
+    outputs.file(sourcesOut)
+    // Never up to date: the record has to be of the sources `classes` has just compiled, whatever an earlier run wrote.
+    outputs.upToDateWhen { false }
     def cpProvider = sourceSets.main.runtimeClasspath
     def mainClassProvider = application.mainClass
     doLast {
         out.get().asFile.setText(javaArgFile(cpProvider.asPath, mainClassProvider.get()), 'UTF-8')
+        sourcesOut.get().asFile.setText(sourcesManifest(), 'UTF-8')
     }
 }
 

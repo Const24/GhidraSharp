@@ -6414,3 +6414,35 @@ of them.
   its two options with no `force` in it, and the forced close's words; red on the code before this with the refusal's old
   words, and with the reply alone reverted with `closed`. `JournalCancellationTests` and `ClientDepartureTests` take the
   forced close of a writable program a script ran on in those words.
+
+## D237 — the integration tests refuse a server build that is not of the sources the tree holds
+
+**Accepted (adds to D165, whose check of a dist at pack time stands).** A field row: an integration run went red on a
+server built before its last source change, and nothing said so. The tests start the source build through
+`server/build/ghidrasharp-java.args`, and checked only that the file was there, so an edit under `server/src` with no
+rebuild ran the tests on the classes from before it.
+
+- **`writeServerArgs` writes a record beside the argfile,** `ghidrasharp-sources.sha256`: a line for each file the build is
+  made from, its SHA-256 and its path from the repository root, sorted by path, as `sha256sum` writes them. The files are
+  every one under `server/src/main` and `proto`, and `server/build.gradle`: what the classes and the argfile come from.
+  `server/src/test` builds nothing the tests start, and `server/src/dist` only the dist. The task is never up to date, so the
+  record is of the sources its `classes` has just compiled.
+- **A test that asks for the argfile recomputes the record,** through `RepoLayout.ArgFile`, which every fixture that starts
+  the source build reads, and fails naming the files that differ and `cd server && ./gradlew writeServerArgs installDist`.
+  A build with no record, one from before this, is refused the same way.
+- **By content, not by time or commit.** A checkout writes every file it touches anew, so a file newer than the build says
+  nothing; and a commit stamp misses an edit not committed. The file's bytes say both.
+- **A failure in every mode, not a skip.** The build is there, not missing, and a run on it tests other code than the
+  tree's; a skip would read as green. A tree with no argfile skips as before.
+- **No test runs Gradle** (D231): the tests read the record a build wrote, on a copy of the sources, so none rewrites
+  `server/build` or the dist `ToolPackageTests` and `PublishedCopyTests` read.
+- **The row's other half is closed by `5d1ba96`:** `installDist` installs over its own last install, and refuses a
+  non-empty folder with no `lib/`, as `server/CLAUDE.md` says under the dist; Gradle's `installDist` takes no folder of its
+  own on its command line.
+- Rejected: file times against the build's (a fresh build after a checkout read as stale), and the commit the jar names,
+  which a pack checks (D165) and which misses a change not committed.
+- **What holds it:** `ServerBuildTests`, on a copy of the sources and of the record Gradle wrote, every file written anew:
+  the copy as the build left it is not refused, an edited file is and is named, the content put back is not, and a file
+  added or taken away is named; red with the comparison taken out and with a check of file times in its place. A file
+  under `server/src/main` edited with no rebuild failed each test of `StartupIdentityTests` with the refusal, strict and
+  not; checked out again, and rebuilt with the edit, it passed.

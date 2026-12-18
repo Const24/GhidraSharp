@@ -16,9 +16,30 @@ internal static class RepoLayout
     /// <summary>The repository root (the directory holding <c>GhidraSharp.slnx</c>), or null if absent.</summary>
     public static string? Root { get; } = FindRoot();
 
-    /// <summary>The Java launch argfile produced by <c>server/gradlew writeServerArgs</c>, if the repo is present.</summary>
-    public static string? ArgFile =>
-        Root is null ? null : Path.Combine(Root, "server", "build", "ghidrasharp-java.args");
+    /// <summary>
+    /// The Java launch argfile produced by <c>server/gradlew writeServerArgs</c>, if the repo is present. Where it is there,
+    /// a build that is not of the sources the tree holds fails the test that asks, strict or not: that build is present,
+    /// not missing, and a run on it tests other code than the tree's (<see cref="ServerBuild"/>).
+    /// </summary>
+    public static string? ArgFile
+    {
+        get
+        {
+            if (Root is null)
+            {
+                return null;
+            }
+            var argFile = Path.Combine(Root, "server", "build", "ghidrasharp-java.args");
+            if (File.Exists(argFile) && StaleBuild.Value is { } stale)
+            {
+                Assert.Fail(stale);
+            }
+            return argFile;
+        }
+    }
+
+    // Once a run: the build under test does not change while it runs.
+    private static readonly Lazy<string?> StaleBuild = new(() => ServerBuild.Stale(Root!));
 
     /// <summary>
     /// The MCP server as its project builds it, in this test run's configuration: the copy beside the test assembly
