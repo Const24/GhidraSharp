@@ -6661,3 +6661,21 @@ which a run writes at its end, and a new run given the stopped TSV emptied its r
   each refusal taken out. With real JVMs, a cold list run of the 25 named rows stopped after 9 rows by ending its test
   host, then resumed, took the 16 rows left and 3 partners, and its records agreed with an uncut run's: 28 rows in both,
   none differing, no set break, and 4 P0 records each their own records' verdict.
+
+## D246 — a check a variable opts into by naming its input says in its skip what the variable names
+
+**Accepted (adds to D216 and D232, whose checks run only when asked).** `Prerequisite.OptIn` skipped a check its variable did
+not turn on with the words `runs only with <variable>=1`, which is right for a switch, as `GHIDRASHARP_REPLAY_SWEEP` is, and
+wrong for a variable that names the check's input: `GHIDRASHARP_REPLAY_SWEEP_COMPARE` names two record files and
+`GHIDRASHARP_REPLAY_SWEEP_RETAKE` a run's TSV and a row, and set to 1 either fails on a file that is not there.
+
+- **An overload names what the variable names,** and the two checks take it: `The comparison of two runs' records runs only
+  with GHIDRASHARP_REPLAY_SWEEP_COMPARE naming the cold run's record file and the kept run's, the path separator between
+  them`. Each check's refusal of a value of the wrong shape says the same words.
+- **The skip stays a skip in a strict run,** as every opt-in's does, and inside the helper `PrerequisiteTests` holds every
+  skip to.
+- `GHIDRASHARP_REPLAY_SWEEP_RESUME` (D245) gates no check of its own: the whole sweep reads it, and that test opts in by
+  `GHIDRASHARP_REPLAY_SWEEP`.
+- **What holds it:** `PrerequisiteTests` runs both checks with their variable unset and reads each skip naming what its
+  variable names, with no `=1` in it: red with the overload's words put back to the old ones, and with the retake's check
+  calling the old overload.

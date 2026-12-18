@@ -32,11 +32,19 @@ internal static class Prerequisite
     /// A run a person asks for by a variable of its own, as a sweep too long for every run is: off, the test skips in strict
     /// mode too, since nothing it needs is missing. A variable reads as <see cref="StrictVariable"/> does.
     /// </summary>
-    public static void OptIn(string variable, string what)
+    public static void OptIn(string variable, string what) => OptedIn(variable, $"{what} runs only with {variable}=1");
+
+    /// <summary>
+    /// As <see cref="OptIn(string, string)"/>, for a variable that names what the run takes, a file or a row: its skip says
+    /// what the variable names, which a value of 1 is not.
+    /// </summary>
+    public static void OptIn(string variable, string what, string names) => OptedIn(variable, $"{what} runs only with {variable} naming {names}");
+
+    private static void OptedIn(string variable, string skip)
     {
         if (!IsOn(Environment.GetEnvironmentVariable(variable)))
         {
-            Assert.Skip($"{what} runs only with {variable}=1");
+            Assert.Skip(skip);
         }
     }
 

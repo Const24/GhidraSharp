@@ -21,6 +21,7 @@ public sealed partial class ReplaySweepIntegrationTests
     private const string P0Record = "p0";
     private const string RecordHeader = "record\trole\tsequence\tmarked\tbroken\tservers\tdigest\tfields";
     private const string CompareVariable = "GHIDRASHARP_REPLAY_SWEEP_COMPARE";
+    internal const string CompareNames = "the cold run's record file and the kept run's, the path separator between them";
     private const string ResumeVariable = "GHIDRASHARP_REPLAY_SWEEP_RESUME";
 
     private static readonly JsonSerializerOptions RecordJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -485,9 +486,9 @@ public sealed partial class ReplaySweepIntegrationTests
     [Fact]
     public async Task Two_runs_records_agree_under_the_rules()
     {
-        Prerequisite.OptIn(CompareVariable, "The comparison of two runs' records");
+        Prerequisite.OptIn(CompareVariable, "The comparison of two runs' records", CompareNames);
         var files = Environment.GetEnvironmentVariable(CompareVariable)!.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        Assert.True(files.Length == 2, $"{CompareVariable} names two record files, '{Path.PathSeparator}' between them");
+        Assert.True(files.Length == 2, $"{CompareVariable} names {CompareNames}");
         var (left, right) = (ReadRecords(await File.ReadAllLinesAsync(files[0], Ct)), ReadRecords(await File.ReadAllLinesAsync(files[1], Ct)));
         var rulings = ReadRulings(await File.ReadAllLinesAsync(RulingsFile, Ct));
         var comparison = Compare(left, right, rulings);
@@ -527,6 +528,7 @@ public sealed partial class ReplaySweepIntegrationTests
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
 
     private const string RetakeVariable = "GHIDRASHARP_REPLAY_SWEEP_RETAKE";
+    internal const string RetakeNames = "a kept run's TSV and the row, the path separator between them";
     private const string RetakesSuffix = ".retakes" + RecordsSuffix;
 
     // A take's error as a row records it: its class, and its words with those of the failure inside it.
@@ -545,9 +547,9 @@ public sealed partial class ReplaySweepIntegrationTests
     [Fact]
     public async Task A_row_of_a_kept_run_is_taken_again_on_demand()
     {
-        Prerequisite.OptIn(RetakeVariable, "A row of a kept run taken again");
+        Prerequisite.OptIn(RetakeVariable, "A row of a kept run taken again", RetakeNames);
         var named = Environment.GetEnvironmentVariable(RetakeVariable)!.Split(Path.PathSeparator, 2);
-        Assert.True(named.Length == 2, $"{RetakeVariable} names a run's TSV and a row, '{Path.PathSeparator}' between them");
+        Assert.True(named.Length == 2, $"{RetakeVariable} names {RetakeNames}");
         var (tsv, sequence) = (named[0], named[1]);
         var taken = ReadRecords(await File.ReadAllLinesAsync(tsv + RecordsSuffix, Ct)).Where(record => record.Kind == OwnRecord).Select(record => OutcomeOf(record.Fields)).ToList();
         var row = Assert.Single(taken, outcome => outcome.Role == RowRole && outcome.Sequence == sequence);

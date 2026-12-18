@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Tests.Integration;
 using Xunit.Sdk;
 
 namespace Const24.GhidraSharp.Tests.Unit;
@@ -60,6 +61,19 @@ public sealed partial class PrerequisiteTests
         }
     }
 
+    private static async Task<Exception?> ThrownAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
     // An opt-in that failed in strict mode would turn every strict run of the suite red without the sweep it guards.
     [Theory]
     [InlineData(null, typeof(SkipException))]
@@ -71,6 +85,22 @@ public sealed partial class PrerequisiteTests
         using var scope = new EnvVarScope("GHIDRASHARP_TEST_OPT_IN", value);
 
         Assert.Equal(thrown, Thrown(() => Prerequisite.OptIn("GHIDRASHARP_TEST_OPT_IN", "a sweep"))?.GetType());
+    }
+
+    // A variable that names a file or a row: a skip that said "=1" would have a person set it to a value it does not take.
+    [Theory]
+    [InlineData("GHIDRASHARP_REPLAY_SWEEP_COMPARE", ReplaySweepIntegrationTests.CompareNames)]
+    [InlineData("GHIDRASHARP_REPLAY_SWEEP_RETAKE", ReplaySweepIntegrationTests.RetakeNames)]
+    public async Task A_check_a_variable_naming_its_input_opts_into_says_in_its_skip_what_the_variable_names(string variable, string names)
+    {
+        using var scope = new EnvVarScope(variable, null);
+        var sweep = new ReplaySweepIntegrationTests();
+        Func<Task> check = variable == "GHIDRASHARP_REPLAY_SWEEP_COMPARE" ? sweep.Two_runs_records_agree_under_the_rules : sweep.A_row_of_a_kept_run_is_taken_again_on_demand;
+
+        var skip = Assert.IsType<SkipException>(await ThrownAsync(check));
+
+        Assert.EndsWith($" runs only with {variable} naming {names}", skip.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("=1", skip.Message, StringComparison.Ordinal);
     }
 
     [Theory]
