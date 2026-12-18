@@ -1,11 +1,14 @@
 using System.ComponentModel;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
 /// <summary>
-/// What a start settles before java runs, beyond its command line: the folder java runs in, where the jar that carries
-/// the classpath is kept, and the paths Ghidra cannot work from. The fake java exits with 3, so a start that says so
-/// ran it, and one that says anything else refused first.
+/// What a start settles before java runs, beyond its command line: the launch folder, where the jar that carries the
+/// classpath is kept, the folder of the JVM's own there that java runs in, and the paths Ghidra cannot work from. The fake
+/// java exits with 3, so a start that says so ran it, and one that says anything else refused first.
 /// </summary>
 public sealed class ServerLaunchTests
 {
@@ -37,7 +40,8 @@ public sealed class ServerLaunchTests
         Assert.Equal(new ServerLaunchFolder(null, "this user has no local application data folder to keep it under"), prepared);
         var refusal = GhidraServer.LaunchFolderRefusal(prepared, options);
         Assert.StartsWith(
-            "A start runs java from a folder of its own, where it keeps the jar that carries the classpath: ghidrasharp-launch under the " +
+            "A start keeps the jar that carries the classpath in a folder of its own, and runs java in a folder of the JVM's own there: " +
+            "ghidrasharp-launch under the " +
             "user's local application data. It cannot: this user has no local application data folder to keep it under. Name a folder " +
             "this user can write", refusal, StringComparison.Ordinal);
         Assert.EndsWith("in GhidraServerOptions.LaunchDirectory.", refusal, StringComparison.Ordinal);
@@ -174,25 +178,113 @@ public sealed class ServerLaunchTests
     }
 
     // Ghidra wipes every cache file in its temp folder as it loads, whichever JVM made it, and that folder was the one every
-    // JVM of the user inherited: each JVM is handed a folder of its own in the launch folder as TMP and TEMP, and the folder
-    // goes once the process has, where it left no crash report.
+    // JVM of the user inherited: each JVM is handed a folder of its own in the launch folder, its temp folder in it as TMP
+    // and TEMP, and the folder goes once the process has, where the JVM left nothing in it.
     [Fact]
     public async Task A_start_hands_java_a_folder_of_its_own_in_the_launch_folder_as_its_temp_folder_and_removes_it_after()
     {
         using var scene = new Scene();
-        var record = Path.Combine(scene.Root, "temp.txt");
-        var options = scene.Options(java: FakeJava.RecordingItsTemp(record, 3));
+        var record = Path.Combine(scene.Root, "launch.txt");
+        var options = scene.Options(java: FakeJava.RecordingItsLaunch(record, 3));
 
         var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
 
         Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
-        var given = (await File.ReadAllLinesAsync(record, Ct)).Select(line => line.Trim()).ToList();
-        var temp = given[0]["TMP=".Length..];
-        Assert.Equal(options.LaunchDirectory, Path.GetDirectoryName(temp));
-        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(temp));
-        Assert.Equal($"TEMP={temp}", given[1]);
-        Assert.False(Directory.Exists(temp), $"{temp} is still there");
+        var given = FakeJava.ReadRecord(record);
+        var own = Path.GetDirectoryName(given["TMP"])!;
+        Assert.Equal(options.LaunchDirectory, Path.GetDirectoryName(own));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(own));
+        Assert.Equal("tmp", Path.GetFileName(given["TMP"]));
+        Assert.Equal(given["TMP"], given["TEMP"]);
+        Assert.False(Directory.Exists(own), $"{own} is still there");
         Assert.Equal([GhidraServer.PlanLaunch(options).Jar!.FileName], Directory.EnumerateFileSystemEntries(options.LaunchDirectory!).Select(Path.GetFileName));
+    }
+
+    // A JVM writes where it runs what nothing names a place for: a crash report, a dump on a crash, a heap dump, a file an
+    // option names relatively. Run in the launch folder, every JVM's went there and stayed; run in its own folder, each is
+    // that JVM's, and the line names the jar from there, still relative and plain ASCII.
+    [Fact]
+    public async Task A_start_runs_java_in_the_JVM_s_own_folder_and_names_the_jar_from_there()
+    {
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "launch.txt");
+        var options = scene.Options(java: FakeJava.RecordingItsLaunch(record, 3));
+        var jar = GhidraServer.PlanLaunch(options).Jar!.FileName;
+
+        var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+        var given = FakeJava.ReadRecord(record);
+        Assert.Equal(options.LaunchDirectory, Path.GetDirectoryName(given["CD"]));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(given["CD"]));
+        Assert.Equal(Path.Combine(given["CD"], "tmp"), given["TMP"]);
+        var args = given["ARGS"].Split(' ');
+        Assert.Equal(["-cp", Path.Combine("..", jar), GhidraServer.MainClass], args[^3..]);
+        Assert.DoesNotContain(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal) || arg.StartsWith("-XX:ReplayDataFile=", StringComparison.Ordinal));
+    }
+
+    // Windows starts no process in a folder whose path is longer than 258 characters, and a JVM's folder is 21 longer than
+    // the launch folder: under a launch folder that deep java runs there, as it did before its folder was where it ran, and
+    // the line names the JVM's folder relatively as the place of its crash report and its compiler's replay file.
+    [Fact]
+    public async Task Under_a_launch_folder_too_deep_for_the_JVM_s_own_java_runs_in_the_launch_folder_and_names_its_crash_files_place()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "launch.txt");
+        var options = scene.Options(launchDirectory: scene.FolderOfLength(240, "launch"), java: FakeJava.RecordingItsLaunch(record, 3));
+        var jar = GhidraServer.PlanLaunch(options).Jar!.FileName;
+
+        var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+        var given = FakeJava.ReadRecord(record);
+        Assert.Equal(options.LaunchDirectory, given["CD"]);
+        var args = given["ARGS"].Split(' ');
+        Assert.Equal(["-cp", jar, GhidraServer.MainClass], args[^3..]);
+        var errorFile = Assert.Single(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal))["-XX:ErrorFile=".Length..];
+        var own = Path.GetDirectoryName(errorFile)!;
+        Assert.Matches("^jvm-[0-9a-f]{16}$", own);
+        Assert.Equal(Path.Combine(own, "hs_err_pid%p.log"), errorFile);
+        Assert.Contains($"-XX:ReplayDataFile={Path.Combine(own, "replay_pid%p.log")}", args);
+    }
+
+    // A launch folder that holds the jar need not be writable (B55), and one that takes no new folder gives a JVM none: java
+    // runs in the launch folder with the temp folder it inherits, as before its JVMs had folders, and no option names a folder
+    // that is not there.
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task A_launch_folder_that_takes_no_new_folder_runs_java_in_it_with_no_folder_of_the_JVM_s_own()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder that holds the jar and takes no folder is made by an access rule");
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "launch.txt");
+        var options = scene.Options(java: FakeJava.RecordingItsLaunch(record, 3));
+        var jar = GhidraServer.PlanLaunch(options).Jar!;
+        var launch = new DirectoryInfo(jar.WriteTo(options.LaunchDirectory!));
+        var noFolders = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateDirectories, AccessControlType.Deny);
+        var rules = launch.GetAccessControl();
+        rules.AddAccessRule(noFolders);
+        launch.SetAccessControl(rules);
+        Exception? start;
+        try
+        {
+            start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+        }
+        finally
+        {
+            rules.RemoveAccessRule(noFolders);
+            launch.SetAccessControl(rules);
+        }
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+        var given = FakeJava.ReadRecord(record);
+        Assert.Equal(launch.FullName, given["CD"]);
+        Assert.Equal(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), given["TMP"]);
+        var args = given["ARGS"].Split(' ');
+        Assert.Equal(["-cp", jar.FileName, GhidraServer.MainClass], args[^3..]);
+        Assert.DoesNotContain(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal));
+        Assert.Equal([jar.FileName], launch.EnumerateFileSystemInfos().Select(entry => entry.Name));
     }
 
     // A jar, and a JVM's folder, outlived the starts that used them, which a launch folder gathered by the hundred: a start

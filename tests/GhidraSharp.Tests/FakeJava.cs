@@ -51,23 +51,32 @@ internal static class FakeJava
     }
 
     /// <summary>
-    /// An executable that writes the <c>TMP</c> and <c>TEMP</c> it was given into <paramref name="record"/>, as
-    /// <c>TMP=...</c> and <c>TEMP=...</c> lines, and exits with <paramref name="code"/>.
+    /// An executable that writes what it was started with into <paramref name="record"/>, a line each, <c>TMP=</c>,
+    /// <c>TEMP=</c>, <c>CD=</c> its working directory and <c>ARGS=</c> its arguments parted by spaces, and exits with
+    /// <paramref name="code"/>. <see cref="ReadRecord"/> reads it.
     /// </summary>
-    public static string RecordingItsTemp(string record, int code)
+    public static string RecordingItsLaunch(string record, int code)
     {
         var folder = NewFolder();
         if (OperatingSystem.IsWindows())
         {
+            // The redirect first: an argument that ends in a digit would otherwise be read as a handle.
             var script = Path.Combine(folder, "records.cmd");
-            File.WriteAllText(script, $"@echo TMP=%TMP%> \"{record}\"\r\n@echo TEMP=%TEMP%>> \"{record}\"\r\n@exit /b {code}\r\n");
+            File.WriteAllText(script,
+                $"@>\"{record}\" echo TMP=%TMP%\r\n@>>\"{record}\" echo TEMP=%TEMP%\r\n@>>\"{record}\" echo CD=%CD%\r\n" +
+                $"@>>\"{record}\" echo ARGS=%*\r\n@exit /b {code}\r\n");
             return script;
         }
         var shell = Path.Combine(folder, "records");
-        File.WriteAllText(shell, $"#!/bin/sh\nprintf 'TMP=%s\\nTEMP=%s\\n' \"$TMP\" \"$TEMP\" > '{record}'\nexit {code}\n");
+        File.WriteAllText(shell, $"#!/bin/sh\nprintf 'TMP=%s\\nTEMP=%s\\nCD=%s\\nARGS=%s\\n' \"$TMP\" \"$TEMP\" \"$PWD\" \"$*\" > '{record}'\nexit {code}\n");
         File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return shell;
     }
+
+    /// <summary>What <see cref="RecordingItsLaunch"/> wrote, by the name before each line's first <c>=</c>.</summary>
+    public static Dictionary<string, string> ReadRecord(string record) =>
+        File.ReadAllLines(record).Select(line => line.TrimEnd()).Where(line => line.Contains('=', StringComparison.Ordinal))
+            .ToDictionary(line => line[..line.IndexOf('=', StringComparison.Ordinal)], line => line[(line.IndexOf('=', StringComparison.Ordinal) + 1)..], StringComparer.Ordinal);
 
     /// <summary>
     /// An executable that says the server listens on <paramref name="port"/>, as the JVM does, and waits to be killed, so a

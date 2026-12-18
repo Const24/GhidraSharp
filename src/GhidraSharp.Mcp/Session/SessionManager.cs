@@ -307,8 +307,8 @@ public sealed partial class SessionManager(
     // (B24), and what a JVM that exited before listening does too: the type does not say which, so neither does the line.
     private string? WhatAStartLacked(Exception failure)
     {
-        // A start refused before java ran, for its command line, a path Ghidra cannot work from or the folder java runs
-        // in, started no server, so there is none to name: what to change is what the check's remedy says.
+        // A start refused before java ran, for its command line, a path Ghidra cannot work from or the launch folder,
+        // started no server, so there is none to name: what to change is what the check's remedy says.
         var (refused, remedy) = failure is InvalidOperationException or IOException
             ? ServerDiagnostics.StartRefused(serverOptions)
             : (false, null);

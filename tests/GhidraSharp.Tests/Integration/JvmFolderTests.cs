@@ -27,11 +27,32 @@ public sealed class JvmFolderTests
         {
             own = server.OwnFolder!;
             Assert.Equal([own], Directory.EnumerateDirectories(launch));
-            Assert.NotEmpty(Directory.EnumerateDirectories(own, "hsperfdata_*"));
+            Assert.NotEmpty(Directory.EnumerateDirectories(Path.Combine(own, "tmp"), "hsperfdata_*"));
         }
 
         Assert.False(Directory.Exists(own), $"{own} is still there");
         Assert.Equal([GhidraServer.PlanLaunch(options).Jar!.FileName], Directory.EnumerateFileSystemEntries(launch).Select(Path.GetFileName));
+    }
+
+    // Java runs in the JVM's own folder, so a file an option names relatively is that JVM's, and the dispose that takes its
+    // temp folder leaves the file, and the folder for it, to its reader: a start removes the folder once it is a week old.
+    [Fact]
+    public async Task A_file_a_JVM_option_names_relatively_is_in_the_JVM_s_own_folder_and_stays_after_the_dispose()
+    {
+        var argFile = StubGate();
+        using var stub = new EnvVarScope("GHIDRASHARP_ENGINE", "stub");
+        var launch = Directory.CreateTempSubdirectory("ghs_jvm_relative_").FullName;
+        var options = new GhidraServerOptions { ArgFile = argFile, LaunchDirectory = launch, JvmArgs = ["-Xlog:gc:file=gc.log"] };
+        string own;
+        await using (var server = await GhidraServer.StartAsync(options, Ct))
+        {
+            own = server.OwnFolder!;
+        }
+
+        Assert.Equal(["gc.log"], Directory.EnumerateFileSystemEntries(own).Select(Path.GetFileName));
+        Assert.Equal(
+            new[] { GhidraServer.PlanLaunch(options).Jar!.FileName, Path.GetFileName(own) }.Order(StringComparer.Ordinal),
+            Directory.EnumerateFileSystemEntries(launch).Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     // Ghidra's load deletes every cache file of its own name in its temp folder, held open or not by whoever made it: a cache
@@ -56,19 +77,26 @@ public sealed class JvmFolderTests
             }
             """, Ct);
 
-        await using var first = await GhidraServer.StartAsync(options, Ct);
-        await first.Client.CreateProjectAsync(image, Directory.CreateDirectory(Path.Combine(work, "first")).FullName, "prog", Sh2, ct: Ct);
-        var output = (await first.Client.RunScriptAsync(script, ct: Ct)).Stdout;
-        var temp = output[(output.IndexOf("temp=", StringComparison.Ordinal) + "temp=".Length)..].Split('\n')[0].Trim();
-        // A cache file by Ghidra's prefix and extension that nothing holds open, which a load deletes wherever it finds one.
-        var planted = Path.Combine(temp, "ghidra1.cache");
-        await File.WriteAllBytesAsync(planted, [], Ct);
+        var first = await GhidraServer.StartAsync(options, Ct);
+        string temp, planted;
+        await using (first)
+        {
+            await first.Client.CreateProjectAsync(image, Directory.CreateDirectory(Path.Combine(work, "first")).FullName, "prog", Sh2, ct: Ct);
+            var output = (await first.Client.RunScriptAsync(script, ct: Ct)).Stdout;
+            temp = output[(output.IndexOf("temp=", StringComparison.Ordinal) + "temp=".Length)..].Split('\n')[0].Trim();
+            // A cache file by Ghidra's prefix and extension that nothing holds open, which a load deletes wherever it finds one.
+            planted = Path.Combine(temp, "ghidra1.cache");
+            await File.WriteAllBytesAsync(planted, [], Ct);
 
-        await using var second = await GhidraServer.StartAsync(options, Ct);
-        await second.Client.CreateProjectAsync(image, Directory.CreateDirectory(Path.Combine(work, "second")).FullName, "prog", Sh2, ct: Ct);
+            await using var second = await GhidraServer.StartAsync(options, Ct);
+            await second.Client.CreateProjectAsync(image, Directory.CreateDirectory(Path.Combine(work, "second")).FullName, "prog", Sh2, ct: Ct);
 
-        Assert.True(File.Exists(planted), $"{planted}, in the first server's temp folder, went with the second server's load");
-        Assert.Equal(first.OwnFolder, Path.GetDirectoryName(temp));
+            Assert.True(File.Exists(planted), $"{planted}, in the first server's temp folder, went with the second server's load");
+            Assert.Equal(Path.Combine(first.OwnFolder!, "tmp"), Path.GetDirectoryName(temp));
+        }
+
+        // Ghidra's load, an import and a script write nothing where java runs, so a dispose leaves no folder behind.
+        Assert.Equal([GhidraServer.PlanLaunch(options).Jar!.FileName], Directory.EnumerateFileSystemEntries(options.LaunchDirectory!).Select(Path.GetFileName));
     }
 
     // A crash under a call: the JVM's report is in its own folder, the exception names it, and the server's dispose keeps it.
@@ -139,6 +167,35 @@ public sealed class JvmFolderTests
         var report = Assert.Single(Directory.EnumerateFiles(launch, "hs_err_pid*.log", SearchOption.AllDirectories));
         Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(Path.GetDirectoryName(report)));
         Assert.Contains($"Its crash report is kept at {report}.", message, StringComparison.Ordinal);
+    }
+
+    // The dump a crash writes on Windows, which no option moves, goes where java runs: by default on a Server edition, by
+    // the option on any. It is in the JVM's own folder, beside its report, and not at the top of the launch folder.
+    [Fact]
+    public async Task A_JVM_that_crashes_with_a_dump_leaves_the_dump_in_its_own_folder()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "a crash writes a minidump where java runs on Windows alone");
+        Prerequisite.Require(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("JAVA_HOME")), "set JAVA_HOME");
+        var work = Directory.CreateTempSubdirectory("ghs_jvm_crash_dump_").FullName;
+        var launch = Path.Combine(work, "launch");
+        var argFile = Path.Combine(work, "crash.args");
+        await File.WriteAllTextAsync(argFile, "-cp missing.jar\nNoSuchMain\n", Ct);
+        var options = new GhidraServerOptions
+        {
+            ArgFile = argFile,
+            LaunchDirectory = launch,
+            // A small heap keeps the dump, which holds the process's whole memory, small.
+            JvmMaxHeapMb = 64,
+            JvmArgs = ["-XX:+UnlockDiagnosticVMOptions", "-XX:AbortVMOnException=java.lang.ClassNotFoundException", "-XX:+CreateCoredumpOnCrash"],
+        };
+
+        var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+        Assert.IsType<InvalidOperationException>(start);
+        var dump = Assert.Single(Directory.EnumerateFiles(launch, "*.mdmp", SearchOption.AllDirectories));
+        Assert.Matches(@"^hs_err_pid\d+\.mdmp$", Path.GetFileName(dump));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(Path.GetDirectoryName(dump)));
+        Assert.Single(Directory.EnumerateFiles(Path.GetDirectoryName(dump)!, "hs_err_pid*.log"));
     }
 
     private static string StubGate()

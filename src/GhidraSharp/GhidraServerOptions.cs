@@ -24,11 +24,13 @@ public sealed class GhidraServerOptions
     public string? ArgFile { get; init; }
 
     /// <summary>
-    /// The folder a start runs java in, where it keeps the small jar that carries the classpath, and a folder of each JVM's
-    /// own, its temp folder and the place of its crash report, which goes with the server's dispose unless it holds one.
+    /// The folder a start keeps the small jar that carries the classpath in, and a folder of each JVM's own, <c>jvm-</c> and
+    /// 16 hex digits, where java runs and so writes its crash report, with the JVM's temp folder in it. The server's dispose
+    /// removes the temp folder, and the JVM's folder unless the JVM wrote anything else there, such as a crash report.
     /// Leave <c>null</c> for <c>ghidrasharp-launch</c> under the user's local application data. Name one the user can write
     /// and no other user can: a jar found there is taken as the classpath. On Windows its full path has at most 258
-    /// characters (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
+    /// characters, and where a JVM's folder would be longer java runs in this one
+    /// (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
     /// </summary>
     public string? LaunchDirectory { get; init; }
 
@@ -59,8 +61,9 @@ public sealed class GhidraServerOptions
     /// <summary>
     /// Extra JVM options placed before the classpath (e.g. GC flags). Optional; applied after <c>-Xmx</c>. They go on
     /// java's command line: on Windows a start refuses one the machine's ANSI code page cannot write, and a file one
-    /// names by a relative path is read against <see cref="LaunchDirectory"/>, where java runs, so name it by its
-    /// full path (B55 in <c>docs/bridge/decisions.md</c>).
+    /// names by a relative path is read and written in the JVM's own folder in <see cref="LaunchDirectory"/>, where java
+    /// runs, which the server's dispose keeps while it holds such a file; to choose the place, name the file by its full
+    /// path (B55, B70 in <c>docs/bridge/decisions.md</c>).
     /// </summary>
     public IReadOnlyList<string>? JvmArgs { get; init; }
 

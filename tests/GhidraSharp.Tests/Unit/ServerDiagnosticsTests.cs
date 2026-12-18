@@ -251,8 +251,8 @@ public sealed class ServerDiagnosticsTests
         Assert.Equal($"The argfile and the install are both {run.Options.GhidraInstallDir}", checks.Single(c => c.Name == "argfile_ghidra").Detail);
     }
 
-    // 0.7 wrote nothing at a start. Now java runs in a folder the start keeps a jar in, and one that cannot be written
-    // failed every open while every check read ok.
+    // 0.7 wrote nothing at a start. Now a start keeps a jar in a folder of its own, and runs java in a folder of the JVM's
+    // own there, and a launch folder that cannot be written failed every open while every check read ok.
     [Fact]
     public void A_launch_folder_that_cannot_be_written_fails_the_launch_check_which_names_the_flag_that_moves_it()
     {
@@ -264,10 +264,12 @@ public sealed class ServerDiagnosticsTests
         var ok = good.Checks().Single(c => c.Name == "launch");
 
         Assert.Equal(ServerDiagnostics.Ok, ok.Status);
-        Assert.Equal($"java runs in {good.Options.LaunchDir}, from --launch-dir, which holds the jar that carries its classpath", ok.Detail);
+        Assert.Equal($"java runs in a folder of each JVM's own in {good.Options.LaunchDir}, from --launch-dir, which holds the jar that carries its classpath", ok.Detail);
         Assert.Equal((false, null), ServerDiagnostics.StartRefused(good.Options.ToServerOptions()));
         Assert.Equal(ServerDiagnostics.Failed, launch.Status);
-        Assert.StartsWith($"A start runs java in {run.Options.LaunchDir}, from --launch-dir, where it keeps the jar that carries the classpath, and cannot: the jar", launch.Detail, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"A start keeps the jar that carries the classpath in {run.Options.LaunchDir}, from --launch-dir, and runs java in a folder of the JVM's own there, " +
+            "and cannot: the jar", launch.Detail, StringComparison.Ordinal);
         Assert.Contains("could not be written", launch.Detail, StringComparison.Ordinal);
         Assert.StartsWith("Point --launch-dir at a folder this user can write and no other user can", launch.Remedy, StringComparison.Ordinal);
         Assert.Equal((true, launch.Remedy), ServerDiagnostics.StartRefused(run.Options.ToServerOptions()));

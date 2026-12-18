@@ -3,9 +3,10 @@ using System.Security.Cryptography;
 namespace Const24.GhidraSharp;
 
 /// <summary>
-/// A folder of one started JVM's own in the launch folder: its temp folder, through <c>TMP</c> and <c>TEMP</c>, so that what
-/// Ghidra keeps there is no other JVM's; and where it writes a crash report and a compiler's replay file (B69). The process
-/// that started the JVM holds a file in it open while the JVM may run, which is how a start that removes aged folders
+/// A folder of one started JVM's own in the launch folder: where java runs, so that what a JVM writes where it runs, a crash
+/// report, a dump, a file an option names relatively, is no other JVM's; and its temp folder, <c>tmp</c> in it, through
+/// <c>TMP</c> and <c>TEMP</c>, so that what Ghidra keeps there is no other JVM's (B69, B70). The process that started the JVM
+/// holds a file in it open while the JVM may run, which is how a start that removes aged folders
 /// (<see cref="LaunchFolder.RemoveAged"/>) tells this one from a folder nothing ends any more.
 /// </summary>
 internal sealed class JvmFolder
@@ -13,8 +14,8 @@ internal sealed class JvmFolder
     private const string Prefix = "jvm-";
     private const int HexDigits = 16;
     private const string HeldFileName = "host.lock";
+    private const string TempFolderName = "tmp";
     private const string CrashReportPattern = "hs_err_pid*.log";
-    private const string ReplayPattern = "replay_pid*.log";
 
     // Java on Windows reads java.io.tmpdir from TMP whole up to 259 characters: measured with JDK 25, one of 260 came back
     // a character short and a longer one fell back to the user's profile.
@@ -32,11 +33,24 @@ internal sealed class JvmFolder
     /// <summary>The folder by its full path.</summary>
     public string Path { get; }
 
-    /// <summary>The folder where java can take it as its temp folder, else <c>null</c>: the JVM then takes the one it inherits.</summary>
-    public string? TempPath => !OperatingSystem.IsWindows() || Path.Length <= WindowsTempPathLimit ? Path : null;
+    /// <summary>The JVM's temp folder in it where java can take it as one, else <c>null</c>: the JVM then takes the one it inherits.</summary>
+    public string? TempPath => TempPathIn(Path);
 
     /// <summary>The crash report the JVM wrote here, by its full path, or <c>null</c>.</summary>
-    public string? CrashReport => Find(CrashReportPattern);
+    public string? CrashReport
+    {
+        get
+        {
+            try
+            {
+                return Directory.EnumerateFiles(Path, CrashReportPattern).Order(StringComparer.Ordinal).FirstOrDefault();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
 
     /// <summary>A name no other start takes, plain ASCII.</summary>
     public static string NewName() => Prefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(HexDigits / 2));
@@ -47,7 +61,7 @@ internal sealed class JvmFolder
 
     /// <summary>
     /// The JVM options that put a crash report and a replay file in the folder <paramref name="name"/> names, by a path
-    /// relative to the launch folder, where java runs: nothing absolute reaches the command line (B55).
+    /// relative to the launch folder, for a JVM that runs there and not in its own: nothing absolute reaches the command line (B55).
     /// </summary>
     public static string[] CrashOptions(string name) =>
     [
@@ -56,9 +70,9 @@ internal sealed class JvmFolder
     ];
 
     /// <summary>
-    /// Makes the folder <paramref name="name"/> in <paramref name="launchFolder"/> and holds it, or returns <c>null</c> where
-    /// the launch folder cannot be written: one that holds the jar already need not be (B55), and the JVM then takes the temp
-    /// folder it inherits, and java writes a crash report where it runs.
+    /// Makes the folder <paramref name="name"/> in <paramref name="launchFolder"/>, with its temp folder, and holds it, or
+    /// returns <c>null</c> where the launch folder takes no new folder: one that holds the jar already need not be writable
+    /// (B55), and java then runs there with the temp folder it inherits.
     /// </summary>
     public static JvmFolder? TryCreate(string launchFolder, string name)
     {
@@ -66,12 +80,23 @@ internal sealed class JvmFolder
         try
         {
             Directory.CreateDirectory(path);
-            return new JvmFolder(path, new FileStream(System.IO.Path.Combine(path, HeldFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None));
+            var held = new FileStream(System.IO.Path.Combine(path, HeldFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            if (TempPathIn(path) is { } temp)
+            {
+                Directory.CreateDirectory(temp);
+            }
+            return new JvmFolder(path, held);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return null;
         }
+    }
+
+    private static string? TempPathIn(string path)
+    {
+        var temp = System.IO.Path.Combine(path, TempFolderName);
+        return !OperatingSystem.IsWindows() || temp.Length <= WindowsTempPathLimit ? temp : null;
     }
 
     /// <summary>
@@ -96,9 +121,10 @@ internal sealed class JvmFolder
     }
 
     /// <summary>
-    /// Lets the folder go, and removes it where its JVM has exited and left no crash report or replay file: one that did is
-    /// kept for its reader, with the rest of the folder, and so is the folder of a JVM that has not gone, whose files it may
-    /// still hold. What is kept goes by the age a start removes folders at. Only the first call does anything.
+    /// Lets the folder go and, where its JVM has exited, removes its temp folder, then the folder itself where nothing else
+    /// is in it. What the JVM wrote where it runs, a crash report, a dump or a file an option named, is kept for its reader with
+    /// the folder, which goes by the age a start removes folders at; so is the whole folder of a JVM that has not gone, whose
+    /// files it may still hold. Only the first call does anything.
     /// </summary>
     public void End(bool jvmExited)
     {
@@ -107,16 +133,37 @@ internal sealed class JvmFolder
             return;
         }
         _held.Dispose();
-        if (!jvmExited || CrashReport is not null || Find(ReplayPattern) is not null)
+        if (!jvmExited)
         {
             return;
         }
-        // A file is let go a moment after its process has gone, by the system or a scanner.
+        var temp = System.IO.Path.Combine(Path, TempFolderName);
+        Settle(() =>
+        {
+            if (Directory.Exists(temp))
+            {
+                Directory.Delete(temp, recursive: true);
+            }
+            File.Delete(System.IO.Path.Combine(Path, HeldFileName));
+        });
+        Settle(() =>
+        {
+            if (!Directory.EnumerateFileSystemEntries(Path).Any())
+            {
+                Directory.Delete(Path);
+            }
+        });
+    }
+
+    // A file is let go a moment after its process has gone, by the system or a scanner. What still fails stays, for a start
+    // to remove once it has aged.
+    private static void Settle(Action remove)
+    {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                Directory.Delete(Path, recursive: true);
+                remove();
                 return;
             }
             catch (DirectoryNotFoundException)
@@ -131,18 +178,6 @@ internal sealed class JvmFolder
                 }
                 Thread.Sleep(100);
             }
-        }
-    }
-
-    private string? Find(string pattern)
-    {
-        try
-        {
-            return Directory.EnumerateFiles(Path, pattern).Order(StringComparer.Ordinal).FirstOrDefault();
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return null;
         }
     }
 }

@@ -38,13 +38,13 @@ a death mid-call can say why (B10). Disposing it shuts the server down. The java
 `JAVA_HOME`'s, else the first on `PATH`, searched here rather than by the OS, so `LocateJava` names the one a
 launch runs, and a start that fails says which it was and what its files say about it. Either way the classpath
 reaches java in the manifest of a small jar the start writes, never on the command line, which Windows reads
-through the ANSI code page and cuts at 32,767 characters. Java runs in that jar's folder, the user's own under
-local application data or the one `LaunchDirectory` names, so the client of a
+through the ANSI code page and cuts at 32,767 characters. That jar is in the launch folder, the user's own under
+local application data or the one `LaunchDirectory` names, and java runs in a folder of each JVM's own there, so the client of a
 started server sends each file a request names by its full path, and the server's `main` writes the jar's
-classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B55).
-Each JVM has a folder of its own there, its temp folder through `TMP` and `TEMP` and the place of its crash report, which
-the server's dispose removes once the JVM has exited, unless it holds a report; a start removes the jars and folders no
-start has used for a week (B69).
+classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B55, B70).
+The JVM's folder holds what it writes where it runs, a crash report among it, and its temp folder, `tmp`, through `TMP` and
+`TEMP`; the server's dispose removes the temp folder once the JVM has exited, and the folder unless the JVM left anything
+else there; a start removes the jars and folders no start has used for a week (B69, B70).
 
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`

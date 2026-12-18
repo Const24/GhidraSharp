@@ -328,8 +328,9 @@ internal static class ServerDiagnostics
         : (false, null);
 
     // What a start settles before java runs, beyond the line: the paths Ghidra cannot work from, which the client
-    // refuses in words that say what to move, and the folder java runs in, where the jar that carries the classpath
-    // has to be (B55). Asked as a start asks, so a jar missing from that folder is written here as it would be there.
+    // refuses in words that say what to move, and the launch folder, where the jar that carries the classpath has to be
+    // and each JVM's own folder, where java runs, is made (B55, B70). Asked as a start asks, so a jar missing from that
+    // folder is written here as it would be there.
     private static Check? Launch(GhidraServerOptions options)
     {
         const string name = "launch";
@@ -360,9 +361,10 @@ internal static class ServerDiagnostics
             ? "ghidrasharp-launch under the user's local application data"
             : $"{folder.Path}, {(string.IsNullOrWhiteSpace(options.LaunchDirectory) ? "the default under the user's local application data" : "from --launch-dir")}";
         return folder.Problem is null
-            ? new Check(name, Ok, $"java runs in {where}, which holds the jar that carries its classpath")
+            ? new Check(name, Ok, $"java runs in a folder of each JVM's own in {where}, which holds the jar that carries its classpath")
             : new Check(name, Failed,
-                $"A start runs java in {where}, where it keeps the jar that carries the classpath, and cannot: {folder.Problem.TrimEnd('.')}.",
+                $"A start keeps the jar that carries the classpath in {where}, and runs java in a folder of the JVM's own there, and cannot: " +
+                $"{folder.Problem.TrimEnd('.')}.",
                 "Point --launch-dir at a folder this user can write and no other user can" +
                 (OperatingSystem.IsWindows() ? ", with a path of at most 258 characters." : "."));
     }

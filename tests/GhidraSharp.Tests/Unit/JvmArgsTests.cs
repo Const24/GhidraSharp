@@ -22,17 +22,39 @@ public sealed class JvmArgsTests
             ["-Xmx8192m", "-XX:+ExitOnOutOfMemoryError", "@" + Path.GetFullPath(argFile)],
             GhidraServer.BuildLaunchArgs(new GhidraServerOptions { ArgFile = argFile })));
 
-    // A JVM writes its crash report, and its compiler a replay file, where it runs unless told: the launch folder every start
-    // shares. A launch with a jar names both in the folder of the JVM's own, by a path relative to where java runs, so that
-    // nothing absolute reaches the line (B55), and before the caller's options, so that one of theirs naming a place wins.
+    // A JVM writes its crash report, and its compiler a replay file, where it runs unless told. A launch with a jar runs java
+    // in the folder of the JVM's own, so it names no place for either, and names the jar from there, relative, so that nothing
+    // absolute reaches the line (B55).
     [Fact]
-    public void A_launch_with_a_jar_puts_its_crash_files_in_its_own_folder_before_the_callers_options()
-    {
-        var argFile = Path.GetTempFileName();
-        try
+    public void A_launch_with_a_jar_names_it_from_the_JVM_s_own_folder_and_no_place_for_its_crash_files() =>
+        WithArgFile(argFile =>
         {
             File.WriteAllText(argFile, "-cp server.jar\nio.example.Main\n");
-            var options = new GhidraServerOptions { ArgFile = argFile, JvmArgs = ["-XX:+UseG1GC"] };
+            var options = new GhidraServerOptions { ArgFile = argFile, JvmArgs = ["-XX:+UseG1GC"], LaunchDirectory = Path.Combine(Path.GetTempPath(), "launch") };
+
+            var launch = GhidraServer.PlanLaunch(options);
+
+            Assert.Matches("^jvm-[0-9a-f]{16}$", launch.OwnFolder);
+            Assert.Equal(
+                ["-Xmx8192m", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseG1GC", "-cp", Path.Combine("..", launch.Jar!.FileName), "io.example.Main"],
+                launch.Args);
+            Assert.NotEqual(launch.OwnFolder, GhidraServer.PlanLaunch(options).OwnFolder);
+        });
+
+    // Under a launch folder so deep that Windows would start no process in the JVM's own, java runs in the launch folder, and
+    // the line names the JVM's folder for both files by a path relative to it, so that nothing absolute reaches the line, and
+    // before the caller's options, so that one of theirs naming a place wins.
+    [Fact]
+    public void Under_a_launch_folder_too_deep_for_the_JVM_s_own_the_line_puts_its_crash_files_there_before_the_callers_options()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
+        WithArgFile(argFile =>
+        {
+            File.WriteAllText(argFile, "-cp server.jar\nio.example.Main\n");
+            var temp = Path.GetTempPath();
+            var deep = Path.Combine(temp, new string('p', 240 - temp.Length - "\\launch".Length), "launch");
+            Assert.Equal(240, deep.Length);
+            var options = new GhidraServerOptions { ArgFile = argFile, JvmArgs = ["-XX:+UseG1GC"], LaunchDirectory = deep };
 
             var launch = GhidraServer.PlanLaunch(options);
 
@@ -45,12 +67,8 @@ public sealed class JvmArgsTests
                     "-XX:+UseG1GC", "-cp", launch.Jar!.FileName, "io.example.Main",
                 ],
                 launch.Args);
-            Assert.NotEqual(launch.OwnFolder, GhidraServer.PlanLaunch(options).OwnFolder);
-        }
-        finally
-        {
-            File.Delete(argFile);
-        }
+            Assert.False(Directory.Exists(deep), "a plan made a folder");
+        });
     }
 
     [Theory]

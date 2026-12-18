@@ -49,7 +49,7 @@ it is started again.
 | `--argfile`                   | in place of `--server-dir`, for a source build or a copy you published                               |
 | `--ghidra`                    | the Ghidra install, if `GHIDRA_INSTALL_DIR` is not set                                               |
 | `--java`                      | the java executable each program's JVM runs, in place of `JAVA_HOME`'s or the first on `PATH`        |
-| `--launch-dir`                | the folder each JVM runs in, in place of `ghidrasharp-launch` in the user's local application data   |
+| `--launch-dir`                | where each JVM gets a folder to run in, in place of `ghidrasharp-launch` in local application data   |
 | `--data-dir`                  | root for everything below; each can be set individually                                              |
 | `--store-dir`                 | the cache of analyzed projects                                                                       |
 | `--journal-dir`               | the markup journal. **Not** regenerable — keep it                                                    |
@@ -141,14 +141,14 @@ Two names no start takes, on any system: a server or a Ghidra under a folder who
 parts a classpath, `;` on Windows and `:` elsewhere, and a Ghidra under a path that holds `!`. The `launch` check
 fails with the path, and so does an open.
 
-The server runs in a folder of the start's own, `ghidrasharp-launch` under the user's local application data,
-where a start keeps the small jar that carries the classpath. `--launch-dir` names another, for a user whose own
-cannot be written or lies deeper than the 258 characters Windows starts a process in, which the `launch` check
-says. Each JVM has a folder of its own there, `jvm-` and 16 hex digits, which on Windows is its temp folder and goes when
-the JVM is stopped; one that crashes leaves its `hs_err_pid` log in that folder, which then stays, and the error that
-reports its death names the log. A start removes the folders and jars there that no start has used for a week. A script
-resolves a relative path in the launch folder, to read or to write, one among the `args` of `run_script` included: hand a
-script full paths.
+A start keeps the small jar that carries the classpath in a folder of its own, `ghidrasharp-launch` under the user's
+local application data. `--launch-dir` names another, for a user whose own cannot be written or lies deeper than
+the 258 characters Windows starts a process in, which the `launch` check says. Each JVM runs in a folder of its own
+there, `jvm-` and 16 hex digits, with its temp folder, `tmp`, in it. When the JVM is stopped the temp folder goes, and
+the JVM's folder too unless the JVM wrote something else there: a crash's `hs_err_pid` log and any dump it wrote,
+or a file a script wrote by a relative path. A script resolves a relative path in the JVM's folder, to read or to
+write, one among the `args` of `run_script` included: hand a script full paths. A start removes the folders and jars
+there that no start has used for a week.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

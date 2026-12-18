@@ -24,7 +24,7 @@ internal sealed class LaunchJar
         FileName = Convert.ToHexStringLower(SHA256.HashData(manifest).AsSpan(0, 8)) + ".jar";
     }
 
-    /// <summary>The jar's name, plain ASCII: what the command line carries, read against the folder java runs in.</summary>
+    /// <summary>The jar's name in the launch folder, plain ASCII: the command line names it from the folder java runs in.</summary>
     public string FileName { get; }
 
     /// <summary>The manifest's text, as the jar holds it.</summary>
@@ -47,7 +47,7 @@ internal sealed class LaunchJar
     }
 
     /// <summary>
-    /// Where a start keeps its jars when no option names a folder, and so the folder java runs in: the user's own on
+    /// Where a start keeps its jars when no option names a folder, and so the folders its JVMs run in: the user's own on
     /// every system. A temp folder can be everyone's, on Windows too where TMP names a shared one, and a jar another
     /// user could put there under this name would be this user's classpath. <c>null</c> where the user has none.
     /// </summary>

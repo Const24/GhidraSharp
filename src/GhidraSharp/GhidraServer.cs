@@ -122,8 +122,8 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// the server or Ghidra is under a path Ghidra cannot work from: a classpath entry that holds the character parting a
     /// classpath's entries, a Ghidra install whose path holds <c>!</c>, or on Windows one so long that the decompiler's
     /// path passes 259 characters.</exception>
-    /// <exception cref="IOException">The folder java runs in cannot be used: the jar that carries the classpath is not there
-    /// and could not be written, or its path is longer than Windows starts a process in
+    /// <exception cref="IOException">The launch folder cannot be used: the jar that carries the classpath is not there and
+    /// could not be written, or its path is longer than Windows starts a process in
     /// (<see cref="PrepareLaunchFolder(GhidraServerOptions?)"/>).</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
@@ -150,17 +150,22 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var arg in launch.Args)
-        {
-            psi.ArgumentList.Add(arg);
-        }
         JvmFolder? own = null;
         if (launch.Jar is { } jar)
         {
-            // The line names the jar and no folder, so java runs in the jar's.
             var folder = PrepareLaunchFolder(jar, options);
-            psi.WorkingDirectory = folder.Problem is null ? folder.Path! : throw new IOException(LaunchFolderRefusal(folder, options));
+            if (folder.Problem is not null)
+            {
+                throw new IOException(LaunchFolderRefusal(folder, options));
+            }
+            // Made before the line is settled, as the line names the jar from where java runs: a launch folder that takes no
+            // new folder runs java with none, there (B70).
             own = JvmFolder.TryCreate(folder.Path!, launch.OwnFolder!);
+            if (own is null)
+            {
+                launch = launch.WithNoOwnFolder();
+            }
+            psi.WorkingDirectory = launch.RunsInOwnFolder ? own!.Path : folder.Path!;
             // Ghidra wipes the cache files of its temp folder as it loads, whoever made them: a JVM's own is no other's (B69).
             if (own?.TempPath is { } temp)
             {
@@ -168,6 +173,10 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
                 psi.Environment["TEMP"] = temp;
             }
             LaunchFolder.RemoveAged(folder.Path!, DateTime.UtcNow);
+        }
+        foreach (var arg in launch.Args)
+        {
+            psi.ArgumentList.Add(arg);
         }
         // 0 has the JVM take any free port and say which. A free port found here and bound there can go to
         // another process in between, and any listener answering on it would pass for the server.

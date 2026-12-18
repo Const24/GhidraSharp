@@ -1826,3 +1826,50 @@ folder.
   `TMP` the inherited one, no performance data in the folder, the planted cache file deleted; the folder still there after
   the dispose and the start; the aged jar left, and the start's own jar removed where it was not touched; no report named;
   and with a folder that holds a report removed, no report left.
+
+## B70 — each JVM runs in its own folder, which keeps what the JVM writes there, and the line names the jar from there
+
+**Accepted (amends B55's launch, which ran java in the launch folder and named the jar bare, and its bullet on java's
+working directory; and in B69 the two crash-file options, now given only where java runs in the launch folder, the temp
+folder, now `tmp` in the JVM's folder, and the dispose, which kept a folder only for a crash report or a replay file).**
+B69 moved the two files HotSpot has options for, and java still ran in the launch folder every JVM shares, where whatever
+else a JVM writes where it runs went and stayed, read and removed by nothing: on Windows the minidump of a crash,
+`hs_err_pid<pid>.mdmp`, which no option moves and HotSpot's source writes by default on a Server edition and on any edition
+given `-XX:+CreateCoredumpOnCrash`; the files HotSpot's documentation puts in the working directory by default, a heap dump
+on an `OutOfMemoryError` among them; and a file a JVM option or a script names relatively. Measured on the code before this:
+a java that records how it was started saw the launch folder as its working directory, and a JVM crashed at its start with
+`-XX:+CreateCoredumpOnCrash` wrote its dump at the top of the launch folder.
+
+- **Java runs in the JVM's own folder,** `jvm-<hex>` in the launch folder, and the line names the jar `..\<name>.jar`
+  (`../` elsewhere), relative and plain ASCII, as B55 has it. The server needs no change: `LaunchClassPath` reads the jar
+  against java's working directory, and the manifest's entries are full `file:` URLs. A crash report and a compiler's replay
+  file go there by HotSpot's own default, so the line names no place for them.
+- **The start makes the folder before it settles the line.** Where java runs is planned from the launch folder's path, and
+  the start measures that line (B53) before it writes anything; making the folder can only take it to a shorter line.
+- **Two launches keep B69's shape.** Where the JVM's folder would pass the 258 characters Windows starts a process in, under a
+  launch folder of 238 characters or more, java runs in the launch folder, and the line names the JVM's folder for the crash
+  report and the replay file by B69's two options, relative to the launch folder and before the caller's options; the
+  folder is made all the same. Where the launch folder takes no new folder, as one that holds the jar and cannot be written
+  (B55), java runs there with no folder of its own, the temp folder it inherits and neither option, as no folder is there
+  to name.
+- **The temp folder is `tmp` in the JVM's folder,** handed to java as `TMP` and `TEMP` where its path has at most 259
+  characters on Windows (B69's measure), under a launch folder of at most 234; so what the JVM keeps as temp files is
+  apart from what it was told to write.
+- **A dispose removes the temp folder once the JVM has exited, then the JVM's folder if nothing else is in it.** What the
+  JVM wrote where it runs, a crash report, a dump, a file an option or a script named relatively, stays with the folder for
+  its reader, and a start removes the folder once it is a week old, as B69 has it. B69's dispose, with java running here,
+  removed such a file with the folder: measured, a `gc.log` an option named relatively went with it. A JVM that has not
+  gone keeps its whole folder, as before.
+- Rejected: keeping java in the launch folder and naming a place for each file. The minidump takes no option, and a file a
+  caller or a script names relatively is the caller's to place.
+- **What holds it:** `ServerLaunchTests` with a java that records its working directory, its arguments and its `TMP`: the
+  JVM's folder and `..\<name>.jar`, no crash-file option, and `tmp` in that folder, which the start removes after a java
+  that exited; under a launch folder of 240 characters, the launch folder and the two options naming the JVM's folder; under
+  a launch folder that holds the jar and that an access rule keeps from taking a folder, the launch folder, no option, the
+  inherited `TMP` and nothing made. `JvmArgsTests` for both lines as planned. `JvmFolderTests` on real JVMs: a JVM crashed
+  at its start with `-XX:+CreateCoredumpOnCrash` leaves its `.mdmp` beside its report in its own folder; a stub server given
+  `-Xlog:gc:file=gc.log` leaves `gc.log` alone in its folder after the dispose; and two real servers, one loading Ghidra
+  after the other has imported and run a script, leave nothing of either folder after their dispose. Red on the code before
+  this, each for its cause: the launch folder as the working directory and the bare jar; the options on the line where no
+  folder was made; `TMP` the JVM's folder itself; the dump at the top of the launch folder; the JVM's folder, where `gc.log` was looked for,
+  gone with the dispose; and the performance data and Ghidra's temp folder not in `tmp`.

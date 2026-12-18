@@ -181,7 +181,8 @@ public sealed class PublishedCopyTests
         var run = Directory.CreateDirectory(Path.Combine(work, $"run-{Guid.NewGuid():N}")).FullName;
         var image = Path.Combine(run, "image.bin");
         await File.WriteAllBytesAsync(image, RawImage(), ct);
-        // A start runs java from a folder of its own (B55): this run's, which is where each JVM writes its log.
+        // A start runs each JVM in a folder of its own in the launch folder (B70), this run's, and each writes its log there,
+        // which the JVM's dispose leaves.
         var launch = Path.Combine(run, "launch");
 
         var transport = new StdioClientTransport(new StdioClientTransportOptions
@@ -216,7 +217,7 @@ public sealed class PublishedCopyTests
             });
         }
 
-        // Each JVM wrote its own log.
+        // Each JVM wrote its own log, in its own folder.
         return [.. Directory.GetFiles(launch, "class-load-*.log", SearchOption.AllDirectories).SelectMany(ReadShared).Where(l => l.Contains(" source: ", StringComparison.Ordinal))];
     }
 
