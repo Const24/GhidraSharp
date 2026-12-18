@@ -234,6 +234,11 @@ public sealed class FlowWalkImageTests
         var summary = await CodeTools.Function(bench.Sessions, bench.ProgramId, Caller, ct: Ct);
         Assert.Equal(1, ToolReply.Field(summary, "calls_into_no_function"));
         Assert.Equal(["00002012"], (IEnumerable<string>)ToolReply.Field(summary, "calls_into_no_function_samples")!);
+        // The summary's size counts the body's addresses: the six two-byte instructions written there, one run of them.
+        var listed = Assert.Single(await bench.WithClientAsync(c => c.ListFunctionsAsync(ct: Ct)), f => f.EntryPoint == Caller);
+        var run = Assert.Single(listed.Body);
+        Assert.Equal(("00002010", "0000201b"), (run.Start, run.End));
+        Assert.Equal(12UL, ToolReply.Field(summary, "size"));
         var site = Assert.Single((await bench.WithClientAsync(c => c.ListFlowGapSitesAsync(["call_into_no_function"], ct: Ct))).Sites);
         Assert.Equal(("00002012", Caller, Callee), (site.Address, site.FunctionEntry, site.Target));
 
