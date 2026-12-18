@@ -61,7 +61,8 @@ public sealed partial class ReplaySweepIntegrationTests
     }
 
     // c-exit-late: the live JVM dies before the first call and its stand-in 7 s later; the call then heals the session onto
-    // a JVM the stand-in's second start names, and the row would go on there.
+    // a JVM the stand-in's second start names. Without (c) the live half goes on there, and the boundary's check, which finds
+    // the pair's live JVM dead, errs the row instead: the message is what tells (c) from (d) here.
     [Fact]
     public async Task A_kept_half_whose_launcher_outlives_its_JVM_and_heals_is_an_error_row()
     {
