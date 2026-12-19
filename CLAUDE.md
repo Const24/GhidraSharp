@@ -98,6 +98,13 @@ it in one message: `Real`, the source build on real Ghidra; `Stub`, that build f
 dist; `ReleasedOlder`, 0.7.0's server. Its session manager comes from `ToolBench.NewSessions`, the one place a run can
 route the servers sessions start ([D255](docs/mcp/decisions.md)).
 
+The suite runs in two parts ([D256](docs/mcp/decisions.md)). The classes that change the process's environment or folder, kill
+processes, hold locks or time what they start, or launch packages are the serial core, `[Collection(SerialCore.Name)]`, which runs
+alone once every other collection has ended. Every other class runs in parallel, and one that starts servers takes `IEngineGated`,
+whose tests each hold a slot of `EngineGate` while they run, three at once. `TestEngine` refuses a server to a test outside the core
+whose class holds no slot, and `SerialCoreTests` refuses a class outside the core whose source changes the environment.
+`--parallel none` runs the whole suite one test at a time.
+
 `GHIDRASHARP_REQUIRE_INTEGRATION`, set to anything but empty or `0`, turns a missing prerequisite into a
 failure: run that way before believing a green run touched Ghidra. `PrerequisiteTests` refuses a test
 that skips on its own. A platform limit (no job objects off Windows, no byte-range locks on macOS) stays a

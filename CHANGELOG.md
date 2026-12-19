@@ -1364,6 +1364,9 @@ below says what an older server answers, it is one that reports this client's wi
   `gradlew installDist` the same beside the dist; a test that starts the source build, or the installed dist, checks that
   build's record and fails, naming the files that differ and `cd server && ./gradlew writeServerArgs installDist`. A build
   from before this has no such record: run that once. ([D237, D248](docs/mcp/decisions.md))
+- The integration tests run in parallel, at most three classes holding servers at once, beside a serial core of the classes
+  that change the process's environment, kill processes, hold locks or launch packages, which runs alone: the whole suite took
+  38 minutes where it took 70 one test at a time. `--parallel none` still runs it so. ([D256](docs/mcp/decisions.md))
 
 ## 0.7.0 — 2026-08-04
 

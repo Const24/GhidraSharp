@@ -6890,3 +6890,39 @@ and no memory plan. A change to how a test's servers start, as a kept bench's le
   before this and with it: 967 tests and 968, every test of the first with the same outcome in the second, 0 failed, and
   44 skipped in both, each a row of the replay sweep, which runs only when asked (D216). The one more is D253's cache test,
   which landed between the two runs and passed.
+
+## D256 — the suite runs a serial core alone and every other class in parallel, three of them holding servers at once
+
+**Accepted (adds to D230 and D255, whose folders and factory each parallel test takes as its own).** Every class that started
+a server shared one collection with parallelization off, `Ghidra servers`, so the suite ran 65 classes one test at a time after
+the rest, though most of them only open an image they wrote, in a work folder, store and journal of their own, and read what
+the tools answer.
+
+- **The serial core is one collection,** `SerialCore.Name`, with parallelization off, which xUnit runs alone once every other
+  collection has ended. It holds the classes that change what the whole process sees (its environment, its folder), kill
+  processes, hold locks or time what they start, or launch packages: 21 of the 65, by a reading of each against those marks,
+  the replay sweep among them, and the three unit classes that set `GHIDRASHARP_SERVER_DIR` or the strict variable, whose two
+  collections it replaces.
+- **Every other class runs in parallel,** as xUnit runs a class that names no collection, and one that starts servers takes
+  `IEngineGated`: each of its tests holds a slot of `EngineGate.Engines` while it runs, three slots, for a machine of 32
+  threads and 64 GB. A class holds one slot however many servers it starts, and a class fixture that keeps a server between
+  its class's tests holds its class's slot as long as it lives, so no holder waits on another and the gate cannot deadlock.
+  45 classes take it: the other 44 of the 65, and `DataImportReferencesTests`, which had started its server beside everything.
+- **Two checks stop a class written the usual way.** `TestEngine` refuses a server to a test outside the core whose class
+  holds no slot, naming the class, before it checks a prerequisite; `SerialCoreTests` reads the test sources and refuses a
+  change of the environment, of the process's folder or of the default launch folder in a class outside the core, but in the
+  suite's own fixture and in a core class's fixture.
+- `--parallel none` runs the whole suite one test at a time, the serial run below.
+- Rejected: an assembly-wide thread cap, `MaxParallelThreads`, which bounds collections, the unit tests' among them, and
+  not servers; a gate taken at each server's start, which deadlocks once three tests that each hold one wait for a second;
+  fixed lanes of collections, which one slow class unbalances; and xUnit's before and after hook for the gate, which is
+  synchronous, so every class waiting there would block a pool thread.
+- **What holds it:** `SerialCoreTests`: a gate of three keeps a fourth class waiting until a class that entered twice has
+  left twice, red with the second entry made to wait; the refusal, red with it removed; and the scan, which finds
+  `ServerPoolTests`' changes and none outside the core, red with `StartupIdentityTests` moved out of the core, naming its
+  three. The whole suite at the commit that made the split, strict: one test at a time, 1,979 tests, 1,935 passed and 44
+  skipped, each a row of the replay sweep, which runs only when asked (D216), in 69 min 52 s, the machine at 0 to 4% CPU
+  before it; split, the same 1,979 with the same outcome each, in 37 min 40 s, the machine at 0 to 6% before it. Its
+  parallel part took 23 min 10 s, where six of seven samples found three JVMs and 8 to 68% CPU, and the core the last
+  14 min 32 s. The 276 tests of the core's 24 classes overlapped no other test, by the start and finish times of the
+  xUnit report.
