@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 
 namespace Const24.GhidraSharp.Mcp.Tools;
 
@@ -329,8 +330,9 @@ internal static class ServerDiagnostics
 
     // What a start settles before java runs, beyond the line: the paths Ghidra cannot work from, which the client
     // refuses in words that say what to move, and the launch folder, where the jar that carries the classpath has to be
-    // and each JVM's own folder, where java runs unless that folder would be too deep, is made (B55, B70). Asked as a start
-    // asks, so a jar missing from that folder is written here as it would be there.
+    // and each JVM's own folder, where java runs unless that folder would be too deep or cannot be made, is made (B55, B70).
+    // Asked as a start asks, so a jar missing from that folder is written here as it would be there, and a JVM's folder is
+    // made there and removed.
     private static Check? Launch(GhidraServerOptions options)
     {
         const string name = "launch";
@@ -368,13 +370,23 @@ internal static class ServerDiagnostics
                 "Point --launch-dir at a folder this user can write and no other user can" +
                 (OperatingSystem.IsWindows() ? $", with a path of at most {WindowsWorkingDirectoryLimit} characters." : "."));
         }
-        return JvmFolderTooDeep(folder.Path!)
+        var tooDeep = JvmFolderTooDeep(folder.Path!);
+        if (!TakesAJvmFolder(folder.Path!))
+        {
+            return new Check(name, Ok,
+                $"java runs in the launch folder itself, {where}, which holds the jar that carries its classpath and takes no new folder, " +
+                "so a start makes the JVM no folder of its own: java writes its crash report, its compiler's replay file and what else " +
+                "it writes where it runs, a dump or a file a script names relatively, in the launch folder, and takes the temp folder of " +
+                "this server's environment. A --launch-dir this user can make a folder in" +
+                (tooDeep ? $", of at most {LongestLaunchFolderForOwnFolders} characters," : "") + " runs each JVM in a folder of its own");
+        }
+        return tooDeep
             ? new Check(name, Ok,
                 $"java runs in the launch folder itself, {where}, which holds the jar that carries its classpath: a folder of a JVM's own " +
                 $"there would pass the {WindowsWorkingDirectoryLimit} characters Windows starts a process in, so the folder a start makes " +
                 "for the JVM takes only its crash report and its compiler's replay file, and what else java writes where it runs, a dump " +
-                "or a file a script names relatively, is in the launch folder. A --launch-dir of at most " +
-                $"{WindowsWorkingDirectoryLimit - JvmFolderOfItsLength.Length - 1} characters runs each JVM in a folder of its own")
+                $"or a file a script names relatively, is in the launch folder. A --launch-dir of at most {LongestLaunchFolderForOwnFolders} " +
+                "characters runs each JVM in a folder of its own")
             : new Check(name, Ok, $"java runs in a folder of each JVM's own in {where}, which holds the jar that carries its classpath");
     }
 
@@ -384,8 +396,39 @@ internal static class ServerDiagnostics
     private const int WindowsWorkingDirectoryLimit = 258;
     private const string JvmFolderOfItsLength = "jvm-0000000000000000";
 
+    private static int LongestLaunchFolderForOwnFolders => WindowsWorkingDirectoryLimit - JvmFolderOfItsLength.Length - 1;
+
     private static bool JvmFolderTooDeep(string launchFolder) =>
         OperatingSystem.IsWindows() && Path.Combine(launchFolder, JvmFolderOfItsLength).Length > WindowsWorkingDirectoryLimit;
+
+    // A start makes the JVM's folder in the launch folder, and a file in it that it holds, and where it cannot, runs java in the
+    // launch folder with no folder of its own (B70). Asked the same way, under a name a start gives, so that a folder this
+    // cannot remove goes with those a start removes a week on. ServerDiagnosticsTests holds this to a start.
+    private static bool TakesAJvmFolder(string launchFolder)
+    {
+        var probe = Path.Combine(launchFolder, "jvm-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)));
+        try
+        {
+            Directory.CreateDirectory(probe);
+            new FileStream(Path.Combine(probe, "host.lock"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose).Dispose();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(probe, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // Not made, or held a moment by a scanner: a start removes it once it has aged.
+            }
+        }
+    }
 
     // Java on Windows reads its command line, and finds its own runtime, through the ANSI code page, and Windows takes a
     // line of 32,767 characters. A start keeps the jars of the server and of Ghidra off the line, in the manifest of a

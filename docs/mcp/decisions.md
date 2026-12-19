@@ -6950,3 +6950,25 @@ sentence that the factory is the one place a run routes them was false.
   construction put back, naming it alone. The 23 classes that build through those methods or read the test sources, run
   as one command under the strict flag before this and after it, gave the same outcome to each of their 310 tests, 44 of
   them skipped both times, each a row of the replay sweep, which runs only when asked (D216).
+
+## D258 — the `launch` check asks the launch folder for a JVM's folder as a start does, and says where java then runs
+
+**Accepted (amends D195's bullet "The `launch` check, on every system", which asks the client as a start does: the client
+cannot be asked this).** A launch folder that holds the jar need not be writable (B55), and in one that takes no new
+folder a start makes the JVM none and runs java there (B70). The check said java runs in a folder of each JVM's own there,
+or, under a launch folder of 238 characters or more, that the JVM's folder takes its crash report, and a reader who acted
+on it looked for the report or a dump in a `jvm-` folder that was not there. Seen at the landing gate of the second tails:
+with a rule denying the user new folders in the launch folder, `server_info` still answered `ok` in those words.
+
+- **The check makes a JVM's folder in the launch folder and a file in it, as a start does, and removes them,** under a name
+  a start gives, so that one it cannot remove goes with those a start removes a week on. Where either is refused, `ok` says
+  that java runs in the launch folder itself with no folder of its own, writes its crash report, its replay file, a dump
+  and a file a script names relatively there, takes the temp folder of the MCP server's environment, and that a
+  `--launch-dir` this user can make a folder in, and of at most 237 characters where that one is longer, runs each JVM in a
+  folder of its own.
+- Rejected: a member of the client that says whether a start would make the folder. The MCP server sees the client's
+  public surface only, and the fix adds no public name; the test below holds the check to a start instead.
+- **What holds it:** `ServerDiagnosticsTests` with the access rule `ServerLaunchTests` uses, which compares the check with
+  a start of a java that records where it runs, under a launch folder just below its root and one of 238 characters, and
+  without the rule as a control; and the launch folder holds only the jar after each. Red on the code before this in both
+  rows with the rule, on the check's words, after the start had run java in the launch folder.

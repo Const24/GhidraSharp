@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
@@ -301,6 +304,70 @@ public sealed class ServerDiagnosticsTests
                   "file a script names relatively, is in the launch folder. A --launch-dir of at most 237 characters runs each JVM in a " +
                   "folder of its own",
             launch.Detail);
+    }
+
+    // A launch folder that holds the jar need not be writable (B55), and in one that takes no new folder a start makes the JVM
+    // none and runs java there, where the check said a folder of each JVM's own, or one that takes the crash report under a
+    // launch folder of 238 characters or more, and a reader looked for the report in a folder that is not there. The check
+    // asks the folder as a start does, says where the start here runs java, and leaves nothing in the folder but the jar.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(238, true)]
+    [InlineData(null, false)]
+    [SupportedOSPlatform("windows")]
+    public async Task The_launch_check_says_java_runs_where_a_start_runs_it_in_a_launch_folder_that_takes_no_new_folder(int? launchLength, bool takesNoFolder)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder that holds the jar and takes no folder is made by an access rule");
+        var run = new Scene { LaunchLength = launchLength };
+        var launchDir = run.Options.LaunchDir!;
+        var jar = GhidraServer.PlanLaunch(run.Options.ToServerOptions()).Jar!.FileName;
+        Assert.Null(GhidraServer.PrepareLaunchFolder(run.Options.ToServerOptions())!.Problem);
+        var record = Path.Combine(Directory.CreateTempSubdirectory("ghs_doctor_start_").FullName, "launch.txt");
+        var launch = new DirectoryInfo(launchDir);
+        var noFolders = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateDirectories, AccessControlType.Deny);
+        var rules = launch.GetAccessControl();
+        if (takesNoFolder)
+        {
+            rules.AddAccessRule(noFolders);
+            launch.SetAccessControl(rules);
+        }
+        ServerDiagnostics.Check check;
+        Exception? start;
+        try
+        {
+            check = run.Checks().Single(c => c.Name == "launch");
+            start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(
+                (run.Options with { JavaExe = FakeJava.RecordingItsLaunch(record, 3) }).ToServerOptions(), TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            if (takesNoFolder)
+            {
+                rules.RemoveAccessRule(noFolders);
+                launch.SetAccessControl(rules);
+            }
+        }
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+        var ranIn = FakeJava.ReadRecord(record)["CD"];
+        Assert.Equal(ServerDiagnostics.Ok, check.Status);
+        if (takesNoFolder)
+        {
+            Assert.Equal(launchDir, ranIn);
+            Assert.Equal(
+                $"java runs in the launch folder itself, {launchDir}, from --launch-dir, which holds the jar that carries its classpath and " +
+                "takes no new folder, so a start makes the JVM no folder of its own: java writes its crash report, its compiler's replay " +
+                "file and what else it writes where it runs, a dump or a file a script names relatively, in the launch folder, and takes " +
+                "the temp folder of this server's environment. A --launch-dir this user can make a folder in" +
+                (launchLength is null ? "" : ", of at most 237 characters,") + " runs each JVM in a folder of its own",
+                check.Detail);
+        }
+        else
+        {
+            Assert.Equal(launchDir, Path.GetDirectoryName(ranIn));
+            Assert.Equal($"java runs in a folder of each JVM's own in {launchDir}, from --launch-dir, which holds the jar that carries its classpath", check.Detail);
+        }
+        Assert.Equal([jar], launch.EnumerateFileSystemInfos().Select(entry => entry.Name));
     }
 
     // The client refuses a path Ghidra cannot work from in words that name the path and where to move it: the check
