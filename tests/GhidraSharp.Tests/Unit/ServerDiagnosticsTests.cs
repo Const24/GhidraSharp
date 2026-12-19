@@ -275,6 +275,34 @@ public sealed class ServerDiagnosticsTests
         Assert.Equal((true, launch.Remedy), ServerDiagnostics.StartRefused(run.Options.ToServerOptions()));
     }
 
+    // Windows starts no process in a folder whose path passes 258 characters, and a JVM's own folder is 21 longer than the
+    // launch folder: under one of 238 characters or more a start runs java in the launch folder itself, where the check said
+    // a folder of the JVM's own, and a reader looked there for a dump in vain. The client's plan decides; the check follows it.
+    [Theory]
+    [InlineData(237, true)]
+    [InlineData(238, false)]
+    public void The_launch_check_says_java_runs_in_the_launch_folder_itself_where_a_JVM_s_own_folder_would_be_too_deep(int launchLength, bool runsInOwn)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
+        var run = new Scene { LaunchLength = launchLength };
+        var launchDir = run.Options.LaunchDir!;
+
+        var launch = run.Checks().Single(c => c.Name == "launch");
+
+        Assert.Equal(launchLength, launchDir.Length);
+        Assert.Equal(runsInOwn, GhidraServer.PlanLaunch(run.Options.ToServerOptions()).RunsInOwnFolder);
+        Assert.Equal(ServerDiagnostics.Ok, launch.Status);
+        Assert.Equal(
+            runsInOwn
+                ? $"java runs in a folder of each JVM's own in {launchDir}, from --launch-dir, which holds the jar that carries its classpath"
+                : $"java runs in the launch folder itself, {launchDir}, from --launch-dir, which holds the jar that carries its classpath: a " +
+                  "folder of a JVM's own there would pass the 258 characters Windows starts a process in, so the folder a start makes for " +
+                  "the JVM takes only its crash report and its compiler's replay file, and what else java writes where it runs, a dump or a " +
+                  "file a script names relatively, is in the launch folder. A --launch-dir of at most 237 characters runs each JVM in a " +
+                  "folder of its own",
+            launch.Detail);
+    }
+
     // The client refuses a path Ghidra cannot work from in words that name the path and where to move it: the check
     // passes them on, and the command line of a launch that is refused is not measured.
     [Fact]
@@ -580,6 +608,13 @@ public sealed class ServerDiagnosticsTests
         /// <summary>The argfile names the server by <c>folder/*</c>, the jars of a folder, and not by its class directories.</summary>
         public bool ServerJarsByWildcard { get; init; }
 
+        /// <summary>How long the launch folder's path is to be, or <c>null</c> for one just under the root.</summary>
+        public int? LaunchLength { get; init; }
+
+        private string Launch => LaunchLength is { } length
+            ? Path.Combine(_root, new string('l', length - _root.Length - "//launch".Length), "launch")
+            : Path.Combine(_root, "launch");
+
         private string Install => InstallLength is { } length
             ? Path.Combine(_root, new string('i', length - _root.Length - "//install".Length), "install")
             : Path.Combine(_root, InstallFolder, "install");
@@ -650,7 +685,7 @@ public sealed class ServerDiagnosticsTests
                     StoreDir = _blockedStore ?? Path.Combine(_root, "store"),
                     JournalDir = Path.Combine(_root, "journal"),
                     ArgFile = argFile,
-                    LaunchDir = _blockedLaunch ?? Path.Combine(_root, "launch"),
+                    LaunchDir = _blockedLaunch ?? Launch,
                     ServerDir = WithServerDir ? serverDir : null,
                     GhidraInstallDir = Install,
                     JavaExe = Java,

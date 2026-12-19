@@ -329,8 +329,8 @@ internal static class ServerDiagnostics
 
     // What a start settles before java runs, beyond the line: the paths Ghidra cannot work from, which the client
     // refuses in words that say what to move, and the launch folder, where the jar that carries the classpath has to be
-    // and each JVM's own folder, where java runs, is made (B55, B70). Asked as a start asks, so a jar missing from that
-    // folder is written here as it would be there.
+    // and each JVM's own folder, where java runs unless that folder would be too deep, is made (B55, B70). Asked as a start
+    // asks, so a jar missing from that folder is written here as it would be there.
     private static Check? Launch(GhidraServerOptions options)
     {
         const string name = "launch";
@@ -360,14 +360,32 @@ internal static class ServerDiagnostics
         var where = folder.Path is null
             ? "ghidrasharp-launch under the user's local application data"
             : $"{folder.Path}, {(string.IsNullOrWhiteSpace(options.LaunchDirectory) ? "the default under the user's local application data" : "from --launch-dir")}";
-        return folder.Problem is null
-            ? new Check(name, Ok, $"java runs in a folder of each JVM's own in {where}, which holds the jar that carries its classpath")
-            : new Check(name, Failed,
+        if (folder.Problem is not null)
+        {
+            return new Check(name, Failed,
                 $"A start keeps the jar that carries the classpath in {where}, and runs java in a folder of the JVM's own there, and cannot: " +
                 $"{folder.Problem.TrimEnd('.')}.",
                 "Point --launch-dir at a folder this user can write and no other user can" +
-                (OperatingSystem.IsWindows() ? ", with a path of at most 258 characters." : "."));
+                (OperatingSystem.IsWindows() ? $", with a path of at most {WindowsWorkingDirectoryLimit} characters." : "."));
+        }
+        return JvmFolderTooDeep(folder.Path!)
+            ? new Check(name, Ok,
+                $"java runs in the launch folder itself, {where}, which holds the jar that carries its classpath: a folder of a JVM's own " +
+                $"there would pass the {WindowsWorkingDirectoryLimit} characters Windows starts a process in, so the folder a start makes " +
+                "for the JVM takes only its crash report and its compiler's replay file, and what else java writes where it runs, a dump " +
+                "or a file a script names relatively, is in the launch folder. A --launch-dir of at most " +
+                $"{WindowsWorkingDirectoryLimit - JvmFolderOfItsLength.Length - 1} characters runs each JVM in a folder of its own")
+            : new Check(name, Ok, $"java runs in a folder of each JVM's own in {where}, which holds the jar that carries its classpath");
     }
+
+    // Windows starts no process in a folder whose path passes 258 characters, and a JVM's own folder is jvm- and 16 hex digits
+    // in the launch folder: where its path would pass that, java runs in the launch folder itself (B70). The client's rule,
+    // which ServerDiagnosticsTests holds this one to.
+    private const int WindowsWorkingDirectoryLimit = 258;
+    private const string JvmFolderOfItsLength = "jvm-0000000000000000";
+
+    private static bool JvmFolderTooDeep(string launchFolder) =>
+        OperatingSystem.IsWindows() && Path.Combine(launchFolder, JvmFolderOfItsLength).Length > WindowsWorkingDirectoryLimit;
 
     // Java on Windows reads its command line, and finds its own runtime, through the ANSI code page, and Windows takes a
     // line of 32,767 characters. A start keeps the jars of the server and of Ghidra off the line, in the manifest of a

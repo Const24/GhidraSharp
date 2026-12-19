@@ -145,10 +145,11 @@ A start keeps the small jar that carries the classpath in a folder of its own, `
 local application data. `--launch-dir` names another, for a user whose own cannot be written or lies deeper than
 the 258 characters Windows starts a process in, which the `launch` check says. Each JVM runs in a folder of its own
 there, `jvm-` and 16 hex digits, with its temp folder, `tmp`, in it, or in the launch folder itself where that folder
-would pass 258 characters or cannot be made. When the JVM is stopped the temp folder goes, and the JVM's folder too
-unless the JVM wrote something else there: a crash's `hs_err_pid` log and any dump it wrote, or a file a script wrote
-by a relative path. A script resolves a relative path where its JVM runs, to read or to write, one among the `args` of
-`run_script` included: hand a script full paths. A start removes the folders and jars there no start used for a week.
+would pass 258 characters, under a launch folder of 238 or more, which the `launch` check then says, or cannot be
+made. When the JVM is stopped the temp folder goes, and the JVM's folder too unless the JVM wrote something else
+there: a crash's `hs_err_pid` log and any dump it wrote, or a file a script wrote by a relative path. A script
+resolves a relative path where its JVM runs, to read or to write, one among the `args` of `run_script` included:
+hand a script full paths. A start removes the folders and jars there no start used for a week.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is
