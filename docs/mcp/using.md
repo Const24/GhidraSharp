@@ -146,7 +146,9 @@ local application data. `--launch-dir` names another, for a user whose own canno
 the 258 characters Windows starts a process in, which the `launch` check says. Each JVM runs in a folder of its own
 there, `jvm-` and 16 hex digits, with its temp folder, `tmp`, in it, or in the launch folder itself where that folder
 would pass 258 characters, under a launch folder of 238 or more, or cannot be made, which the `launch` check then
-says. When the JVM is stopped the temp folder goes, and the JVM's folder too unless the JVM wrote something else
+says. On Windows `tmp` takes a launch folder of at most 234 characters, past which java would not read its path
+whole: under a longer one, and with no folder of its own, a JVM takes the temp folder of the MCP server's
+environment. When the JVM is stopped the temp folder goes, and the JVM's folder too unless the JVM wrote something else
 there: a crash's `hs_err_pid` log and any dump it wrote, or a file a script wrote by a relative path. A script
 resolves a relative path where its JVM runs, to read or to write, one among the `args` of `run_script` included:
 hand a script full paths. A start removes the folders and jars there no start used for a week.

@@ -4,10 +4,10 @@ namespace Const24.GhidraSharp;
 
 /// <summary>
 /// A folder of one started JVM's own in the launch folder: where java runs, so that what a JVM writes where it runs, a crash
-/// report, a dump, a file an option names relatively, is no other JVM's; and its temp folder, <c>tmp</c> in it, through
-/// <c>TMP</c> and <c>TEMP</c>, so that what Ghidra keeps there is no other JVM's (B69, B70). The process that started the JVM
-/// holds a file in it open while the JVM may run, which is how a start that removes aged folders
-/// (<see cref="LaunchFolder.RemoveAged"/>) tells this one from a folder nothing ends any more.
+/// report, a dump, a file an option names relatively, is no other JVM's; and its temp folder, <c>tmp</c> in it where java reads
+/// that path whole (<see cref="TempPath"/>), through <c>TMP</c> and <c>TEMP</c>, so that what Ghidra keeps there is no other
+/// JVM's (B69, B70). The process that started the JVM holds a file in it open while the JVM may run, which is how a start that
+/// removes aged folders (<see cref="LaunchFolder.RemoveAged"/>) tells this one from a folder nothing ends any more.
 /// </summary>
 internal sealed class JvmFolder
 {

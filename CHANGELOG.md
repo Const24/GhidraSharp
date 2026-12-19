@@ -68,7 +68,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `Client`, or send full paths. ([B55, B70](docs/bridge/decisions.md))
 - **What a JVM writes where it runs stays in its folder, and its temp folder is in it.** A start hands java `tmp` in the JVM's
   folder as `TMP` and `TEMP`, so what the JVM, Ghidra or a script puts in the temp folder, which 0.7.x left in the one your
-  process has, is there, and goes when the `GhidraServer` is disposed, which now waits for the JVM to exit. What the JVM
+  process has, is there, and goes when the `GhidraServer` is disposed, which now waits for the JVM to exit. A JVM keeps your
+  process's temp folder where the launch folder takes no folder for it, and on Windows under a launch folder longer than 234
+  characters, which puts `tmp` past the 259 characters java reads of `TMP`. What the JVM
   writes in its folder stays there after the dispose, the folder with it: a crash's `hs_err_pid<pid>.log`, which the new
   `GhidraServerDiedException.CrashReport`, the exception's message and a start that fails on it name; the `.mdmp` dump a crash
   writes on Windows under `-XX:+CreateCoredumpOnCrash`; and a file an option or a script names relatively. A `-XX:ErrorFile`

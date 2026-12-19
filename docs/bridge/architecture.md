@@ -43,8 +43,9 @@ local application data or the one `LaunchDirectory` names, and java runs in a fo
 started server sends each file a request names by its full path, and the server's `main` writes the jar's
 classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B55, B70).
 The JVM's folder holds what it writes where it runs, a crash report among it, and its temp folder, `tmp`, through `TMP` and
-`TEMP`; the server's dispose removes the temp folder once the JVM has exited, and the folder unless the JVM left anything
-else there; a start removes the jars and folders no start has used for a week (B69, B70).
+`TEMP` where java reads that path whole, on Windows under a launch folder of at most 234 characters; the server's dispose
+removes the temp folder once the JVM has exited, and the folder unless the JVM left anything else there; a start removes the
+jars and folders no start has used for a week (B69, B70).
 
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`
