@@ -44,8 +44,7 @@ internal sealed class PlacedBench : IAsyncDisposable
 
     public string ProgramId { get; private set; } = "";
 
-    private SessionManager NewSessions() =>
-        new(2, _options(), _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+    private SessionManager NewSessions() => ToolBench.NewSessions(_options(), _store, Journal);
 
     /// <summary>Opens the image where the bench places it; <paramref name="open"/> states anything more an import takes.</summary>
     public async Task<object> OpenAsync(bool writable = true, string? seeds = null, Func<string, string, string, Task<object>>? open = null)

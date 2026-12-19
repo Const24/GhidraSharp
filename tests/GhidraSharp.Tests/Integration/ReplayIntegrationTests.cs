@@ -42,8 +42,7 @@ public sealed class ReplayIntegrationTests : IEngineGated
 
         public string ProgramId { get; private set; } = "";
 
-        private SessionManager NewSessions() =>
-            new(2, _options, _store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+        private SessionManager NewSessions() => ToolBench.NewSessions(_options, _store, Journal);
 
         public async Task<object> OpenAsync()
         {

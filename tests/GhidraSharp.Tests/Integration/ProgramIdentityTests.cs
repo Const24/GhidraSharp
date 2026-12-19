@@ -121,7 +121,7 @@ public sealed class ProgramIdentityTests : IEngineGated
             GhidraInstallDir = options.GhidraInstallDir,
         };
 
-        public SessionManager Sessions() => new(2, options, store, new DirectoryProgramResolver(dir), journal);
+        public SessionManager Sessions() => ToolBench.NewSessions(options, store, journal, resolver: new DirectoryProgramResolver(dir));
 
         // SH-2 "rts; nop" repeated, so the entry point is a function, and a byte apart so that each seed is its own binary.
         public string Image(byte seed)

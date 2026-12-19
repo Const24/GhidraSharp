@@ -33,7 +33,7 @@ internal static class JournalBench
     }
 
     internal static SessionManager Sessions(string root, string storeName, GhidraServerOptions options, MarkupJournal journal) =>
-        new(2, options, new PersistStore(Path.Combine(root, storeName)), new DirectoryProgramResolver(Path.GetTempPath()), journal);
+        ToolBench.NewSessions(options, new PersistStore(Path.Combine(root, storeName)), journal);
 
     internal static object? Field(object value, string name) =>
         value.GetType().GetProperty(name)?.GetValue(value);

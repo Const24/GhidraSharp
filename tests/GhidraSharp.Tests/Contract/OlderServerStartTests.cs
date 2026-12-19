@@ -96,7 +96,7 @@ public sealed class OlderServerStartTests
         public MarkupJournal Journal { get; }
 
         public SessionManager Sessions() =>
-            new(1, Options.ToServerOptions(), _store, new DirectoryProgramResolver(_root), Journal, environment: _ => null);
+            Integration.ToolBench.NewSessions(Options.ToServerOptions(), _store, Journal, maxOpen: 1, resolver: new DirectoryProgramResolver(_root), environment: _ => null);
 
         public IReadOnlyList<string> StoreFiles() => CachedProject.Files(Options.StoreDir);
     }

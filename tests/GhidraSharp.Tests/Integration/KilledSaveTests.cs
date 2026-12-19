@@ -34,7 +34,7 @@ public sealed class KilledSaveTests
             _sessions = NewSessions();
         }
 
-        private SessionManager NewSessions() => new(3, _options, _store, new DirectoryProgramResolver(Path.GetTempPath()), _journal);
+        private SessionManager NewSessions() => ToolBench.NewSessions(_options, _store, _journal, maxOpen: 3);
 
         public async Task<string> OpenWritableAsync() =>
             (string)ToolReply.Field(

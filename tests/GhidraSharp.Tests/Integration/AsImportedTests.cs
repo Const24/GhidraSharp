@@ -40,7 +40,7 @@ public sealed class AsImportedTests : IEngineGated
 
         public string Sha { get; }
 
-        private SessionManager NewSessions() => new(3, _options, Store, new DirectoryProgramResolver(Path.GetTempPath()), Journal);
+        private SessionManager NewSessions() => ToolBench.NewSessions(_options, Store, Journal, maxOpen: 3);
 
         public async Task<string> OpenWritableAsync() =>
             Id(await ProgramTools.OpenProgram(Sessions, Journal, Image, writable: true, X86Image.Language, X86Image.Base, ct: Ct));

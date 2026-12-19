@@ -46,8 +46,7 @@ public sealed class SecondImportTests : IEngineGated
 
         public string Sha { get; }
 
-        private SessionManager NewSessions() =>
-            new(2, _options, Store, new DirectoryProgramResolver(Path.GetTempPath()), Journal, client: () => Client);
+        private SessionManager NewSessions() => ToolBench.NewSessions(_options, Store, Journal, client: () => Client);
 
         public Task<object> OpenAsync(string? language, string? baseAddress = Sh2Image.Base, bool writable = false) =>
             ProgramTools.OpenProgram(Sessions, Journal, Image, writable, language, baseAddress, language is null ? null : Sh2Image.Base, ct: Ct);

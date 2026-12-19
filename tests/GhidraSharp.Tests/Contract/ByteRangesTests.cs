@@ -228,9 +228,9 @@ public sealed class ByteRangesTests : IDisposable
     public async Task Two_programs_on_one_program_slot_are_refused_by_the_number_of_slots()
     {
         using var journal = new Const24.GhidraSharp.Mcp.Markup.MarkupJournal(Path.Combine(_exports, "journal"));
-        await using var sessions = new Const24.GhidraSharp.Mcp.Session.SessionManager(
-            1, new GhidraServerOptions(), new Const24.GhidraSharp.Mcp.Session.PersistStore(Path.Combine(_exports, "store")),
-            new Const24.GhidraSharp.Mcp.Session.DirectoryProgramResolver(_exports), journal);
+        await using var sessions = Integration.ToolBench.NewSessions(
+            new GhidraServerOptions(), new Const24.GhidraSharp.Mcp.Session.PersistStore(Path.Combine(_exports, "store")), journal,
+            maxOpen: 1, resolver: new Const24.GhidraSharp.Mcp.Session.DirectoryProgramResolver(_exports));
 
         var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
             () => NavigationTools.CompareBytes(sessions, "prog_1", "0x1000", 16, "prog_2", ct: Ct));

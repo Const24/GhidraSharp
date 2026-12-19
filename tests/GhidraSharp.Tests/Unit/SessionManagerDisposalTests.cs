@@ -18,7 +18,8 @@ public sealed class SessionManagerDisposalTests : IDisposable
     }
 
     private SessionManager NewSessions() =>
-        new(1, new GhidraServerOptions(), new PersistStore(Path.Combine(_root, "store")), new DirectoryProgramResolver(_root), _journal);
+        Integration.ToolBench.NewSessions(
+            new GhidraServerOptions(), new PersistStore(Path.Combine(_root, "store")), _journal, maxOpen: 1, resolver: new DirectoryProgramResolver(_root));
 
     // The second dispose threw ObjectDisposedException on the gate the first had disposed, and in a bench whose take had
     // failed that exception took the failure's place.
