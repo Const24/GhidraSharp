@@ -96,7 +96,7 @@ cd server && ./gradlew test
 A test takes the server it starts from `TestEngine`, which checks what each needs by one `Prerequisite.Require` and says
 it in one message: `Real`, the source build on real Ghidra; `Stub`, that build for the stub engine; `Dist`, the installed
 dist; `ReleasedOlder`, 0.7.0's server. Its session manager comes from `ToolBench.NewSessions`, the one place a run can
-route the servers sessions start ([D255](docs/mcp/decisions.md)).
+route the servers sessions start, and `SessionFactoryTests` refuses one made elsewhere ([D255, D257](docs/mcp/decisions.md)).
 
 The suite runs in two parts ([D256](docs/mcp/decisions.md)). The classes that change the process's environment or folder, kill
 processes, hold locks or time what they start, or launch packages are the serial core, `[Collection(SerialCore.Name)]`, which runs

@@ -777,9 +777,9 @@ below says what an older server answers, it is one that reports this client's wi
   journal line holds it, so `replay_markup` does not put it back. ([D113, D119](docs/mcp/decisions.md))
 - **When a program's JVM dies, its caller is told.** After a death that took unsaved edits or script runs, the next call through
   its id fails once (see What you have to change), saying how many edits and script runs went, the exit code, the JVM's last
-  output and, where it left one, the full path of its crash report, and `open_program`, `close_program` and `list_programs`
-  (`jvm_deaths`, `last_jvm_death`) report it, the report as `crash_report`. A damaged project holding a program is moved to
-  `<store-dir>/quarantine/` rather than deleted, and reported until you take the folder away.
+  output and, where it left one, the full path of its crash report, which `close_program`'s reply names too; `open_program` and
+  `list_programs` (`jvm_deaths`, `last_jvm_death`) report it, the report as `crash_report`. A damaged project holding a program
+  is moved to `<store-dir>/quarantine/` rather than deleted, and reported until you take the folder away.
   ([D43, D44, D45, D50, D81, D251](docs/mcp/decisions.md))
 - **A program takes one write at a time,** so a line's place in the journal is the order the engine did things, and a cancel while
   waiting means the write never happens. ([D42](docs/mcp/decisions.md))
@@ -1355,8 +1355,11 @@ below says what an older server answers, it is one that reports this client's wi
   NUL inside a string literal had made git keep `ImportPlanIntegrationTests.cs` as binary, outside the line-ending rule; the
   literal now says `\0`, and the compiled string is the same.
 - The test suite keeps what it puts in the temp folder in one folder of its own, and removes it when it ends, with what the
-  servers and builds it starts put there: a run had left behind each `ghs_` folder a test made and did not remove.
-  ([D230, D231](docs/mcp/decisions.md))
+  servers and builds it starts put there: a run had left behind each `ghs_` folder a test made and did not remove. The servers
+  it starts keep their launch folder and, on Windows, Ghidra's cache in that folder too: a run had written jars into your own
+  launch folder and rewritten your Ghidra cache's map. ([D230, D231, D253](docs/mcp/decisions.md))
+- A test skipped for want of a prerequisite says what it lacks in one message for each server it starts, the source build,
+  the stub engine, the installed dist or 0.7.0's server, where nine wordings said it before. ([D255](docs/mcp/decisions.md))
 - `gradlew installDist` installs over its own last install. It refused every install after the first, because Gradle looks for
   a `bin/` folder, and this dist keeps its launchers at its root.
 - The integration tests refuse a server build that is not of the sources the tree holds, which they ran on before with

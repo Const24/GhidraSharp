@@ -6926,3 +6926,27 @@ the tools answer.
   parallel part took 23 min 10 s, where six of seven samples found three JVMs and 8 to 68% CPU, and the core the last
   14 min 32 s. The 276 tests of the core's 24 classes overlapped no other test, by the start and finish times of the
   xUnit report.
+
+## D257 — every session manager the tests make comes from `ToolBench.NewSessions`, as a test of the compiled tests holds
+
+**Accepted (amends D255's bullet "`ToolBench.NewSessions` builds every test's session manager", which was not so when it
+was written).** Eleven methods still made a session manager themselves: `PlacedBench`'s, whose benches serve
+`ContextRegisterIntegrationTests`, `PointedFunctionsIntegrationTests`, `StructBench`'s classes and the replay sweep;
+`JournalBench.Sessions`, which `CachedProjectTests`, `ClearDataTests` and the five journal classes take; the benches of
+`AsImportedTests`, `ImportPlanIntegrationTests`, `KilledSaveTests`, `ProgramIdentityTests`, `ReplayIntegrationTests` and
+`SecondImportTests`; and `OlderServerStartTests`', `ByteRangesTests`' and `SessionManagerDisposalTests`'. A change routed
+through the factory, as a kept bench's lease or a launch folder, reached none of their servers, and the maintainer guide's
+sentence that the factory is the one place a run routes them was false.
+
+- **Each takes it from the factory,** with the open count, the resolver, the environment and the client it had: the factory
+  needed nothing new.
+- **`SessionFactoryTests` reads the compiled tests** and refuses each method but `ToolBench.NewSessions` that constructs a
+  `SessionManager`, naming it. It reads the IL, not the source, because a target-typed `new(...)`, the form ten of the eleven
+  wrote, names no type there, and a lambda and an async method construct in the IL as any method does. It finds the
+  factory's own construction too, or fails, so a reader that saw nothing cannot pass.
+- An MCP server a test starts as a process makes its own session manager in that process, which no factory of the tests
+  reaches; D253 hands it the suite's launch folder by its arguments.
+- **What holds it:** `SessionFactoryTests`, red on the code before this naming the eleven, and red with `PlacedBench`'s own
+  construction put back, naming it alone. The 23 classes that build through those methods or read the test sources, run
+  as one command under the strict flag before this and after it, gave the same outcome to each of their 310 tests, 44 of
+  them skipped both times, each a row of the replay sweep, which runs only when asked (D216).
