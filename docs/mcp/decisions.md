@@ -7021,3 +7021,29 @@ another process made passes.
   made them 2.7 s after the home. Six first creations at once on a home given the folders pass, a smoke that fails
   without them only by chance. D253's cache test ends on the suite's cache map in place of its `ghidra` folder, which the
   fixture now makes: red with its JVM pointed away from the home, where the old end passed.
+
+## D260 — the replay sweep serves its rows from kept JVMs unless its switch says cold
+
+**Accepted (amends D232's sentences "then runs kept behind `GHIDRASHARP_REPLAY_SWEEP_SERVERS`, cold by default. Cold stays
+the default and the judge until the maintainer's word on kept as the sweep of record, which waits on a release check's
+comparison of a cold and a kept whole run" and its "Rejected: kept as the default now"; the record's `servers` field,
+`GHIDRASHARP_REPLAY_SWEEP_COMPARE` and `GHIDRASHARP_REPLAY_SWEEP_RETAKE` stand as they are).** The maintainer's word,
+2026-12-19, after rc.3's release check compared a cold and a kept whole sweep at fd544d56 and one sample seed on six
+benches: 5,432 rows in each, one differing, which was taken again three times cold and three times kept, all six clean,
+and ruled cold noise, D259's race; the cold run took 3 h 03 min and the kept one 1 h 04 min.
+
+- **`GHIDRASHARP_REPLAY_SWEEP_SERVERS` unset or empty serves kept,** as `kept` does; `cold` serves cold, and any other
+  value fails the whole sweep before a JVM starts, naming the variable and both values, as before. The reading is a
+  member that takes the variable's value and starts nothing, called at the whole sweep's entry alone: the named rows and
+  the guards pick their servers in code, and none reads the variable.
+- **A run stopped before this** ran cold with the variable unset. Resumed without `cold`, it is refused as cold there and
+  kept here, so a stopped cold run, whole or of a list, resumes with `GHIDRASHARP_REPLAY_SWEEP_SERVERS=cold`.
+- **The cold whole sweep and the comparison are called for again** by a change to the kept host or its stand-in, to the
+  record or its digest rules, or by a new Ghidra version.
+- **A landing that touches the switch checks it by a list run** of the 25 named rows in each mode, through
+  `GHIDRASHARP_REPLAY_SWEEP_LIST`; the whole sweep stays a release candidate's (D216).
+- **What holds it:** a record test of `ReplaySweepIntegrationTests`, which starts no JVM: unset and empty serve kept,
+  `cold` cold and `kept` kept, and other spellings are refused naming the variable and both values. Red on the old
+  default, where unset served cold, and with the refusal taken out. A list run of the 25 named rows with the variable
+  unset logged `servers kept` and took its 32 rows, partners among them, kept, beside 25 cold twins and the canaries;
+  with `cold` it logged `servers cold` and took the 32 rows cold. Neither broke a property.
