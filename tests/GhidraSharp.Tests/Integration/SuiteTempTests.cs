@@ -167,6 +167,26 @@ public sealed class SuiteTempTests
         Assert.True(File.Exists(CacheMap(home)), $"no {Path.GetRelativePath(home, CacheMap(home))} in {home}: the JVM kept its cache elsewhere");
     }
 
+    // Six benches of the replay sweep start at once on the suite's home, and their first creations met the race (D259). A
+    // smoke: without the folders it fails only by chance, which the test above does not leave to chance.
+    [Fact]
+    public async Task Six_first_project_creations_at_once_on_a_fresh_home_all_succeed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
+        var home = PreparedHome();
+
+        using var scope = new EnvVarScope("LOCALAPPDATA", home);
+        var failures = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Record.ExceptionAsync(async () =>
+        {
+            await using (await ToolBench.OpenAsync(X86Image.FiveFunctions(), writable: false))
+            {
+            }
+        }).AsTask()));
+
+        var failed = failures.OfType<Exception>().Select(failure => $"{failure.GetType().Name}: {failure.Message}").ToList();
+        Assert.True(failed.Count == 0, $"{failed.Count} of 6 first creations at once failed: {string.Join(" | ", failed)}");
+    }
+
     // Ghidra's own cache of unpacked archives, which it makes by a make that a folder another JVM made passes.
     private const string RaceSafeCache = "packed-db-cache";
 
