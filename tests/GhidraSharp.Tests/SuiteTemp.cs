@@ -5,7 +5,8 @@ namespace Const24.GhidraSharp.Tests;
 /// <summary>
 /// The suite's temp folder: one home made before the first test runs, which the temp variables then name, so what a test, the
 /// code under test or a server it starts puts in the temp folder lands in it, and the home goes when the suite ends (D230).
-/// The launch folder of a start that names none is in the home too, in place of the user's own, and Ghidra's cache (D253).
+/// The launch folder of a start that names none is in the home too, in place of the user's own, and Ghidra's cache (D253),
+/// whose two folders that JVMs starting at once race to make are in the home from its start (D259).
 /// </summary>
 public sealed class SuiteTemp : IDisposable
 {
@@ -21,6 +22,7 @@ public sealed class SuiteTemp : IDisposable
         _variablesBefore = Variables.ToDictionary(variable => variable, Environment.GetEnvironmentVariable);
         Machine = Path.GetTempPath();
         _home = Home = Directory.CreateTempSubdirectory("ghs_suite_").FullName;
+        PrepareGhidraCache(Home);
         foreach (var variable in Variables)
         {
             Environment.SetEnvironmentVariable(variable, Home);
@@ -50,6 +52,29 @@ public sealed class SuiteTemp : IDisposable
     /// <c>--launch-dir</c>, since the override does not reach another process, and <paramref name="rest"/>.
     /// </summary>
     internal static string[] McpServerArguments(string dll, params IEnumerable<string> rest) => [dll, "--launch-dir", LaunchFolder, .. rest];
+
+    /// <summary>
+    /// The folders of Ghidra's cache, under <c>LOCALAPPDATA</c>, that a JVM makes on its first import by a check and then a
+    /// make, which throws where another JVM made the folder in between (D259).
+    /// </summary>
+    internal static readonly string[] GhidraCacheFolders = [Path.Combine("ghidra", "fscache2"), Path.Combine("ghidra", "fscache2", "new")];
+
+    /// <summary>
+    /// Makes <see cref="GhidraCacheFolders"/> in <paramref name="home"/> on Windows, where Ghidra reads its cache folder from
+    /// <c>LOCALAPPDATA</c>, which names the home; Ghidra reads them, empty, as an empty cache. Elsewhere Ghidra keeps its
+    /// cache outside the home, and nothing is made (D259).
+    /// </summary>
+    internal static void PrepareGhidraCache(string home)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        foreach (var folder in GhidraCacheFolders)
+        {
+            Directory.CreateDirectory(Path.Combine(home, folder));
+        }
+    }
 
     public void Dispose()
     {
