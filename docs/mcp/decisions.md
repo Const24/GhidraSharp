@@ -6972,3 +6972,52 @@ with a rule denying the user new folders in the launch folder, `server_info` sti
   a start of a java that records where it runs, under a launch folder just below its root and one of 238 characters, and
   without the rule as a control; and the launch folder holds only the jar after each. Red on the code before this in both
   rows with the rule, on the check's words, after the start had run java in the launch folder.
+
+## D259 — the suite's home holds the two folders of Ghidra's cache that JVMs starting at once race to make
+
+**Accepted (amends D253's bullet "The fixture points `LOCALAPPDATA` at the home too"; D230 stands).** Since D253 a run of the
+suite starts with no Ghidra cache, as `LOCALAPPDATA` names its fresh home. A JVM builds Ghidra's file cache on its first
+import (`FileSystemService.java:155-173` in Ghidra 12.2's `Base`), and the cache's constructor makes its folder and the
+`new` folder in it by a check and then a make (`FileCache.java:87-89`):
+
+```java
+if ((!cacheDir.exists() && !cacheDir.mkdirs()) || (!newDir.exists() && !newDir.mkdirs())) {
+    throw new IOException("Unable to initialize cache dir " + cacheDir);
+}
+```
+
+`File.mkdirs` answers false for a folder that exists, so a JVM whose check finds no folder and whose make finds the one
+another JVM made in between throws, and its project's creation fails with `RuntimeException: Failed to init global cache
+<home>\ghidra\fscache2`, the error inside it naming the same folder. rc.3's release check at fd544d56 met it in its cold
+whole sweep: the first row, as six benches made their first projects at once on the empty home, was an error row in
+those words. Ghidra makes the `ghidra` folder above the two, and its `packed-db-cache` beside them, so that a folder
+another process made passes.
+
+- **Shown before the fix.** On Ghidra's own class: six threads that meet at a barrier and each construct the cache on one
+  fresh folder threw in the first round, five of the six, and in 199 of 200 rounds; twelve threw in 200 of 200. With the
+  two folders made first, none threw in 200 rounds of six or of twelve. Through the suite, without the folders, 91
+  rounds on fresh homes in 12 minutes, 54 of six first creations at once and 37 of twelve, all passed: between whole
+  JVMs the race is rare, which is why the guard below reads the folders rather than waiting for it to happen.
+- **The suite's fixture makes `ghidra\fscache2\new` in the home** as it makes the home, before any test runs, by
+  `SuiteTemp.PrepareGhidraCache`, which a test calls on a home of its own. Ghidra reads the two folders, made empty, as an
+  empty cache: it makes neither, finds no entry, and stamps its maintenance there as in folders of its own. Elsewhere than
+  on Windows Ghidra keeps its cache under `/var/tmp`, outside the home, and nothing is made.
+- **Why a kept run never met it:** before any bench starts it takes its canaries' cold references one at a time, and the
+  first of those JVMs made the folders alone. A kept run resumed with its references recorded takes none first, and could
+  have met it.
+- Rejected: a retry of a creation that fails so, which leaves the race standing; a first start alone before the others,
+  which costs every run a start and has to stand at every place servers start at once; and the cache folder named to
+  each JVM by Ghidra's `application.cachedir` property, which moves a duty into `TestEngine` and gives the cache another
+  shape than a machine where Ghidra has run holds.
+- The tests change alone: servers that a user starts at once on a machine where Ghidra never ran can meet the same
+  error, which a second try passes.
+- **What holds it:** `SuiteTempTests`. On a fresh home of its own given the two folders, after one JVM creates a project
+  there with analysis, the folders directly under the home's `ghidra` and under `fscache2` are those two and
+  `packed-db-cache`, any other failing the test by name, so that a folder a newer Ghidra makes there is read before it
+  can race; and `packed-db-cache\cache.map` stands, which only a JVM that kept its cache in that home writes, as six
+  homes listed whole showed. Red with `new` renamed in the list, naming the `new` Ghidra made; with `fscache2` renamed,
+  naming that; and with the JVM's `LOCALAPPDATA` pointed at another folder, on the missing cache map. The suite's home
+  holds the two folders within a second of its making, red with the fixture's call taken out, where a JVM opened first
+  made them 2.7 s after the home. Six first creations at once on a home given the folders pass, a smoke that fails
+  without them only by chance. D253's cache test ends on the suite's cache map in place of its `ghidra` folder, which the
+  fixture now makes: red with its JVM pointed away from the home, where the old end passed.

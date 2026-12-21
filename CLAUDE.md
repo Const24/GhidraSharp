@@ -114,7 +114,9 @@ A test takes a temporary folder the usual way, `Directory.CreateTempSubdirectory
 home of its own, which it removes when it ends, so what outlives a run, a report, goes to `SuiteTemp.Machine`
 ([D230](docs/mcp/decisions.md)). A start that names no launch folder runs its JVMs in `launch` in that home, and an MCP server a
 test starts as a process takes it as `--launch-dir` through `SuiteTemp.McpServerArguments`; on Windows the JVMs keep Ghidra's
-cache there too, through `LOCALAPPDATA` ([D253](docs/mcp/decisions.md)).
+cache there too, through `LOCALAPPDATA` ([D253](docs/mcp/decisions.md)), and the home holds from its start the two folders of
+that cache that JVMs starting at once race to make, which `SuiteTemp.PrepareGhidraCache` makes in a test's own home too
+([D259](docs/mcp/decisions.md)).
 
 `global.json` selects the Microsoft.Testing.Platform runner, so a filter that matches nothing exits 8
 rather than running the suite. Several `--filter-class` options in one `dotnet test` are an OR, so the classes a change
