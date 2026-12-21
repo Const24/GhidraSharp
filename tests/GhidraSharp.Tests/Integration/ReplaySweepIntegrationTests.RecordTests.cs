@@ -266,6 +266,20 @@ public sealed partial class ReplaySweepIntegrationTests
         Assert.Equal(records, await File.ReadAllTextAsync(stopped + RecordsSuffix, Ct));
     }
 
+    // The whole sweep's switch, read at its entry alone: unset or empty serves kept, the sweep of record (D260), and a value
+    // it does not know fails the run, so that a misspelled cold never runs kept.
+    [Fact]
+    public void The_switch_serves_kept_unless_it_says_cold_and_refuses_any_other_value()
+    {
+        Assert.Equal([KeptServers, KeptServers, ColdServers, KeptServers], new[] { null, "", ColdServers, KeptServers }.Select(ServersOf));
+
+        foreach (var other in new[] { "Cold", "KEPT", " cold", "warm" })
+        {
+            var refused = Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => ServersOf(other));
+            Assert.StartsWith($"{ServersVariable} takes {ColdServers} or {KeptServers}, not '{other}'", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
     // R8 T0 refuses its last call and leaves 0x20a0 otherwise than R8 alone does, so its P0 awaits R8, which is scheduled
     // ahead of the rest; given a stop, the run stops as R8 is taken.
     private static Func<Take, int, Halves, Task<Outcome>> Stopping(CancellationTokenSource? stop) => (take, order, _) =>

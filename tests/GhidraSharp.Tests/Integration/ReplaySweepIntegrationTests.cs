@@ -345,9 +345,8 @@ public sealed partial class ReplaySweepIntegrationTests
         // A list is named by its sequences, so that a resumed run takes the same one wherever the file lies.
         var header = string.Join('\t', $"seed {seed}", $"commit {Commit()}", $"list {(listed is null ? "none" : Hash(string.Join('\n', listed)))}");
         KeptRules? kept = null;
-        if (Environment.GetEnvironmentVariable(ServersVariable) is { Length: > 0 } servers && servers != ColdServers)
+        if (ServersOf(Environment.GetEnvironmentVariable(ServersVariable)) == KeptServers)
         {
-            Assert.True(servers == KeptServers, $"{ServersVariable} takes {ColdServers} or {KeptServers}, not '{servers}'");
             var tierOf = population.GroupBy(row => row.Sequence, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Tier, StringComparer.Ordinal);
             takes.AddRange(Twinned([.. population.Select(row => row.Sequence)], orderSeed ?? seed).Select(sequence => new Take(sequence, TwinRole, tierOf[sequence])));
             var heap = Number("GHIDRASHARP_REPLAY_SWEEP_KEPT_HEAP_MB", KeptHeapMb);

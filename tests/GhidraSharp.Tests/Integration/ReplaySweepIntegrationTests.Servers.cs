@@ -17,6 +17,14 @@ public sealed partial class ReplaySweepIntegrationTests
     private const string RetakeRole = "retake";
     private const string HistoryRole = "history";
 
+    // The servers the whole sweep serves its rows from, by its switch's value: kept where it is unset or empty, the sweep of
+    // record by the maintainer's word (D260), and cold where it says so. Any other value fails the run before a JVM starts.
+    private static string ServersOf(string? value)
+    {
+        Assert.True(value is null or "" or ColdServers or KeptServers, $"{ServersVariable} takes {ColdServers} or {KeptServers}, not '{value}'");
+        return value == ColdServers ? ColdServers : KeptServers;
+    }
+
     // The canary pair a fresh kept pair takes first, and the one taken again before a planned recycle.
     private static readonly string[] CanaryPair = ["R8 T0 I8", "T0"];
     private const string Canary = "T0";
