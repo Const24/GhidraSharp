@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Protocol;
 using Google.Protobuf.Reflection;
 using Grpc.Core;
@@ -179,6 +180,21 @@ public sealed class WireRevisionTests
         var now = (GhidraClient.WireRevision, WireHash(GhidrasharpReflection.Descriptor));
 
         Assert.True(now == (2, "b70e1c5af2392305568f64c05fabe737514983cd199c7e7632b6e4819e3829d1"), $"What is sent changed, or the revision did, and the pair is now {now}.");
+    }
+
+    // The changelog told whoever writes a server or a test double to answer wire revision 1 after the revision went to 2, and
+    // a double written by it is refused every call. The newest sentence is the first, as the file runs newest first.
+    [Fact]
+    public void The_changelog_names_the_revision_a_server_s_Ping_must_answer()
+    {
+        var root = RepoLayout.Root;
+        Prerequisite.Require(root is not null, "needs this checkout's docs, beside the source this test was built from");
+        var said = Regex.Match(
+            File.ReadAllText(Path.Combine(root!, "CHANGELOG.md")),
+            @"`wire_revision`\s+in\s+`PingReply`\*\*\s+to\s+at\s+least\s+`GhidraClient\.WireRevision`,\s+which\s+is\s+(\d+)\s+in\s+this\s+release");
+        Assert.True(said.Success, "CHANGELOG.md has no sentence on the wire_revision a server's PingReply must set, and the number it is in this release");
+
+        Assert.Equal(GhidraClient.WireRevision.ToString(System.Globalization.CultureInfo.InvariantCulture), said.Groups[1].Value);
     }
 
     [Fact]

@@ -115,7 +115,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   asks nothing more. A client from `GhidraServer.StartAsync` has asked already, under `StartupTimeout`.
   ([B52](docs/bridge/decisions.md))
 - **A custom server or test double that answers `Ping` must set `wire_revision` in `PingReply`** to at least
-  `GhidraClient.WireRevision`, which is 1 in this release, or every other call is refused. ([B52](docs/bridge/decisions.md))
+  `GhidraClient.WireRevision`, which is 2 in this release, or every other call is refused. ([B52](docs/bridge/decisions.md))
 - **Function counts mean the functions the program defines.** `ProgramInfo.FunctionCount` and `FunctionsBeforeAnalysis`, and
   `BinaryExtractSummary.FunctionCount`, leave out imported functions, so they equal `ListFunctionsAsync().Count`. To get the old
   number, add the imports with `IsFunction` set. `ListFunctionsAsync`, those counts and `DecompileManyAsync(all: true)` also
