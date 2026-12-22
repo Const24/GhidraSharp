@@ -7055,3 +7055,82 @@ and ruled cold noise, D259's race; the cold run took 3 h 03 min and the kept one
   unset logged `servers kept`, and its records hold 28 rows kept, the 25 and 3 partners, and 4 P0 records, beside 25
   cold twins, 12 kept canaries and the canaries' 2 cold references; with `cold` it logged `servers cold`, and its records
   hold the same 28 rows cold and 4 P0 records. Neither broke a property.
+
+## D261 — a replay takes a name Ghidra computes for what it is, and a refused pin of a name is a row
+
+**Proposed (amends D86's paragraph "A default name can hold the address's space", whose rule knew no name but `FUN_` and
+the line's own address, and D84's bullet "A rename to the name a symbol already has now sets its source to
+`USER_DEFINED`", for a name of source `DEFAULT`).** `define_function` journals the name that stands after the call,
+whatever the caller gave. Of a stub that only jumps away Ghidra makes a thunk, and a thunk nobody named has no name of its
+own: Ghidra computes one from its target at each read and stores none, `thunk_FUN_` and the target's address while the
+target has no name either, and the target's name once it has one, with source `DEFAULT` both times
+(`FunctionSymbol.doGetName` in Ghidra 12.2's `SoftwareModeling`). The fold took such a name for one the caller gave. A wet
+replay found it standing, wrote it again to make it the caller's, and Ghidra refused that: "Can't change between DEFAULT
+and non-default symbol". That write stood in no `try`, so the pass ended there and nothing after the line was replayed, on
+a program that had lost nothing as on one whose JVM was killed with edits behind that line, while the dry run called the
+line `existing`. A field report.
+
+- **A default function name behind `thunk_` is no stated name, whatever address it holds.** Nothing is then wanted of the
+  line but its function: one that stands is `existing`, and a missing one is made with no name. The address in the name is
+  the target's, which the line does not give, so it is not compared with the line's as D86 compares that of a `FUN_` name;
+  the form is asked for whole instead, `FUN_`, the address's space where Ghidra prints one, and hex digits, four at least,
+  as Ghidra prints no address in fewer. `thunk_main` and `thunk_FUN_add` stay names somebody gave.
+- **A name of source `DEFAULT` that equals the journal's is `existing` and is not written.** That is a stub of a function
+  that has a name, or of an import, whose name the line holds: the program computes it, and there is nothing to pin.
+- **A stub whose target was renamed since its line is `existing` too.** The line holds the name the target had then, and
+  the stub reads the one it has now. Where the line is a `define_function`, the standing name's source is `DEFAULT`, the
+  function forwards to a target and the journal holds the line's name as an earlier name of that target, nothing is
+  written. Without it the pass gave the stub its target's old name as the caller's own, counted that `applied` with no row,
+  and the stub no longer followed its target.
+- **Elsewhere the write that pins a name stays, and a refusal of it is a `failed` row** of reason `rejected_name` with the
+  server's words in `detail`, after which the pass goes on, as at the other write of a name. A server that died still ends
+  the pass.
+- **What `define_function` journals stays as it was.** The journals in use hold such lines, so the fold needs the rule
+  whatever a later build writes.
+- **Rejected: a `DEFAULT` source alone as `existing` on a `define_function` line.** A function a line gave a name, which
+  analysis finds again as `FUN_` on a rebuilt project, has that source too, and gets its name back.
+
+## D262 — a copy's `prior_markup` counts what a save reached after the copy was taken
+
+**Proposed (amends D167's bullet "A copy's `prior_markup` is worded against the program it was taken of", and D197's
+"Not held" wording for edits made after the taking).** A copy's note counted the edits with no save after them as what the
+copy does not hold. The journal is the project's, so once the holder saved, that count was zero, while the copy, taken
+before the save, still lacked every one of them. An `open_program` with `snapshot: true` of a program whose snapshot is
+open returns that same copy, so a reader who opened it again to see the holder's work read old markup under a note that no
+longer said it was behind. A field report.
+
+- **The copy is told by the time it was taken, `taken_at`.** An edit, a script run or a run of `analyze` is in the copy if
+  the first `save` line after it, before any `writable_open`, is at that time or before it: a `save` line is written once
+  the save is on disk, so a save whose line stands by then is in the copy.
+- **A save under way as the copy was taken, and a `save` line with no readable time, count as not in the copy.** The copy
+  can hold the first, where its files landed before the copy and its line after. The note may so call held work lacking,
+  and never lacking work held.
+- **One line of the note counts what was saved since, the three kinds together,** and says how a newer copy is had:
+  `close_program` and another open for a snapshot, another open for a separate copy. It stands only where the count is
+  above zero, and not on a copy as imported, whose note says that none of it is in the copy.
+- **"No process held the project as the copy was taken, so they are gone" is said only of edits made by then.** One made
+  after it is another process's that opened the project since, and takes the wording of a holder that could not be told.
+- **Known limit: the two times are two clocks' where the holder runs on another machine,** as in D158.
+- **Rejected: the journal's length at the taking in place of its time.** The copying starts again when a save falls into
+  it, and a length read before the first try is then older than the copy.
+- **Rejected: a snapshot that is open taken again at the next open.** The open would end the copy under whoever reads it,
+  and its `program_id` would mean another program from one call to the next.
+
+## D263 — over a volatile range the decompiled C can still leave out a read and shorten a mask
+
+**Proposed (adds to D204, whose two shapes stand).** The texts on `volatile` said that the decompiler then keeps every read
+of the range and every write to it. D204 measured two shapes, a loop that waits on a register and a write from a function
+that never returns, and the sentence went past them. A field report on SuperH code showed two where the C says less than the
+code does.
+
+- **A read whose value the code does not use is absent from the C, with no warning.** On a peripheral a read alone can
+  change the device, as where a status register has to be read before it is cleared, and there the C shows the clearing
+  alone.
+- **A mask can be printed as its lowest bit.** `x & M`, with `M` loaded from memory and the result written to a volatile
+  byte, was printed as `x & 1` for each odd `M` tried and as `0` for each even one. Ghidra's `DecompInterface` called with
+  no server between prints the same.
+- **The texts say what holds:** no value is assumed there, so a loop waiting on a register keeps its body and the code after
+  it, an unused read can be absent, and the sequence of accesses, and a mask's value, are taken from `listing`. None says
+  that writes stay, but for the shape D204's test holds.
+- **Rejected: a warning in `decompile`'s reply where a function reads a volatile range.** It would stand on every function
+  that touches a register, whether the C left anything out or not.
