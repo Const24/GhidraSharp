@@ -466,7 +466,7 @@ internal sealed partial class MarkupReplay(
 
         var standing = ReplayRule.Of(primary.Name, wanted, edit.HeldEarlier, primary.Source == Placeholder);
         // Ghidra computes such a name on each read and stores none, so there is nothing to pin, and it refuses to (D261).
-        if (primary.Source == Placeholder && (standing == Standing.Existing || await FollowsARenamedTargetAsync(edit, place, wanted).ConfigureAwait(false)))
+        if (primary.Source == Placeholder && (standing == Standing.Existing || await IsTheLineOfAThunkAsync(edit, place).ConfigureAwait(false)))
         {
             Count(Existing, edit);
             return;
@@ -532,18 +532,11 @@ internal sealed partial class MarkupReplay(
         Count(row is null ? Applied : Conflict, edit, row);
     }
 
-    // A stub reads the name its target has now, and its own line holds the one the target had then: written, that name would
-    // stand on the stub as the caller's, and the stub would follow its target no more.
-    private async Task<bool> FollowsARenamedTargetAsync(FoldedEdit edit, string place, string wanted)
-    {
-        if (edit.Kind != MarkupEntry.DefineFunctionKind)
-        {
-            return false;
-        }
-        var stub = await _client.GetFunctionAtAsync(place, includeCallers: false, ct).ConfigureAwait(false);
-        return AddressForm.Normalize(stub.ThunkTargetEntry) is { } target
-            && fold.Edits.Any(named => named.Kind == MarkupEntry.RenameKind && named.Address == target && named.HeldEarlier.Contains(wanted));
-    }
+    // define_function keeps no caller's name on a stub that only jumps away, so the name its line holds is one Ghidra computed
+    // then, whatever the stub reads now: written, it would stand there as the caller's, and the stub follow its target no more.
+    private async Task<bool> IsTheLineOfAThunkAsync(FoldedEdit edit, string place) =>
+        edit.Kind == MarkupEntry.DefineFunctionKind
+        && (await _client.GetFunctionAtAsync(place, includeCallers: false, ct).ConfigureAwait(false)).ThunkTargetEntry is not null;
 
     // Fresh analysis found no symbol here, and the name is still worth having. A function name recorded as replaced
     // says a function stood here, which a label cannot bring back: that is a seed for the next import.

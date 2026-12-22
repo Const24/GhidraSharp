@@ -968,9 +968,11 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(1, Count(second, "existing", "rename"));
     }
 
-    // FingerprintCases' stub at 0x2030 only jumps to 0x2040, so define_function makes a thunk of it, and a function of what
-    // it jumps to where none stands. The thunk's name is Ghidra's, read from the target each time, and its line holds it.
+    // FingerprintCases' stub at 0x2030 only jumps to 0x2040, and the one at 0x2078 only to that stub, so define_function
+    // makes a thunk of each, and a function of what it jumps to where none stands. A thunk's name is Ghidra's, read from the
+    // target each time, and its line holds it.
     private const string Stub = "0x2030";
+    private const string StubOfTheStub = "0x2078";
     private const string JumpedTo = "0x2040";
 
     // The first pass makes the stub and its target again. The second met the name Ghidra computes: standing as the line had
@@ -1025,14 +1027,18 @@ public sealed class ReplayIntegrationTests : IEngineGated
     }
 
     // The stub reads the name its target has now, and its line the one the target had then: written, the old name stood on
-    // the stub as the caller's, the pass counted it applied with no row, and the stub followed its target no more (D261).
-    [Fact]
-    public async Task A_stub_whose_target_was_renamed_since_its_line_is_existing_and_goes_on_reading_the_new_name()
+    // the stub as the caller's, the pass counted it applied with no row, and the stub followed its target no more. A stub of
+    // the stub reads the same name through it (D261).
+    [Theory]
+    [InlineData(Stub)]
+    [InlineData(StubOfTheStub)]
+    public async Task A_stub_whose_target_was_renamed_since_its_line_is_existing_and_goes_on_reading_the_new_name(string stub)
     {
         await using var bench = new Bench(Sh2Image.FingerprintCases());
         await bench.OpenAsync();
         await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "jumped_to", Ct);
-        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Stub, ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, stub, ct: Ct);
+        Assert.Equal(("jumped_to", "DEFAULT"), await bench.PrimaryAsync(stub));
         await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "renamed_since", Ct);
         await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
 
@@ -1040,7 +1046,47 @@ public sealed class ReplayIntegrationTests : IEngineGated
         var wet = await bench.ReplayAsync(dryRun: false);
 
         const string AllExisting = "existing define_function 2, rename 1";
-        Assert.Equal((AllExisting, AllExisting, ("renamed_since", "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(Stub)));
+        Assert.Equal((AllExisting, AllExisting, ("renamed_since", "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(stub)));
+    }
+
+    // The journal has no line of what a script did, so nothing in it says that the target ever had another name than its own
+    // line gives. The target is the conflict, and the stub reads whichever name the caller keeps there (D261).
+    [Theory]
+    [InlineData("keep_program", "by_a_script")]
+    [InlineData("keep_journal", "jumped_to")]
+    public async Task A_stub_whose_target_a_script_renamed_is_existing_and_reads_the_name_the_target_is_left_with(string onConflict, string kept)
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "jumped_to", Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Stub, ct: Ct);
+        await bench.RunScriptDirectlyAsync("RenameTheTarget", "getFunctionAt(toAddr(0x2040)).setName(\"by_a_script\", SourceType.USER_DEFINED);");
+        Assert.Equal(("by_a_script", "DEFAULT"), await bench.PrimaryAsync(Stub));
+
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var wet = await bench.ReplayAsync(dryRun: false, onConflict);
+
+        const string TheTargetAlone = "existing define_function 1; conflict define_function 1; row conflict define_function at 2040: value_differs";
+        Assert.Equal((TheTargetAlone, TheTargetAlone, (kept, "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(Stub)));
+    }
+
+    // A function that is no stub has a name of source DEFAULT too, where analysis found it again and nobody named it: taken for
+    // the program's own as a stub's is, it kept Ghidra's name, and the one its line gave was lost with an existing (D261).
+    [Fact]
+    public async Task A_function_that_is_no_stub_gets_the_name_its_line_gave_where_it_stands_under_Ghidras_own()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, "island", Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.DefineFunctionAsync(Sh2Image.Island, ct: Ct));
+        Assert.Equal(("FUN_00002040", "DEFAULT"), await bench.PrimaryAsync(Sh2Image.Island));
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        const string Named = "applied define_function 1";
+        Assert.Equal((Named, Named, ("island", "USER_DEFINED")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(Sh2Image.Island)));
     }
 
     [Fact]

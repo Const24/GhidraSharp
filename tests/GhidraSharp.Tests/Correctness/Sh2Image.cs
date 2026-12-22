@@ -115,8 +115,8 @@ internal static class Sh2Image
 
     /// <summary>
     /// Code to fingerprint, of which analysis from the entry reaches only the entry: pairs alike in everything, alike but
-    /// for a constant and alike but for where they sit, a stub that jumps away, one falling into the next, one cut short
-    /// and a body in two ranges.
+    /// for a constant and alike but for where they sit, a stub that jumps away and one that jumps to it, one falling into the
+    /// next, one cut short and a body in two ranges.
     /// </summary>
     public static byte[] FingerprintCases()
     {
@@ -145,6 +145,7 @@ internal static class Sh2Image
         Words(0x60, 0x8B06, 0x000B, 0x0009);            // bf 0x2070; rts; nop
         Words(0x66, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF);
         Words(0x70, 0xE006, 0x000B, 0x0009);            // where the bf lands: mov #6,r0; rts; nop
+        Words(0x78, 0xAFDA, 0x0009);                    // bra 0x2030, the stub above; nop
         return image;
     }
 
