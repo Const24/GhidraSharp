@@ -533,7 +533,8 @@ internal sealed partial class MarkupReplay(
     }
 
     // define_function keeps no caller's name on a stub that only jumps away, so the name its line holds is one Ghidra computed
-    // then, whatever the stub reads now: written, it would stand there as the caller's, and the stub follow its target no more.
+    // then, or a label's that stood there. The first, written, would stand there as the caller's, and the stub follow its
+    // target no more; a label's name comes back by its rename line alone.
     private async Task<bool> IsTheLineOfAThunkAsync(FoldedEdit edit, string place) =>
         edit.Kind == MarkupEntry.DefineFunctionKind
         && (await _client.GetFunctionAtAsync(place, includeCallers: false, ct).ConfigureAwait(false)).ThunkTargetEntry is not null;

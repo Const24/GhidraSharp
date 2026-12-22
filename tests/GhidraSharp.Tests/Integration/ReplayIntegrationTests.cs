@@ -1006,7 +1006,8 @@ public sealed class ReplayIntegrationTests : IEngineGated
     }
 
     // Where the target had a name when the stub was made, the line holds that name, which looks like one a caller gave. Its
-    // source says whose it is, and with the write refused, only a row and not the pass goes with it (D261).
+    // source says whose it is: the line is existing, the name stays Ghidra's, and the pass goes on to what no save reached
+    // (D261).
     [Fact]
     public async Task A_stub_reading_its_targets_name_is_existing_and_what_was_never_saved_comes_back()
     {
