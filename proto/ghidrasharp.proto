@@ -1127,8 +1127,8 @@ message MemoryRange {
   optional uint64 file_offset = 4;
   string permissions = 5;          // some of "rwx", in that order, and never defaulted
 
-  // The bytes change without the program writing them, as a peripheral register's do. The decompiler then keeps
-  // every read of the range and every write to it, where it would fold two reads into one.
+  // The bytes change without the program writing them, as a peripheral register's do. The decompiler then assumes no
+  // value there, so a loop waiting on a register keeps its body. A read whose value is unused can still be absent.
   bool volatile = 6;
 }
 
