@@ -1385,7 +1385,7 @@ below says what an older server answers, it is one that reports this client's wi
   It was met once, by six servers starting at once, and not in 91 rounds since of six or twelve at once.
   ([D259](docs/mcp/decisions.md))
 - **Over a `volatile` range the decompiled C can leave out a read and shorten a mask.** A read whose value the code
-  does not use is absent from the C with no warning, and `x & M`, with `M` loaded from memory and the result written
+  does not use can be absent from the C with no warning, and `x & M`, with `M` loaded from memory and the result written
   to a volatile byte, was seen printed as `x & 1` or as `0`. Both are Ghidra's decompiler, seen on SuperH code;
   `listing` shows every access and the mask. ([D263](docs/mcp/decisions.md))
 - **`replay_markup` gives no row for an applied line that replaces a saved value.** Where the journal's last word on
