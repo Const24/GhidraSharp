@@ -1373,6 +1373,15 @@ below says what an older server answers, it is one that reports this client's wi
   that change the process's environment, kill processes, hold locks or launch packages, which runs alone: the whole suite took
   38 minutes where it took 70 one test at a time. `--parallel none` still runs it so. ([D256](docs/mcp/decisions.md))
 
+### Known issues
+
+- **Servers started at the same moment on a machine where Ghidra has never run can fail their first project.** Ghidra makes
+  the folders of its cache on a server's first import, and a server that loses the race to another fails it with
+  `CreateProject failed: RuntimeException: Failed to init global cache <cache>\fscache2`, where `<cache>` is Ghidra's cache
+  folder, `%LOCALAPPDATA%\ghidra` on Windows. A second start passes, as the folder then exists. 0.7.0 behaves the same.
+  It was met once, by six servers starting at once, and not in 91 rounds since of six or twelve at once.
+  ([D259](docs/mcp/decisions.md))
+
 ## 0.7.0 — 2026-08-04
 
 ### You have to change five calls
