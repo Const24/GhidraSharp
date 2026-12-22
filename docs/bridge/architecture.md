@@ -4,6 +4,8 @@ How the C# client, the wire contract and the Java server fit together. Present t
 edited in place and its history is in git. *Why* any of it is shaped this way is in
 [`decisions.md`](decisions.md); the MCP server built on top has its own pair in [`../mcp/`](../mcp/).
 
+Last checked whole against the code at 0.8.0's close, 2026-12-22.
+
 ## The shape
 
 Ghidra is a Java application. Everything worth having — the loaders, the analyzers, the decompiler,
@@ -19,17 +21,24 @@ puts a typed .NET API in front of it.
                               └── GhidraEngine        the Ghidra-facing interface
                                     └── GhidraLibraryEngine   the real one
 
+Interceptors sit on both sides of the wire. The client's, outermost first: `MissingOrStaleServerInterceptor`, which turns
+the statuses whose raw form misleads into what to do; `ServerCallWatch`, on a client `GhidraServer` started; and
+`WireRevisionGate`, next to the transport. The order matters: the watch reads the transport's own status before it turns
+into advice to start a server, and a `Ping` the gate could not get answered fails the call that waited on it as that
+call's own failure would. The server's one, `LinkageFailureInterceptor`, wraps the service, so a Ghidra jar missing or of
+another version reaches the client named, where gRPC alone answers a bare `UNKNOWN`.
+
 `proto/ghidrasharp.proto` is the single source of truth for that boundary: both sides generate from
 it, and a field's documentation lives there rather than being written twice and drifting.
 
 ## The three seams, and what each is for
 
-**`GhidraClient`** is the public .NET surface. It owns no process and no state beyond the channel —
-`FromChannel` connects to a server someone else runs. Everything it returns is an immutable record
-from `Model.*.cs`, so a caller can hold, compare and serialize results without thinking about the wire.
-It is the layer that turns Ghidra's vocabulary into one a .NET caller expects: addresses are hex
-strings everywhere (B7), a truncated result carries its own flag (B6), and "nobody asked" is null
-while "genuinely none" is empty (B8).
+**`GhidraClient`** is the public .NET surface. It owns no process. It holds the channel and the wire gate's answer, and
+a client `GhidraServer` started also sends each file by its full path and watches its calls for that process, which a
+client from `Connect` or `FromChannel`, to a server someone else runs, does not. Everything it returns is an immutable
+record from `Model.*.cs`, so a caller can hold, compare and serialize results without thinking about the wire. It is the
+layer that turns Ghidra's vocabulary into one a .NET caller expects: addresses are hex strings everywhere (B7), a
+truncated result carries its own flag (B6), and "nobody asked" is null while "genuinely none" is empty (B8).
 
 **`GhidraServer`** owns a process. It launches the JVM two ways — a distribution folder
 (`ServerDirectory`, what the server package and the MCP tool carry) or a `@argfile` from the `writeServerArgs` Gradle task
@@ -105,8 +114,9 @@ with nothing written (B29).
 ## Transport and process model
 
 The server binds **loopback only**. It is unauthenticated and exposes `RunScript` — arbitrary
-GhidraScript — plus file and memory access, so it must never be reachable off the host. The port
-defaults to 50080 and `GhidraServer` normally picks a free one per process.
+GhidraScript — plus file and memory access, so it must never be reachable off the host. It listens on port 50080
+unless `GHIDRASHARP_PORT` names another. `GhidraServer` passes the port its options name, or 0, on which the JVM takes any free
+port and prints it, and the start reads the port from that line of the JVM's own output (B24).
 
 Messages are capped at 256 MiB inbound. Large reads are paged rather than streamed in one message:
 `ReadBytes` answers from at most 1 MiB per request and the client stitches, asking until the caller's
@@ -124,7 +134,7 @@ that found none there. A caller's own `PingAsync` is under no such limit, and it
 start asks as it ends, so `GhidraServer.StartAsync` refuses such a server itself (B52).
 
 Cancellation is a .NET `OperationCanceledException`, not an `RpcException` — set on the channel
-`Connect` builds, and documented as the caller's job for a channel they supply (B2). The interceptor
+`Connect` builds, and documented as the caller's job for a channel they supply (B2). `MissingOrStaleServerInterceptor`
 translates only the statuses whose raw form misleads; everything else keeps its status code. A client that
 `GhidraServer` started asks its process first, so a server that died says that, with its exit code, last output and the crash
 report it left, which `GhidraServer.CrashReport` gives too (B21, B69, D251).
@@ -144,13 +154,14 @@ complete result (B5).
 A failed item, whether a binary, a function or a symbol, is a row in `<stem>.failures.tsv`. The decompile sweep is read
 against the function list, so a function it never answered for has a row just as one it refused does (B28).
 
-A binary's files are named by the SHA-256 of its bytes, which is also its key in a store and its program id in the MCP
-server, and `index.tsv` joins that to the paths it was given under (B47). `AnalysisStore` is that store: analyzed
-projects by content hash, with the lock that makes one import of a new binary and the repair after a killed one. The
-MCP server's `PersistStore` derives from it and the batch caches into it, so each opens what the other saved (B46).
-`CodeFingerprint` is shared the same way: the batch's `<stem>.functions.tsv` and the MCP server's `function_fingerprints`
-are one computation and one file format (B48). One run at a time writes into an output folder, and a second is
-refused (B51).
+A binary's files are named by the SHA-256 of its bytes, which is also its key in a store for its first import, a later
+import's key adding a dash and its tag, and the source of its program id in the MCP server, `prog_` and the first
+sixteen hex digits (D52, D123); `index.tsv` joins the hash to the paths it was given under (B47). `AnalysisStore` is
+that store: analyzed projects by content hash, with the lock that makes one import of a new binary and the repair after
+a killed one. The MCP server's `PersistStore` derives from it and the batch caches into it, so each opens what the other
+saved (B46). `CodeFingerprint` is shared the same way: the batch's `<stem>.functions.tsv` and the MCP server's
+`function_fingerprints` are one computation and one file format (B48). One run at a time writes into an output folder,
+and a second is refused (B51).
 
 `ProcessJob` attaches spawned JVMs to a Windows job object so they die with the parent instead of
 outliving a crashed run (D9 covers the same ground from the MCP side).

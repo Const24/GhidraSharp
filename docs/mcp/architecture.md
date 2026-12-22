@@ -4,6 +4,8 @@ How the agent-facing server is built. Present tense; this file is edited in plac
 in git. *Why* any of it is shaped this way is in [`decisions.md`](decisions.md); the client and Java
 server it sits on have their own pair in [`../bridge/`](../bridge/).
 
+Last checked whole against the code at 0.8.0's close, 2026-12-22.
+
 ## What it is
 
 A stdio MCP server. An agent gets 53 tools over one binary at a time, 54 with `run_script` enabled, keeps a `program_id` across
@@ -16,6 +18,9 @@ the whole conversation, and never sees a JVM, a project directory or a port.
                               └── MarkupJournal  append-only log of what happened to a program
                                     │
                                     └── GhidraServer + GhidraClient (the bridge)
+
+The drawing is who serves whom, not a rule: `Tools/`, `Session/` and `Markup/` use each other today, and nothing holds
+their layering.
 
 stdout carries the protocol framing, so **every** log line goes to stderr. A stray `Console.Write`
 corrupts the session. So `Program.cs` writes to stdout only for `--help` and `--version`, which exit before the
@@ -33,12 +38,14 @@ durable handle onto a scarce process.
   as a sha and nothing else, because that value lands in filesystem paths and a model can be steered
   into passing a path fragment by the very binary it is reading.
 - An import's order is fixed, and all of it happens inside one call, so the cached project does not depend on what was called later: rebase,
-  raw execute bits, memory plan, reading the pointer tables, entry decode, code seeds, decoding where the pointers
-  lead, analyzer options, analysis, reading the options back, function seeds highest first, functions where the
-  pointers lead highest first, save (D85, D128).
+  raw execute bits, memory plan, context register values, reading the pointer tables, entry decode, code seeds, decoding
+  where the pointers lead, analyzer options, analysis, reading the options back, function seeds highest first, functions
+  where the pointers lead highest first, save (D85, D128, D212).
 - The first open of an uncached binary imports and analyzes it, which takes minutes and blocks. That
   work happens **outside** the manager's gate, so it never blocks a read on another program; only the
-  registration at the end retakes the gate.
+  registration at the end retakes the gate. Every call that wants the program meanwhile joins that one import, as it
+  joins the resume of a JVM let go, a `SharedStart`, and the work stops only once the last of them has left, since a
+  host's tool timeout reaches this server as a cancel (D82).
 - `MaxOpen` bounds resident JVMs (~1.1 GB each). Over that, the least-recently-used session is
   **suspended**, not closed: its `program_id` stays valid and the next call through it pays a few
   seconds to bring the JVM back. A `program_id` an agent wrote down hours ago still works (D14). It comes from the binary's content, so one
@@ -52,9 +59,10 @@ durable handle onto a scarce process.
   work that call is refused once, saying what went and where its crash report is kept. An open or a close takes that report
   in its reply (D44, D251).
 - A JVM that answers nothing for `--call-limit-seconds` while a call waits on it is killed, and the path above follows. Any
-  answer restarts the count and a cancel does not. A script or a run of `analyze` first in line has no limit: nothing is counted while
-  one is the oldest call waiting, and it is sent only once an ordinary call has been answered (D47, D51, D138). A read a
-  script overtook does not end the script, because the limit asks first (B27).
+  answer restarts the count and a cancel does not. Nothing is counted while the oldest call waiting is a script, an
+  import, a run of analysis, an open, a decompile sweep, a language list or a `Ping`, whose length says nothing of the
+  engine's health (`ServerCallWatch.NoLimit`). A script and a run of `analyze` are sent only once an ordinary call has
+  been answered (D47, D51, D138). A read a script overtook does not end the script, because the limit asks first (B27).
 - A write, a save or a script takes the session's one turn before it goes to the engine, and keeps it until
   its line is down (D42). A script keeps it until it really ends, whether or not its caller is still there.
 - The host stops when the transport ends, because stopping it is what cancels the calls still running.
@@ -196,8 +204,9 @@ project (D129). That outcome is `ok`, `error`, or `caller_left`, which says only
 nothing stops the script. A save writes `save_attempt` before as well, because a missing `save` line does not merely
 omit: it reads as those edits being gone.
 
-`SessionManager` writes the import line, before the marker that makes the project count, `jvm_death` and
-`writable_open`; the tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
+`SessionManager` writes the import line, before the marker that makes the project count, `quarantine`, `jvm_death` and
+`writable_open`; `MarkupReplay` writes the lines of what a replay displaced, an edit's and a replaced layout's; the tools
+write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
 for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never sent. The RPC that
 writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
 does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and an append waits out a
@@ -209,19 +218,21 @@ Composed where composition saves the agent a turn, not mapped 1:1 onto the clien
 
 Every tool declares all four MCP hints, because a hint left out reaches a host as the protocol's default, which is
 destructive, not idempotent and open world (D159). A tool is `ReadOnly` when a call of it writes nothing on its own
-account, at its worst over its options. Such a read can still make the server write its record of an open made earlier: a read of a
-program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the project and, for a
-program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for a JVM found dead.
-Four that a caller might take for reads are not `ReadOnly`: `decompile_all` and `function_fingerprints` write a file
-under the export folder (D146), `read_bytes` writes one there when given `toFile` (D180), and `server_info` creates the
-store and journal folders where they are missing and writes and deletes a probe file in each, so a host that calls only
-read-only tools in some mode does not call it there. Those four and `open_program` are not `Destructive`: an export
-replaces no file, and deletes only what the three tools that export wrote more than seven days before, in the folders
-a program_id names, any program's (D169, D174, D196). The markup tools, `save_program`, `close_program` and
-`run_script` are `Destructive`. A call with the same arguments again changes nothing more in a program or its project
-for every tool but `open_program`, `analyze` and `run_script`, which are not `Idempotent`; a repeated export writes one
-more file. `run_script` alone is `OpenWorld`: every other tool reaches this machine's files and a JVM on loopback and
-nothing else.
+account, at its worst over its options. Such a read can still make the server write its record of an open made earlier:
+a read of a program whose JVM was suspended or found dead starts one, which rewrites the holder marker beside the
+project and, for a program opened writable, appends a `writable_open` line to its journal, after a `jvm_death` line for
+a JVM found dead. Four that a caller might take for reads are not `ReadOnly`: `decompile_all` and
+`function_fingerprints` write a file under the export folder (D146), `read_bytes` writes one there when given `toFile`
+(D180), and `server_info` creates the store and journal folders where they are missing and writes and deletes a probe
+file in each, and in the launch folder writes the jar that carries java's classpath where it is missing and makes and
+removes a JVM's folder, as a start does (D258), so a host that calls only read-only tools in some mode does not call it
+there. The startup report runs the same checks, so every start of this server writes there too. Those four and
+`open_program` are not `Destructive`: an export replaces no file, and deletes only what the three tools that export
+wrote more than seven days before, in the folders a program_id names, any program's (D169, D174, D196). The markup tools
+but `markup_history`, which only reads, `save_program`, `close_program` and `run_script` are `Destructive`. A call with
+the same arguments again changes nothing more in a program or its project for every tool but `open_program`, `analyze`
+and `run_script`, which are not `Idempotent`; a repeated export writes one more file. `run_script` alone is `OpenWorld`:
+every other tool reaches this machine's files and a JVM on loopback and nothing else.
 
 The tools, by group:
 
@@ -237,12 +248,13 @@ The tools, by group:
   `set_type`, `clear_data`, `markup_history`, `replay_markup`, `transfer_markup`
 - **Gated**: `run_script`
 
-Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is
-expressed in the return value instead: a truncated list says so, a paginated one carries its window,
-"nobody asked" is distinguishable from "genuinely none", and a mutation says what it replaced. A cap
-has a continuation or names what it left out, a reply that stopped early says why, and a value nobody
-observed is absent rather than 0 or empty (D31). An empty reply whose emptiness could mislead carries `absence`, saying
-what the address is or what was searched (D60, D61).
+Output shape is the discipline (D13). Anything a caller would otherwise have to *remember* is expressed in the return
+value instead: a truncated list says so, a paginated one carries its window, "nobody asked" is distinguishable from
+"genuinely none", and a mutation says what it replaced. A cap has a continuation or names what it left out, a reply that
+stopped early says why, and a value nobody observed is absent rather than 0 or empty (D31). An empty reply whose
+emptiness could mislead carries `absence`, saying what the address is or what was searched (D60, D61). `Payload/` holds
+what shapes a reply: a page and its cursor (`Paginate`), a long text cut at a line (`Truncate`), and rows and the lists
+beside them cut by their size as JSON where a count does not bound them (`SizeCut`, D131).
 
 A function count has one meaning in every reply (D36): the functions this program defines, the set
 `list_functions` lists. Imported functions are always counted apart.
