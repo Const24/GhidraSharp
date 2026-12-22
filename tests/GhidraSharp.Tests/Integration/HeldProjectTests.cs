@@ -125,6 +125,45 @@ public sealed class HeldProjectTests
             StringComparison.Ordinal);
     }
 
+    // The journal is the project's, so the holder's save cleared the count of edits with no save after them, while the copy,
+    // taken before that save, still lacked them: opened again, it read as holding all there was (D262).
+    [Fact]
+    public async Task A_snapshot_opened_again_counts_what_its_holder_saved_since_and_a_newer_one_holds_it()
+    {
+        await using var two = await TwoServers.StartAsync("ghs_held_since_");
+        var opened = await ProgramTools.OpenProgram(two.Holder, two.HolderJournal, two.Image, true, X86Image.Language, X86Image.Base, ct: Ct);
+        var id = (string)ToolReply.Field(opened, "program_id")!;
+        Task RenameAsync(string address, string name) => AnnotationTools.Rename(two.Holder, two.HolderJournal, id, "0x" + address, name, Ct);
+        Task<object> SnapshotAsync() => ProgramTools.OpenProgram(two.Other, two.OtherJournal, two.Image, snapshot: true, ct: Ct);
+        static string Note(object reply) => (string)ToolReply.Field(ToolReply.Field(reply, "prior_markup")!, "note")!;
+        static object? TakenAt(object reply) => ToolReply.Field(ToolReply.Field(reply, "snapshot")!, "taken_at");
+        const string SavedSince = "Edits, script runs and analyses saved after this copy was taken, which it does not hold: ";
+
+        await RenameAsync(X86Image.Entry, "saved_before");
+        await AnnotationTools.SaveProgram(two.Holder, two.HolderJournal, id, Ct);
+        await RenameAsync(X86Image.ReturnsOne, "unsaved_at_the_taking");
+        var first = await SnapshotAsync();
+        await RenameAsync(X86Image.ReturnsTwo, "made_after_it");
+        await AnnotationTools.SaveProgram(two.Holder, two.HolderJournal, id, Ct);
+        await RenameAsync(X86Image.LoadsFirstGlobal, "never_saved");
+        var again = await SnapshotAsync();
+
+        Assert.DoesNotContain(SavedSince, Note(first), StringComparison.Ordinal);
+        Assert.Equal(TakenAt(first), TakenAt(again));
+        Assert.Contains(SavedSince + "2. For a newer copy, close_program this and open_program with snapshot:true again.", Note(again), StringComparison.Ordinal);
+        Assert.Contains($"while list_programs there shows unsaved_changes on '{id}': 1.", Note(again), StringComparison.Ordinal);
+
+        await ProgramTools.CloseProgram(two.Other, id, ct: Ct);
+        var newer = await SnapshotAsync();
+
+        Assert.DoesNotContain(SavedSince, Note(newer), StringComparison.Ordinal);
+        using var lease = await two.Other.LeaseAsync(id, Ct);
+        var names = (await lease.Session.Client.ListFunctionsAsync(false, Ct)).Select(function => function.Name).ToList();
+        Assert.Contains("unsaved_at_the_taking", names);
+        Assert.Contains("made_after_it", names);
+        Assert.DoesNotContain("never_saved", names);
+    }
+
     // A snapshot is taken whoever holds the project, nobody too, and the note sent its reader to a holder that did not
     // exist for an edit that went with the JVM it was made in.
     [Fact]

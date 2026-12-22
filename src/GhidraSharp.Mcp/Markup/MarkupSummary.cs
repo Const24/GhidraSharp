@@ -63,6 +63,7 @@ internal sealed record MarkupSummary(
     /// </summary>
     /// <param name="ParentId">The program_id of the program the copy was taken of.</param>
     /// <param name="AsImported">The copy is of the program as its import left it, rather than as last saved.</param>
+    /// <param name="TakenUtc">When the copy was taken: what a save reached after that is not in it.</param>
     /// <param name="Snapshot">
     /// The copy is a snapshot, under the program_id the project would have here: on this server that id is the copy, so
     /// what lives in a session can live only in a process that holds the project.
@@ -71,7 +72,7 @@ internal sealed record MarkupSummary(
     /// For a snapshot, whether another process held the project as the copy was taken; <c>null</c> where that could not
     /// be told.
     /// </param>
-    internal sealed record CopyOf(string ParentId, bool AsImported, bool Snapshot = false, bool? HeldByAnotherProcess = null);
+    internal sealed record CopyOf(string ParentId, bool AsImported, DateTime TakenUtc, bool Snapshot = false, bool? HeldByAnotherProcess = null);
 
     /// <summary>What the journal alone says.</summary>
     internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries) => Of(entries, null, []);
@@ -85,6 +86,9 @@ internal sealed record MarkupSummary(
     {
         int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0, otherFormBeforeImport = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
+        // Script runs and analyses with no save after them yet; what a save reached since the copy was taken, which it
+        // lacks; and how many of unsaved, and of carriedByAttempt, are edits made since then.
+        int unsavedRuns = 0, savedSinceCopy = 0, unsavedSinceCopy = 0, carriedSinceCopy = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
         List<PersistStore.QuarantinedEntry> quarantined = [];
@@ -122,35 +126,39 @@ internal sealed record MarkupSummary(
                 else
                 {
                     unsaved++;
+                    unsavedSinceCopy += SinceCopy(entry) ? 1 : 0;
                 }
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
             {
                 scripts++;
+                unsavedRuns++;
                 sinceImport++;
                 last = entry.Timestamp;
             }
             else if (entry.Kind == MarkupEntry.AnalyzeKind)
             {
                 analyses++;
+                unsavedRuns++;
                 sinceImport++;
                 last = entry.Timestamp;
             }
             else if (entry.Kind == MarkupEntry.SaveAttemptKind)
             {
                 carriedByAttempt = unsaved;
+                carriedSinceCopy = unsavedSinceCopy;
             }
             else if (entry.Kind == MarkupEntry.SaveKind)
             {
-                unsaved = 0;
-                carriedByAttempt = 0;
+                // The line is written once the save is on disk, so one no later than the copy is of a save the copy holds.
+                savedSinceCopy += SinceCopy(entry) ? unsaved + unsavedRuns : 0;
+                StartUnsaved();
             }
             else if (entry.Kind == MarkupEntry.WritableOpenKind)
             {
                 saveUnknown += carriedByAttempt;
                 lost += unsaved - carriedByAttempt;
-                unsaved = 0;
-                carriedByAttempt = 0;
+                StartUnsaved();
             }
             else if (entry.Kind == MarkupEntry.QuarantineKind)
             {
@@ -167,6 +175,7 @@ internal sealed record MarkupSummary(
                     + (entry.Detail("onConflict") == "keep_journal" ? entry.DetailCount("conflicts") : 0);
                 replayed += wrote;
                 unsaved += wrote;
+                unsavedSinceCopy += SinceCopy(entry) ? wrote : 0;
                 sinceImport++;
                 last = entry.Timestamp;
                 // A pass that completed left those edits in this project, or in the row that said why not; one cut off may have left any of them out.
@@ -187,6 +196,7 @@ internal sealed record MarkupSummary(
         }
         saveUnknown += carriedByAttempt;
         unsaved -= carriedByAttempt;
+        unsavedSinceCopy -= carriedSinceCopy;
 
         // Named by folder, as the store's base may be spelled otherwise than when the line was written.
         var named = quarantined.Select(q => Path.GetFileName(q.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -195,7 +205,7 @@ internal sealed record MarkupSummary(
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
             edits, scripts, last, unsaved, lost, saveUnknown, beforeImport, replayed, fresh, damaged, quarantined,
-            Describe(edits, format1Edits, otherFormEdits, otherFormBeforeImport, scripts, analyses, unsaved, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
+            Describe(edits, format1Edits, otherFormEdits, otherFormBeforeImport, scripts, analyses, unsaved, unsavedSinceCopy, savedSinceCopy, lost, saveUnknown, beforeImport, replayCutOff, replayed, fresh, damaged, quarantined.Count, unrecorded, copy),
             analyses,
             unrecorded);
 
@@ -209,11 +219,23 @@ internal sealed record MarkupSummary(
             replayCutOff = false;
             replayed = 0;
             sinceImport = 0;
-            unsaved = 0;
-            carriedByAttempt = 0;
+            StartUnsaved();
+            savedSinceCopy = 0;
             lost = 0;
             saveUnknown = 0;
         }
+
+        void StartUnsaved()
+        {
+            unsaved = 0;
+            carriedByAttempt = 0;
+            unsavedRuns = 0;
+            unsavedSinceCopy = 0;
+            carriedSinceCopy = 0;
+        }
+
+        // A line with no readable time counts as written since: the note may call held work lacking, and never the reverse.
+        bool SinceCopy(MarkupEntry entry) => copy is not null && !(TimeOf(entry.Timestamp) <= copy.TakenUtc);
     }
 
     // The store's import, where no import line here is it: a batch run's, or one into an entry another process healed, or
@@ -248,7 +270,7 @@ internal sealed record MarkupSummary(
             : null;
 
     private static string Describe(
-        int edits, int format1Edits, int otherFormEdits, int otherFormBeforeImport, int scripts, int analyses, int unsaved, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
+        int edits, int format1Edits, int otherFormEdits, int otherFormBeforeImport, int scripts, int analyses, int unsaved, int unsavedSinceCopy, int savedSinceCopy, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
         int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
@@ -314,7 +336,21 @@ internal sealed record MarkupSummary(
         {
             Count(note, "Edits replay_markup wrote into this project", replayed);
         }
-        if (unsaved > 0)
+        if (savedSinceCopy > 0 && copy is { AsImported: false })
+        {
+            Count(note, "Edits, script runs and analyses saved after this copy was taken, which it does not hold", savedSinceCopy);
+            note.Append(copy.Snapshot
+                ? " For a newer copy, close_program this and open_program with snapshot:true again."
+                : " open_program with separateCopy:true takes a newer one.");
+        }
+        // Unsaved with nobody holding the project, an edit is in no process: this server's own session would have been
+        // returned in place of a copy. One made since is in the process that opened the project after the copy was taken.
+        var gone = copy is { Snapshot: true, HeldByAnotherProcess: false } ? unsaved - unsavedSinceCopy : 0;
+        if (gone > 0)
+        {
+            Count(note, "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone", gone);
+        }
+        if (unsaved > gone)
         {
             Count(
                 note,
@@ -322,14 +358,10 @@ internal sealed record MarkupSummary(
                     ? "Edits with no save after them, gone unless list_programs shows unsaved_changes on this program"
                     : !copy.Snapshot
                         ? $"Edits with no save after them, which this copy does not hold: they are alive only while list_programs shows unsaved_changes on '{copy.ParentId}'"
-                        : copy.HeldByAnotherProcess switch
-                        {
-                            true => $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
-                            // No process holds them, and this server's own session would have been returned in place of a copy.
-                            false => "Edits with no save after them, which this copy does not hold: no process held the project as the copy was taken, so they are gone",
-                            null => $"Edits with no save after them, which this copy does not hold: they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
-                        },
-                unsaved);
+                        : copy.HeldByAnotherProcess == true
+                            ? $"Edits with no save after them, which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on '{copy.ParentId}'"
+                            : $"Edits with no save after them, which this copy does not hold: they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on '{copy.ParentId}'",
+                unsaved - gone);
         }
         if (lost > 0)
         {

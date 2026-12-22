@@ -228,6 +228,7 @@ public sealed class ProgramTools
                 ? new MarkupSummary.CopyOf(
                     ProgramSession.IdFor(s.StoreKey),
                     readAs.AsImported,
+                    readAs.TakenUtc,
                     // A snapshot has the program_id the project would; separateCopy and asImported take one of their own.
                     Snapshot: s.ProgramId == ProgramSession.IdFor(s.StoreKey),
                     HeldByAnotherProcess: readAs.HeldByAnotherProcess)

@@ -97,8 +97,8 @@ public sealed class MarkupSummaryTests
         IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename")];
 
         var onProgram = MarkupSummary.Of(entries, null, []).Note;
-        var onCopy = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false)).Note;
-        var asImported = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: true)).Note;
+        var onCopy = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Start)).Note;
+        var asImported = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: true, Start)).Note;
 
         Assert.Contains("gone unless list_programs shows unsaved_changes on this program: 1.", onProgram, StringComparison.Ordinal);
         Assert.DoesNotContain("on this program", onCopy, StringComparison.Ordinal);
@@ -112,7 +112,7 @@ public sealed class MarkupSummaryTests
 
         // A snapshot has its parent's own program_id, so list_programs on that id here is the copy: the edit lives in the
         // process holding the project.
-        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: true)).Note;
+        var snapshot = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Start, Snapshot: true, HeldByAnotherProcess: true)).Note;
         Assert.Contains(
             "which this copy does not hold: they are alive only in the process that holds the project, while list_programs there shows unsaved_changes on 'prog_parent': 1.",
             snapshot,
@@ -125,10 +125,10 @@ public sealed class MarkupSummaryTests
     [Fact]
     public void A_snapshot_no_process_held_says_its_unsaved_edit_is_gone_and_one_it_could_not_tell_says_if()
     {
-        IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename")];
+        IReadOnlyList<MarkupEntry> entries = [Line("import"), Line("writable_open"), Edit("rename", ts: Minute(0))];
 
-        var unheld = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true, HeldByAnotherProcess: false)).Note;
-        var untold = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Snapshot: true)).Note;
+        var unheld = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Start, Snapshot: true, HeldByAnotherProcess: false)).Note;
+        var untold = MarkupSummary.Of(entries, null, [], new MarkupSummary.CopyOf("prog_parent", AsImported: false, Start, Snapshot: true)).Note;
 
         Assert.Contains("a copy of its project as last saved, which no process held open as it was taken", unheld, StringComparison.Ordinal);
         Assert.Contains(
@@ -305,25 +305,100 @@ public sealed class MarkupSummaryTests
 
     private static JsonElement Text(string text) => JsonSerializer.SerializeToElement(text);
 
-    // A journal written as "kind@minute" words, and "import@minute=minute" for an import line that says when its record was
-    // written; with the store's record of its entry's import, made that many minutes in, or none.
+    // A journal written as "kind@minute" words, "kind@?" for a line whose time no reader can read, and "import@minute=minute"
+    // for an import line that says when its record was written. A "replay" is one that wrote one edit.
+    private static List<MarkupEntry> Timed(string journal) =>
+        [.. journal.Split(' ').Select(word =>
+        {
+            var (kind, when) = (word[..word.IndexOf('@')], word[(word.IndexOf('@') + 1)..]);
+            var (written, importedAt) = when.Split('=') is [var w, var a] ? (w, a) : (when, null);
+            return new MarkupEntry
+            {
+                Version = 2,
+                Timestamp = written == "?" ? "no time" : Minute(double.Parse(written, CultureInfo.InvariantCulture)),
+                Kind = kind,
+                Actor = "agent",
+                Details = kind == "replay"
+                    ? new() { ["applied"] = JsonSerializer.SerializeToElement(1) }
+                    : importedAt is null ? null : new() { ["imported_at"] = Text(Minute(double.Parse(importedAt, CultureInfo.InvariantCulture))) },
+            };
+        })];
+
+    // Such a journal, with the store's record of its entry's import, made that many minutes in, or none.
     private static MarkupSummary Summary(string journal, double? storeImportedAt) =>
         MarkupSummary.Of(
-            [.. journal.Split(' ').Select(word =>
-            {
-                var (kind, when) = (word[..word.IndexOf('@')], word[(word.IndexOf('@') + 1)..]);
-                var (written, importedAt) = when.Split('=') is [var w, var a] ? (w, a) : (when, null);
-                return new MarkupEntry
-                {
-                    Version = 2,
-                    Timestamp = Minute(double.Parse(written, CultureInfo.InvariantCulture)),
-                    Kind = kind,
-                    Actor = "agent",
-                    Details = importedAt is null ? null : new() { ["imported_at"] = Text(Minute(double.Parse(importedAt, CultureInfo.InvariantCulture))) },
-                };
-            })],
+            Timed(journal),
             storeImportedAt is { } at ? new AnalysisStore.ImportProvenance(Start.AddMinutes(at), "GhidraSharp BatchExtractor", 1, Start, "host") : null,
             []);
+
+    private const double Taken = 2;
+
+    private static string NoteOnCopy(string journal, bool snapshot = true, bool asImported = false, bool? held = true) =>
+        MarkupSummary.Of(Timed(journal), null, [], new MarkupSummary.CopyOf("prog_parent", asImported, Start.AddMinutes(Taken), snapshot, held)).Note;
+
+    private const string SavedSince = "Edits, script runs and analyses saved after this copy was taken, which it does not hold: ";
+
+    // The journal is the project's, and a save in it says nothing of a copy taken before: the count of edits with no save
+    // after them went to nothing at the holder's save, and with it the one word that the copy lacked them (D262). Each copy
+    // here is taken at minute 2.
+    [Theory]
+    [InlineData("rename@1 save@3", 1)]
+    // The line follows the save to disk, so one written at the very time of the copy is of a save the copy holds.
+    [InlineData("rename@1 save@2", 0)]
+    [InlineData("rename@1 save@1.5 comment@1.7 save@3 bookmark@4 save@5", 2)]
+    [InlineData("run_script@1 script_result@1 save@3", 1)]
+    [InlineData("analyze@1 save@3", 1)]
+    [InlineData("replay@1 save@3", 1)]
+    // Under way as the copy was taken, and with no time to read: either may be in the copy, and is not called so.
+    [InlineData("rename@1 save_attempt@1.9 save@2.1", 1)]
+    [InlineData("rename@1 save@?", 1)]
+    // Gone with the JVM that made them, or with the project an import replaced: a newer copy would hold them no more.
+    [InlineData("rename@1 run_script@1 writable_open@2.5 save@3", 0)]
+    [InlineData("rename@1 save@3 import@4", 0)]
+    public void A_copy_counts_what_a_save_reached_after_it_was_taken(string journal, int since)
+    {
+        var note = NoteOnCopy(journal);
+
+        if (since == 0)
+        {
+            Assert.DoesNotContain(SavedSince, note, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains($"{SavedSince}{since}. For a newer copy, close_program this and open_program with snapshot:true again.", note, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void A_separate_copy_says_how_a_newer_one_is_taken_and_one_as_imported_counts_nothing_saved_since()
+    {
+        const string Journal = "rename@1 save@3";
+
+        Assert.Contains(SavedSince + "1. open_program with separateCopy:true takes a newer one.", NoteOnCopy(Journal, snapshot: false, held: null), StringComparison.Ordinal);
+        Assert.DoesNotContain(SavedSince, NoteOnCopy(Journal, snapshot: false, asImported: true, held: null), StringComparison.Ordinal);
+    }
+
+    // Nobody held the project as the copy was taken, so what was unsaved then is gone. An edit from after it is another
+    // process's, which opened the project since, and it was called gone while that process held it (D262).
+    [Theory]
+    [InlineData("rename@1", 1, 0)]
+    [InlineData("rename@2", 1, 0)]
+    [InlineData("rename@3", 0, 1)]
+    [InlineData("rename@1 comment@3 bookmark@4", 1, 2)]
+    [InlineData("rename@1 replay@3", 1, 1)]
+    [InlineData("rename@?", 0, 1)]
+    // What a save on its way carried is counted as unknown, and in neither.
+    [InlineData("rename@1 comment@3 save_attempt@3 bookmark@4", 0, 1)]
+    public void An_edit_made_after_a_copy_nobody_held_the_project_for_is_not_called_gone(string journal, int gone, int perhapsAlive)
+    {
+        var note = NoteOnCopy(journal, held: false);
+
+        const string Gone = "no process held the project as the copy was taken, so they are gone: ";
+        const string PerhapsAlive = "they are alive only in a process that holds the project, if one does, while list_programs there shows unsaved_changes on 'prog_parent': ";
+        Assert.Equal(gone > 0, note.Contains($"{Gone}{gone}.", StringComparison.Ordinal));
+        Assert.Equal(perhapsAlive > 0, note.Contains($"{PerhapsAlive}{perhapsAlive}.", StringComparison.Ordinal));
+        Assert.Equal((gone > 0, perhapsAlive > 0), (note.Contains(Gone, StringComparison.Ordinal), note.Contains(PerhapsAlive, StringComparison.Ordinal)));
+    }
 
     [Theory]
     // A batch healed the entry, or imported it into a store wiped or an entry moved out by hand, and wrote no line here.
