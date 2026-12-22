@@ -10,9 +10,9 @@ Miss a layer and it either does not compile or silently does nothing in the test
 1. `proto/ghidrasharp.proto`: the rpc and its request and reply messages. Any change to what is sent, a field
    added to an existing message too, raises the wire revision by one in `WireRevisionGate.Revision` and in
    `server/src/main/resources/wire-revision`, and pins the new pair in `WireRevisionTests`, whose failure
-   prints it; the changelog's sentence on `PingReply`'s `wire_revision` takes the new number, which
-   `WireRevisionTests` holds too. Without the bump a released older server takes the new request and drops
-   what it does not know.
+   prints it; the changelog's section of the release in progress gives the new number in its sentence on
+   `PingReply`'s `wire_revision`, a published section staying as it is, which `WireRevisionTests` holds too.
+   Without the bump a released older server takes the new request and drops what it does not know.
    A revision no release has published yet, as one raised for the release in progress, stays as it is: no
    released client or server speaks it, so the change goes inside it, and only the pair is pinned again, once
    for each step that changes the proto, to the proto as the step leaves it.
