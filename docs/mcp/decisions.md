@@ -7077,11 +7077,14 @@ line `existing`. A field report.
   as Ghidra prints no address in fewer. `thunk_main` and `thunk_FUN_add` stay names somebody gave.
 - **A name of source `DEFAULT` that equals the journal's is `existing` and is not written.** That is a stub of a function
   that has a name, or of an import, whose name the line holds: the program computes it, and there is nothing to pin.
-- **A stub whose target was renamed since its line is `existing` too.** The line holds the name the target had then, and
-  the stub reads the one it has now. Where the line is a `define_function`, the standing name's source is `DEFAULT`, the
-  function forwards to a target and the journal holds the line's name as an earlier name of that target, nothing is
-  written. Without it the pass gave the stub its target's old name as the caller's own, counted that `applied` with no row,
-  and the stub no longer followed its target.
+- **A stub nobody named is `existing` for its `define_function` line, whatever name the line holds.** The line holds the
+  name the stub read then, and the stub reads the one its target has now. `define_function` keeps no caller's name on a
+  stub: Ghidra's `CreateFunctionCmd` looks for a thunk first and makes it without the name given with the call, which is in
+  neither the reply nor the journal. So the name in such a line was always computed, and there is none to put back. Where
+  the line is a `define_function`, the standing name's source is `DEFAULT` and the function forwards to a target, nothing
+  is written. Without it the pass gave the stub its target's old name as the caller's own, counted that `applied` with no
+  row, and the stub no longer followed its target. A `rename` line on a stub is written as before: there the caller did
+  name it.
 - **Elsewhere the write that pins a name stays, and a refusal of it is a `failed` row** of reason `rejected_name` with the
   server's words in `detail`, after which the pass goes on, as at the other write of a name. A server that died still ends
   the pass.
@@ -7089,19 +7092,27 @@ line `existing`. A field report.
   whatever a later build writes.
 - **Rejected: a `DEFAULT` source alone as `existing` on a `define_function` line.** A function a line gave a name, which
   analysis finds again as `FUN_` on a rebuilt project, has that source too, and gets its name back.
-- **Known limit: one step of a stub is read, and the journal's own renames of its target.** Where a stub jumps to another
-  stub nobody named, and the function behind both was renamed since, or where a script renamed the target and
-  `keep_program` leaves it that name, the pass still gives the stub the name its line holds, counted `applied` with no row.
+- **Rejected: asking the journal for the target's earlier names,** and writing the line's name where it is none of them. Two
+  stubs were still given the older name, counted `applied` with no row. One jumps to another stub nobody named: once the
+  function behind both was renamed, the `rename` line is at that function's address and not at the second stub's. The
+  other's target was renamed by a script, which no line records, and kept that name under `keep_program`.
+- **Known limit: a name the caller gave where a stub nobody named stands now.** A line whose function was no thunk when it
+  was made holds the caller's name. Where an unnamed thunk stands at that place, that name is not written, and the line
+  counts `existing`.
 - **What holds it:** `HonestLossTests` kills the JVM behind a saved stub and four edits, one a rename of its target: a wet
   replay brings the four back, and after a save each replay, dry and wet and under both `onConflict` values, finds every
   line `existing`, while the stub reads its target's name with source `DEFAULT`. `ReplayIntegrationTests` replays such a
-  journal twice into a rebuilt store, with the target renamed and not; a journal whose stub was made after its target had a
-  name, beside a comment no save reached; and one whose target was renamed after that. All were red before this: the
-  refusal ended the pass, and where the names differed the stub was given the old one. With the rule on `thunk_` taken out
-  the first is red, and the second where the target was renamed. With the check of the source taken out the third is, on
-  one `failed` row of reason `rejected_name` with the comment back, and with the `try` out too on the refusal that ends the
-  pass; and the last with the look at the target taken out. `MarkupFoldTests` holds which thunk names are stated ones, red
-  with the rule out and with it widened to any name behind `thunk_`.
+  journal twice into a rebuilt store, with the target renamed and not. Both were red before this. With the rule on `thunk_`
+  and the look at the thunk both taken out the first is again, and the second where the target was renamed; either of the
+  two alone keeps them green.
+  - `ReplayIntegrationTests` holds the rest on stubs made after their target had a name. One beside a comment no save
+    reached is red with the check of the source taken out, on one `failed` row of reason `rejected_name` with the comment
+    back, and with the `try` out too on the refusal that ends the pass. One whose target was renamed since, reached
+    straight and through another stub, and one whose target a script renamed, under both `onConflict` values, are red with
+    the look at the thunk taken out. A function that is no stub gets the name its line gave back, red with any name of
+    source `DEFAULT` taken for the program's own; and a `rename` line names a stub, red with that line taken so too.
+  - `MarkupFoldTests` holds which thunk names are stated ones, red with the rule out and with it widened to any name behind
+    `thunk_`.
 
 ## D262 — a copy's `prior_markup` counts what a save reached after the copy was taken
 
