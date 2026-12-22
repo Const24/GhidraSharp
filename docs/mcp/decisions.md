@@ -7000,8 +7000,11 @@ another process made passes.
   JVMs the race is rare, which is why the guard below reads the folders rather than waiting for it to happen.
 - **The suite's fixture makes `ghidra\fscache2\new` in the home** as it makes the home, before any test runs, by
   `SuiteTemp.PrepareGhidraCache`, which a test calls on a home of its own. Ghidra reads the two folders, made empty, as an
-  empty cache: it makes neither, finds no entry, and stamps its maintenance there as in folders of its own. Elsewhere than
-  on Windows Ghidra keeps its cache under `/var/tmp`, outside the home, and nothing is made.
+  empty cache: it makes neither, finds no entry, and stamps its maintenance there as in folders of its own. Ghidra takes
+  its cache folder from its `application.cachedir` property first, then from `XDG_CACHE_HOME`, and only then from the
+  platform: `LOCALAPPDATA` on Windows, which names the home, and `/var/tmp` elsewhere, outside the home, where nothing is
+  made (`ApplicationUtilities.java:199-224` in Ghidra 12.2's `Utility`). With either of the first two set the cache is
+  not in the home, and the guards below fail on its cache map missing there, naming the home.
 - **Why a kept run never met it:** before any bench starts it takes its canaries' cold references one at a time, and the
   first of those JVMs made the folders alone. A kept run resumed with its references recorded takes none first, and could
   have met it.
@@ -7016,11 +7019,12 @@ another process made passes.
   `packed-db-cache`, any other failing the test by name, so that a folder a newer Ghidra makes there is read before it
   can race; and `packed-db-cache\cache.map` stands, which only a JVM that kept its cache in that home writes, as six
   homes listed whole showed. Red with `new` renamed in the list, naming the `new` Ghidra made; with `fscache2` renamed,
-  naming that; and with the JVM's `LOCALAPPDATA` pointed at another folder, on the missing cache map. The suite's home
-  holds the two folders within a second of its making, red with the fixture's call taken out, where a JVM opened first
-  made them 2.7 s after the home. Six first creations at once on a home given the folders pass, a smoke that fails
-  without them only by chance. D253's cache test ends on the suite's cache map in place of its `ghidra` folder, which the
-  fixture now makes: red with its JVM pointed away from the home, where the old end passed.
+  naming that; and with the JVM's `LOCALAPPDATA` pointed at another folder, on the missing cache map. The fixture keeps
+  the folders it made at its start, and a test holds that record against the list and each folder's standing in the
+  suite's home: red with the fixture's call taken out, alone and with a JVM opened first, which made the folders itself.
+  Six first creations at once on a home given the folders pass, a smoke that fails without them only by chance. D253's
+  cache test ends on the suite's cache map in place of its `ghidra` folder, which the fixture now makes: red with its JVM
+  pointed away from the home, where the old end passed.
 
 ## D260 — the replay sweep serves its rows from kept JVMs unless its switch says cold
 
@@ -7036,14 +7040,18 @@ and ruled cold noise, D259's race; the cold run took 3 h 03 min and the kept one
   value fails the whole sweep before a JVM starts, naming the variable and both values, as before. The reading is a
   member that takes the variable's value and starts nothing, called at the whole sweep's entry alone: the named rows and
   the guards pick their servers in code, and none reads the variable.
-- **A run stopped before this** ran cold with the variable unset. Resumed without `cold`, it is refused as cold there and
-  kept here, so a stopped cold run, whole or of a list, resumes with `GHIDRASHARP_REPLAY_SWEEP_SERVERS=cold`.
+- **A stopped run resumes only at the commit it ran at** (D245 refuses another), where the switch reads as it did then,
+  so no run crosses the change.
 - **The cold whole sweep and the comparison are called for again** by a change to the kept host or its stand-in, to the
-  record or its digest rules, or by a new Ghidra version.
+  record or its digest rules, or by a new Ghidra version. A release check names the switch on each sweep it runs, kept and
+  cold, so that none rests on the default, and runs it with no other sweep variable than those it sets.
 - **A landing that touches the switch checks it by a list run** of the 25 named rows in each mode, through
-  `GHIDRASHARP_REPLAY_SWEEP_LIST`; the whole sweep stays a release candidate's (D216).
+  `GHIDRASHARP_REPLAY_SWEEP_LIST`: a file of the sequences `ReplaySweepIntegrationTests.Named` holds, one a line, as it
+  spells them (`StructBench.Sequences`' ten names, then fifteen sequences of letters), and the run adds each row's partner
+  itself. The whole sweep stays a release candidate's (D216).
 - **What holds it:** a record test of `ReplaySweepIntegrationTests`, which starts no JVM: unset and empty serve kept,
   `cold` cold and `kept` kept, and other spellings are refused naming the variable and both values. Red on the old
   default, where unset served cold, and with the refusal taken out. A list run of the 25 named rows with the variable
-  unset logged `servers kept` and took its 32 rows, partners among them, kept, beside 25 cold twins and the canaries;
-  with `cold` it logged `servers cold` and took the 32 rows cold. Neither broke a property.
+  unset logged `servers kept`, and its records hold 28 rows kept, the 25 and 3 partners, and 4 P0 records, beside 25
+  cold twins, 12 kept canaries and the canaries' 2 cold references; with `cold` it logged `servers cold`, and its records
+  hold the same 28 rows cold and 4 P0 records. Neither broke a property.

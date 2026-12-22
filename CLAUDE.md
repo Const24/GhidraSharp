@@ -166,9 +166,10 @@ three times cold and three times kept. The comparison then rules it field by fie
 any kept take, the history replay included, blocks kept; where the retakes match kept and not cold, or a field flips
 between cold takes, it is cold noise for that field alone; a row that differed once kept and agrees with cold in every
 retake is unreproduced, and one whose difference touches Marked, the broken list, misread or P0 goes to the maintainer;
-more than 5 unreproduced rows in a run block. A run stopped before kept became the default ran cold with the variable
-unset, so it resumes with `cold`, and is refused without it as cold there and kept here. A landing that changes the switch
-checks it by a list run of the named rows in each mode; the whole sweep stays a release candidate's.
+more than 5 unreproduced rows in a run block. A stopped run resumes only at the commit it ran at, where the switch reads as
+it did then, so no run crosses the change of the default. A landing that changes the switch checks it by a list run of the
+named rows in each mode, from a file of the sequences `ReplaySweepIntegrationTests.Named` holds, one a line, the run adding
+their partners; the whole sweep stays a release candidate's.
 
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.
