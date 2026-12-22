@@ -240,7 +240,8 @@ Four more things only you can know, all part of the import's identity, so one th
     permissions: "rw", volatile: true}`). A register changes without the program writing it, and the decompiler assumes memory does
     not: two reads of one address become one value, so a loop that waits for a register to change comes out as
     `do { } while( true )` under "Do nothing block with infinite loop", with the code after it removed as unreachable. Marked
-    volatile, every read of the range and every write to it stays in the C.
+    volatile, no value is assumed there, so that loop keeps its body and the code after it. The C can still leave out a read
+    whose value the code does not use, with no warning: take the sequence of accesses from `listing` (D263).
   - **Marking code `rx` is what exposes a second loss, and `volatile` cures that one too.** Once the pool that holds a register's
     address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
     routine that feeds a register forever decompiles to an empty loop. With the register's range volatile the write is kept.
@@ -933,10 +934,12 @@ To read it without waiting, open it with `snapshot: true`: a read-only copy of t
 under the same `program_id`. The reply's `snapshot` says when the copy was taken and of which project. What the holder
 has not saved is not in it, nothing done on it reaches the project or the journal, and `close_program` deletes it. An
 open without `snapshot` is refused while the copy is open, so that nobody takes the copy for the project; close it and
-open again once the holder has let go. The copy needs the program in the store already, and a program this server has
-open is returned as it is. One this server had suspended, or whose JVM died, is opened again if it can be; if another
-process took the project meanwhile, the copy takes its place under the same `program_id`, and the reply's `jvm_death`
-says what a JVM that died took with it.
+open again once the holder has let go. Opened again with `snapshot: true`, it is the same copy, and `prior_markup.note`
+counts what the holder has saved since it was taken; for a newer copy, `close_program` it and open it with `snapshot: true`
+again (D262). The copy needs the program in the store already, and a program this server has open is returned as it is.
+One this server had suspended, or whose JVM died, is opened again if it can be; if another process took the project
+meanwhile, the copy takes its place under the same `program_id`, and the reply's `jvm_death` says what a JVM that died
+took with it.
 
 The same copy can be had beside a program this server has open: `separateCopy: true` opens what the project last saved,
 read-only and on a JVM of its own, under the program's `program_id` with `_copy` and a number after it. The session the

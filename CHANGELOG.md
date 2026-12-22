@@ -696,8 +696,9 @@ below says what an older server answers, it is one that reports this client's wi
 - **`GhidraClient.WireRevision`** is the wire this client speaks, which `PingReply.wire_revision` gives for a server and the
   `wire-revision` resource in the server jar holds. ([B52](docs/bridge/decisions.md))
 - **`MemoryRange.Volatile`** marks a range of an `ImportPlan` as changing without the program writing it, as peripheral
-  registers do, and `GhidraMemoryBlock.Volatile` says which blocks carry the mark. The decompiler then keeps every read of the
-  range and every write to it. ([D204](docs/mcp/decisions.md))
+  registers do, and `GhidraMemoryBlock.Volatile` says which blocks carry the mark. The decompiler then assumes no value there,
+  so a loop that waits on a register keeps its body; a read whose value the code does not use can still be absent from the C.
+  ([D204, D263](docs/mcp/decisions.md))
 
 #### New in the MCP server
 
@@ -1197,8 +1198,10 @@ below says what an older server answers, it is one that reports this client's wi
   followed, which a copy never holds. Its `note` says what the copy holds of the counts, and the unsaved line names the
   program whose `list_programs` row shows them. On a `snapshot` both say whether another process held the project as the
   copy was taken: if one did, those edits are alive only in it; if none did, they are gone; and where the server cannot
-  tell, on macOS or where the user may not write Ghidra's lock file, the line says so. ([D167](docs/mcp/decisions.md),
-  [D197](docs/mcp/decisions.md), [D225](docs/mcp/decisions.md))
+  tell, on macOS or where the user may not write Ghidra's lock file, the line says so. A line of its own counts the edits,
+  script runs and analyses saved after the copy was taken, which it does not hold, and says how a newer copy is had.
+  ([D167](docs/mcp/decisions.md), [D197](docs/mcp/decisions.md), [D225](docs/mcp/decisions.md),
+  [D262](docs/mcp/decisions.md))
 - A server killed while it saved could leave a program no open could read. Ghidra writes a database file's header last and
   opens the newest file, so the killed save's file, with no header, stood in front of the save before it, and every open
   failed with `Unrecognized file format`. The next open drops that file and opens the program as the save before left it:
@@ -1381,6 +1384,24 @@ below says what an older server answers, it is one that reports this client's wi
   folder, `%LOCALAPPDATA%\ghidra` on Windows. A second start passes, as the folder then exists. 0.7.0 behaves the same.
   It was met once, by six servers starting at once, and not in 91 rounds since of six or twelve at once.
   ([D259](docs/mcp/decisions.md))
+- **Over a `volatile` range the decompiled C can leave out a read and shorten a mask.** A read whose value the code
+  does not use is absent from the C with no warning, and `x & M`, with `M` loaded from memory and the result written
+  to a volatile byte, was seen printed as `x & 1` or as `0`. Both are Ghidra's decompiler, seen on SuperH code;
+  `listing` shows every access and the mask. ([D263](docs/mcp/decisions.md))
+- **`replay_markup` gives no row for an applied line that replaces a saved value.** Where the journal's last word on
+  a place is an edit no save reached, the replay writes it over the older saved value and counts it under `applied`
+  with no row for it, in a dry run too: its reply does not say what it replaces.
+- **For a PE, `imports` gives in `iat_slot` what the file holds in the slot, not the slot's address,** and the texts
+  of `imports` and `xrefs` say that `xrefs` on the slot returns nothing, where the slot's own address answers with
+  its read references. 0.7.0 behaves the same.
+- **`define_function` on code that only jumps away can make two functions and name one.** The stub becomes a thunk,
+  and Ghidra makes a function of its target as well; neither the reply nor the journal names the second, and
+  `define_pointed_functions` counts one less than were made. A replay makes both again. A name given with the call
+  is not applied to such a stub: `rename` it after.
+- **A call through a table that analysis resolved into data counts as resolved.** `function` lists the computed
+  target among its `calls` with `unresolved_call_sites` 0; `call_graph` has an edge to it where a function starts
+  there, and `calls_into_no_function` counts the call where none does. Two builds of the same code can differ
+  there, which `transfer_markup` then reports as `shape_differs`.
 
 ## 0.7.0 — 2026-08-04
 
