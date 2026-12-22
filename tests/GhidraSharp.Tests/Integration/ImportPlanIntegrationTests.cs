@@ -177,24 +177,29 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
         Assert.DoesNotContain("DAT_00002008", claimed.CCode, StringComparison.Ordinal);
     }
 
-    // Two routines on a register block at ffffe000, with their pools:
+    // Three routines on a register block at ffffe000, with their pools:
     //   2000  mov.l @(pool,pc),r1; mov.b @r1,r0; again: mov.b @r1,r2; cmp/eq r0,r2; bt again; rts; mov r2,r0
     //         waits until the register at ffffe004 reads another value than it first did.
     //   2020  mov.l @(pool,pc),r1; mov #0x5a,r0; again: mov.b r0,@r1; bra again; nop
     //         writes 0x5a to ffffe010 forever.
+    //   2034  mov.l @(pool,pc),r1; mov.b @(4,r1),r0; mov #0,r0; mov.b r0,@(4,r1); rts; nop
+    //         reads the register at ffffe018, uses the value nowhere, and clears it.
     private static readonly byte[] PollsARegister =
     [
         0xD1, 0x03, 0x60, 0x10, 0x62, 0x10, 0x32, 0x00, 0x89, 0xFC, 0x00, 0x0B, 0x60, 0x23, 0x00, 0x09,
         0xFF, 0xFF, 0xE0, 0x04, .. new byte[0x0C],
         0xD1, 0x03, 0xE0, 0x5A, 0x21, 0x00, 0xAF, 0xFD, 0x00, 0x09, 0x00, 0x09, 0x00, 0x09, 0x00, 0x09,
         0xFF, 0xFF, 0xE0, 0x10,
+        0xD1, 0x02, 0x84, 0x14, 0xE0, 0x00, 0x80, 0x14, 0x00, 0x0B, 0x00, 0x09,
+        0xFF, 0xFF, 0xE0, 0x14,
     ];
 
     private const string Writer = "00002020";
+    private const string Clearer = "00002034";
 
     private static async Task<(string Waiter, string Writer)> DecompiledOverRegistersAsync(Bench bench, bool? isVolatile)
     {
-        await bench.OpenAsync([Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = isVolatile }]);
+        await bench.OpenAsync([Range("code", "0x2000", "0x44", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = isVolatile }]);
         return await bench.WithClientAsync(async client =>
         {
             await client.DefineFunctionAsync(Writer, ct: Ct);
@@ -203,7 +208,7 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
     }
 
     [Fact]
-    public async Task A_volatile_range_keeps_each_read_of_a_register_and_a_write_no_return_follows()
+    public async Task A_volatile_range_keeps_a_loop_that_waits_on_a_register_and_a_write_no_return_follows()
     {
         const string LoopWithNothingInIt = "Do nothing block with infinite loop";
 
@@ -212,20 +217,40 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
         await using var plain = new Bench(PollsARegister);
         var folded = await DecompiledOverRegistersAsync(plain, isVolatile: null);
         Assert.Contains(LoopWithNothingInIt, folded.Waiter, StringComparison.Ordinal);
+        Assert.DoesNotContain("return", folded.Waiter, StringComparison.Ordinal);
         Assert.DoesNotContain("0x5a", folded.Writer, StringComparison.Ordinal);
 
         await using var marked = new Bench(PollsARegister);
         var kept = await DecompiledOverRegistersAsync(marked, isVolatile: true);
         Assert.DoesNotContain(LoopWithNothingInIt, kept.Waiter, StringComparison.Ordinal);
         Assert.Equal(2, Regex.Count(kept.Waiter, @"= \w*ffffe004;"));
+        Assert.Contains("return", kept.Waiter, StringComparison.Ordinal);
         Assert.Matches(@"\w*ffffe010 = 0x5a;", kept.Writer);
+    }
+
+    // What the mark does not hold: a read whose value no code uses, at an offset from the address the code loads, is gone
+    // from the C with no warning, and there the register looks as if it were only cleared (D263).
+    [Fact]
+    public async Task An_unused_read_of_a_volatile_register_is_absent_from_the_C_and_stands_in_the_listing()
+    {
+        await using var bench = new Bench(PollsARegister);
+        await bench.OpenAsync([Range("code", "0x2000", "0x44", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = true }]);
+        await bench.WithClientAsync(client => client.DefineFunctionAsync(Clearer, ct: Ct));
+
+        var listing = await bench.WithClientAsync(client => client.ReadListingAsync(Clearer, 4, Ct));
+        var decompiled = (await bench.WithClientAsync(client => client.DecompileAtAsync(Clearer, ct: Ct))).CCode;
+
+        Assert.Equal(["mov.b @(0x4,r1),r0", "mov.b r0,@(0x4,r1)"], listing.Instructions.Where(i => i.Mnemonic == "mov.b").Select(i => i.Representation));
+        Assert.Matches(@"\w*ffffe018 = 0;", decompiled);
+        Assert.Equal(1, Regex.Count(decompiled, "ffffe018"));
+        Assert.DoesNotContain("WARNING", decompiled, StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task The_memory_map_says_which_block_a_plan_marked_volatile()
     {
         await using var bench = new Bench(PollsARegister);
-        await bench.OpenAsync([Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = true }]);
+        await bench.OpenAsync([Range("code", "0x2000", "0x44", "rx"), Range("io", "0xffffe000", "0x100", "rw") with { Volatile = true }]);
 
         var map = (System.Collections.IEnumerable)await ProgramTools.MemoryMap(bench.Sessions, bench.ProgramId, Ct);
 
@@ -238,7 +263,7 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
     public async Task A_plan_differing_only_in_volatile_opens_another_import_and_stating_it_again_reopens_it()
     {
         await using var bench = new Bench(PollsARegister);
-        MemoryPlanEntry[] plain = [Range("code", "0x2000", "0x34", "rx"), Range("io", "0xffffe000", "0x100", "rw")];
+        MemoryPlanEntry[] plain = [Range("code", "0x2000", "0x44", "rx"), Range("io", "0xffffe000", "0x100", "rw")];
         MemoryPlanEntry[] marked = [plain[0], plain[1] with { Volatile = true }];
         await bench.OpenAsync(plain);
         var first = bench.ProgramId;

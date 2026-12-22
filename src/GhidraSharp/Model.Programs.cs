@@ -196,8 +196,8 @@ public sealed record MemoryRange
 
     /// <summary>
     /// Whether the bytes change without the program writing them, as a peripheral register's do. The decompiler then
-    /// keeps every read of the range and every write to it; without it a loop that waits for a register to change
-    /// reads as one that never ends.
+    /// assumes no value there, so a loop that waits for a register to change keeps its body; without it the loop reads
+    /// as one that never ends. A read whose value the code does not use can still be absent from the C.
     /// </summary>
     public bool Volatile { get; init; }
 }

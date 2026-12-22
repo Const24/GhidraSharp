@@ -83,10 +83,11 @@ public sealed class ProgramTools
             "read literal pools or jump tables in it as constants. Mark only what you know, since bytes that differ " +
             "between builds, marked read-only, get folded into constants too. An unmapped range is a window with no " +
             "bytes, or with fileOffset those file bytes placed there; windows do not help find code, and one reaching " +
-            "the last address of the space draws a warning. volatile:true on an entry says its bytes change without the " +
-            "program writing them, as a peripheral register's do: the decompiler then keeps every read and write there, " +
-            "where a loop waiting on a register otherwise reads as one that never ends and the code after it is dropped. " +
-            "Anything else refuses the import.")]
+            "the last address of the space draws a warning. Anything else refuses the import. volatile:true on an entry says " +
+            "its bytes change without the program writing them, as a peripheral register's do: the decompiler then assumes no " +
+            "value there, so a loop waiting on a register keeps its body and the code after it, where it otherwise reads as " +
+            "one that never ends. The C is still Ghidra's reading of such a range: a read whose value is not used can be " +
+            "absent from it, so take the sequence of accesses from listing.")]
         IReadOnlyList<MemoryPlanEntry>? memoryPlan = null,
         [Description(
             "Analyzer name to true or false, for this import. An unknown name refuses the import, and the refusal " +
