@@ -7058,7 +7058,7 @@ and ruled cold noise, D259's race; the cold run took 3 h 03 min and the kept one
 
 ## D261 — a replay takes a name Ghidra computes for what it is, and a refused pin of a name is a row
 
-**Proposed (amends D86's paragraph "A default name can hold the address's space", whose rule knew no name but `FUN_` and
+**Accepted (amends D86's paragraph "A default name can hold the address's space", whose rule knew no name but `FUN_` and
 the line's own address, and D84's bullet "A rename to the name a symbol already has now sets its source to
 `USER_DEFINED`", for a name of source `DEFAULT`).** `define_function` journals the name that stands after the call,
 whatever the caller gave. Of a stub that only jumps away Ghidra makes a thunk, and a thunk nobody named has no name of its
@@ -7089,10 +7089,23 @@ line `existing`. A field report.
   whatever a later build writes.
 - **Rejected: a `DEFAULT` source alone as `existing` on a `define_function` line.** A function a line gave a name, which
   analysis finds again as `FUN_` on a rebuilt project, has that source too, and gets its name back.
+- **Known limit: one step of a stub is read, and the journal's own renames of its target.** Where a stub jumps to another
+  stub nobody named, and the function behind both was renamed since, or where a script renamed the target and
+  `keep_program` leaves it that name, the pass still gives the stub the name its line holds, counted `applied` with no row.
+- **What holds it:** `HonestLossTests` kills the JVM behind a saved stub and four edits, one a rename of its target: a wet
+  replay brings the four back, and after a save each replay, dry and wet and under both `onConflict` values, finds every
+  line `existing`, while the stub reads its target's name with source `DEFAULT`. `ReplayIntegrationTests` replays such a
+  journal twice into a rebuilt store, with the target renamed and not; a journal whose stub was made after its target had a
+  name, beside a comment no save reached; and one whose target was renamed after that. All were red before this: the
+  refusal ended the pass, and where the names differed the stub was given the old one. With the rule on `thunk_` taken out
+  the first is red, and the second where the target was renamed. With the check of the source taken out the third is, on
+  one `failed` row of reason `rejected_name` with the comment back, and with the `try` out too on the refusal that ends the
+  pass; and the last with the look at the target taken out. `MarkupFoldTests` holds which thunk names are stated ones, red
+  with the rule out and with it widened to any name behind `thunk_`.
 
 ## D262 — a copy's `prior_markup` counts what a save reached after the copy was taken
 
-**Proposed (amends D167's bullet "A copy's `prior_markup` is worded against the program it was taken of", and D197's
+**Accepted (amends D167's bullet "A copy's `prior_markup` is worded against the program it was taken of", and D197's
 "Not held" wording for edits made after the taking).** A copy's note counted the edits with no save after them as what the
 copy does not hold. The journal is the project's, so once the holder saved, that count was zero, while the copy, taken
 before the save, still lacked every one of them. An `open_program` with `snapshot: true` of a program whose snapshot is
@@ -7115,22 +7128,36 @@ longer said it was behind. A field report.
   it, and a length read before the first try is then older than the copy.
 - **Rejected: a snapshot that is open taken again at the next open.** The open would end the copy under whoever reads it,
   and its `program_id` would mean another program from one call to the next.
+- **What holds it:** `HeldProjectTests` opens a snapshot over an edit its holder has not saved; the holder makes another,
+  saves both and makes a third: the snapshot opened again, the same copy, counts two saved since and one never saved, and
+  after `close_program` a newer one holds the two and says nothing of them. Red before this, where the note had no word of
+  the two. `MarkupSummaryTests` holds the rest with no JVM, each red on its own revert: a save at the copy's very time is
+  held, and one under way or with no readable time is not; script runs, analyses and what a replay wrote are counted, and
+  what went with a JVM or stands above a new import is not; and an edit made after the taking is not called gone.
 
 ## D263 — over a volatile range the decompiled C can still leave out a read and shorten a mask
 
-**Proposed (adds to D204, whose two shapes stand).** The texts on `volatile` said that the decompiler then keeps every read
-of the range and every write to it. D204 measured two shapes, a loop that waits on a register and a write from a function
-that never returns, and the sentence went past them. A field report on SuperH code showed two where the C says less than the
+**Accepted (adds to D204, whose two shapes stand).** The texts on `volatile` said that nothing the code reads or writes in
+such a range is lost from the C. D204 measured two shapes, a loop that waits on a register and a write from a function that
+never returns, and the sentence went past them. A field report on SuperH code showed two where the C says less than the
 code does.
 
-- **A read whose value the code does not use is absent from the C, with no warning.** On a peripheral a read alone can
+- **A read whose value the code does not use can be absent from the C, with no warning.** On a peripheral a read alone can
   change the device, as where a status register has to be read before it is cleared, and there the C shows the clearing
-  alone.
+  alone. Which reads go depends on how the code reaches the register. On a hand-written SH-2 image, one at an offset from
+  the address the code loads is gone, by a displacement in the instruction as by an addition before it, and one straight at
+  that address stays, as an assignment to a variable nothing uses.
 - **A mask can be printed as its lowest bit.** `x & M`, with `M` loaded from memory and the result written to a volatile
   byte, was printed as `x & 1` for each odd `M` tried and as `0` for each even one. Ghidra's `DecompInterface` called with
-  no server between prints the same.
+  no server between prints the same. This one is known from that report alone: a routine of the same description on the
+  hand-written image, a register byte read, masked with `0xf7` from the pool and written back, prints the mask whole. So the
+  changelog's known issues name it, and the tool's own text does not.
 - **The texts say what holds:** no value is assumed there, so a loop waiting on a register keeps its body and the code after
-  it, an unused read can be absent, and the sequence of accesses, and a mask's value, are taken from `listing`. None says
-  that writes stay, but for the shape D204's test holds.
+  it, an unused read can be absent, and the sequence of accesses is taken from `listing`. None says that writes stay, but
+  for the shape D204's test holds.
 - **Rejected: a warning in `decompile`'s reply where a function reads a volatile range.** It would stand on every function
   that touches a register, whether the C left anything out or not.
+- **What holds it:** `ImportPlanIntegrationTests`, on a third routine of D204's image, which reads a register at an offset,
+  uses the value nowhere and clears it: the listing has the read, and the C names the register once, in the write, and
+  warns of nothing. Red with the routine's read put straight at the loaded address, where the C names it twice. The
+  waiting loop's `return` is in the C with the range volatile and not in the control.
