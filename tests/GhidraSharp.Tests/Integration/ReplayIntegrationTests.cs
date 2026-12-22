@@ -86,6 +86,10 @@ public sealed class ReplayIntegrationTests : IEngineGated
             return await WithClientAsync(async client => (await client.RunScriptAsync(path, ct: Ct)).Stdout);
         }
 
+        /// <summary>The name that stands at an address, and whose Ghidra says it is.</summary>
+        public Task<(string Name, string Source)> PrimaryAsync(string address) =>
+            WithClientAsync(async client => (await client.GetSymbolsAtAsync(address, Ct)).Where(s => s.IsPrimary).Select(s => (s.Name, s.Source)).Single());
+
         public Task<string> PrimaryNameAsync(string address) =>
             WithClientAsync(async client => (await client.GetSymbolsAtAsync(address, Ct)).Single(s => s.IsPrimary).Name);
 
@@ -962,6 +966,81 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(1, Count(first, "applied", "rename"));
         Assert.Equal("own_name", await bench.PrimaryNameAsync(Sh2Image.LeafTwo));
         Assert.Equal(1, Count(second, "existing", "rename"));
+    }
+
+    // FingerprintCases' stub at 0x2030 only jumps to 0x2040, so define_function makes a thunk of it, and a function of what
+    // it jumps to where none stands. The thunk's name is Ghidra's, read from the target each time, and its line holds it.
+    private const string Stub = "0x2030";
+    private const string JumpedTo = "0x2040";
+
+    // The first pass makes the stub and its target again. The second met the name Ghidra computes: standing as the line had
+    // it, that name could not be made the caller's, which ended the pass; changed since, as the journal's rename of the
+    // target had changed it, the stub was given the old one, as a name somebody chose (D261).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stub_defined_with_no_name_comes_back_on_a_rebuilt_project_and_a_second_replay_finds_every_line_existing(bool targetNamedSince)
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Stub, ct: Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        if (targetNamedSince)
+        {
+            await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "jumped_to", Ct);
+        }
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x2008", "why", ct: Ct);
+        await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, "0x2010", "note", "cat", Ct);
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x2080", "dword", Ct);
+        var lines = $"bookmark 1, comment 1, define_function 1, {(targetNamedSince ? "rename 1, " : "")}set_type 1";
+        await bench.RebuildAsync();
+
+        var first = await bench.ReplayAsync(dryRun: false);
+        var second = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("applied " + lines, ToolReply.Replayed(first));
+        Assert.Equal("existing " + lines, ToolReply.Replayed(second));
+        Assert.Equal((targetNamedSince ? "jumped_to" : "thunk_FUN_00002040", "DEFAULT"), await bench.PrimaryAsync(Stub));
+    }
+
+    // Where the target had a name when the stub was made, the line holds that name, which looks like one a caller gave. Its
+    // source says whose it is, and with the write refused, only a row and not the pass goes with it (D261).
+    [Fact]
+    public async Task A_stub_reading_its_targets_name_is_existing_and_what_was_never_saved_comes_back()
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "jumped_to", Ct);
+        var stub = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Stub, ct: Ct);
+        Assert.Equal("jumped_to", ToolReply.Field(stub, "name"));
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x2008", "never saved", ct: Ct);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+
+        var brought = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("applied comment 1; existing define_function 2", ToolReply.Replayed(brought));
+        Assert.Equal(("jumped_to", "DEFAULT"), await bench.PrimaryAsync(Stub));
+    }
+
+    // The stub reads the name its target has now, and its line the one the target had then: written, the old name stood on
+    // the stub as the caller's, the pass counted it applied with no row, and the stub followed its target no more (D261).
+    [Fact]
+    public async Task A_stub_whose_target_was_renamed_since_its_line_is_existing_and_goes_on_reading_the_new_name()
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "jumped_to", Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Stub, ct: Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, JumpedTo, "renamed_since", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        const string AllExisting = "existing define_function 2, rename 1";
+        Assert.Equal((AllExisting, AllExisting, ("renamed_since", "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(Stub)));
     }
 
     [Fact]

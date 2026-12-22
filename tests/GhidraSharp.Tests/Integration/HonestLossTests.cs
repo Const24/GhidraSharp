@@ -3,6 +3,7 @@ using System.Globalization;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
+using Const24.GhidraSharp.Tests.Correctness;
 
 namespace Const24.GhidraSharp.Tests.Integration;
 
@@ -53,7 +54,8 @@ public sealed class HonestLossTests
         /// <summary>End the program's JVM from outside, with no warning to anything in this process.</summary>
         public void KillJvm() => Session.Server!.Kill();
 
-        public static async Task<Run> OpenAsync(string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null, IReadOnlyList<string>? jvmArgs = null)
+        public static async Task<Run> OpenAsync(
+            string prefix, bool writable, int maxOpen = 2, TimeSpan? callLimit = null, IReadOnlyList<string>? jvmArgs = null, (byte[] Bytes, string Base)? placed = null)
         {
             var server = RequireServer();
             var ct = TestContext.Current.CancellationToken;
@@ -68,10 +70,14 @@ public sealed class HonestLossTests
                 JvmArgs = jvmArgs,
             };
             var image = WriteImage(root, "image.bin");
+            if (placed is not null)
+            {
+                await File.WriteAllBytesAsync(image, placed.Value.Bytes, ct);
+            }
             var journal = new MarkupJournal(Path.Combine(root, "journal"));
             var sessions = ToolBench.NewSessions(
                 options, new PersistStore(Path.Combine(root, "store")), journal, maxOpen: maxOpen);
-            var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable, Sh2, Base, ct: ct);
+            var opened = await ProgramTools.OpenProgram(sessions, journal, image, writable, Sh2, placed?.Base ?? Base, ct: ct);
             return new Run
             {
                 Root = root,
@@ -213,6 +219,41 @@ public sealed class HonestLossTests
         // A reply is gone once read, and the journal is where this stays for whoever asks why.
         var kinds = (await run.Journal.ReadAsync(run.Sha, ct)).Select(l => l.Kind).ToList();
         Assert.Equal(kinds.IndexOf("jvm_death") + 1, kinds.LastIndexOf("writable_open"));
+    }
+
+    // A stub that only jumps away becomes a thunk, whose name Ghidra computes from its target and stores nowhere. The
+    // replay after a kill wrote that name again to make it the caller's, was refused, and ended there: the edits the kill
+    // took, which the verb is there to bring back, stayed lost behind a line that asked for nothing (D261).
+    [Fact]
+    public async Task A_replay_after_a_killed_JVM_passes_the_name_Ghidra_gave_a_stub_and_brings_the_lost_edits_back()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var run = await Run.OpenAsync("ghs_loss_stub_", writable: true, placed: (Sh2Image.FingerprintCases(), Sh2Image.Base));
+        var (sessions, journal, id) = (run.Sessions, run.Journal, run.Id);
+        var stub = await AnnotationTools.DefineFunction(sessions, journal, id, "0x2030", ct: ct);
+        Assert.Equal("thunk_FUN_00002040", Field(stub, "name"));
+        await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        await AnnotationTools.Rename(sessions, journal, id, "0x2040", "jumped_to", ct);
+        await AnnotationTools.Comment(sessions, journal, id, "0x2008", "lost with its JVM", "Plate", ct);
+        await AnnotationTools.Bookmark(sessions, journal, id, "0x2010", "lost too", "check", ct);
+        await AnnotationTools.SetType(sessions, journal, id, "0x2080", "dword", ct);
+        run.KillJvm();
+        var reopened = await ProgramTools.OpenProgram(sessions, journal, run.Image, writable: true, ct: ct);
+        Assert.Equal(4, Field(Field(reopened, "jvm_death")!, "edits_lost"));
+
+        var brought = await AnnotationTools.ReplayMarkup(sessions, journal, id, dryRun: false, ct: ct);
+
+        Assert.Equal("applied bookmark 1, comment 1, rename 1, set_type 1; existing define_function 1", ToolReply.Replayed(brought));
+        await AnnotationTools.SaveProgram(sessions, journal, id, ct);
+        foreach (var (dryRun, onConflict) in new[] { (true, "keep_journal"), (false, "keep_journal"), (true, "keep_program"), (false, "keep_program") })
+        {
+            var again = await AnnotationTools.ReplayMarkup(sessions, journal, id, dryRun, onConflict, ct: ct);
+            Assert.Equal("existing bookmark 1, comment 1, define_function 1, rename 1, set_type 1", ToolReply.Replayed(again));
+        }
+        using var lease = await sessions.LeaseAsync(id, ct);
+        var named = (await lease.Session.Client.GetSymbolsAtAsync("0x2030", ct)).Single(symbol => symbol.IsPrimary);
+        Assert.Equal(("jumped_to", "DEFAULT"), (named.Name, named.Source));
+        Assert.Equal("lost with its JVM", (await lease.Session.Client.GetCommentsAsync("0x2008", ct)).Plate);
     }
 
     [Fact]

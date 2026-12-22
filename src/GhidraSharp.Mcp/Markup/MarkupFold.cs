@@ -468,8 +468,14 @@ internal static partial class MarkupFold
 
     // Ghidra's own name for a function is FUN_ and its address, with the address's space where it prints one. Only the
     // address tells that from a stated name: FUN_other_0020 is a legal name, and the engine refuses Ghidra's own as one.
+    // A thunk nobody named reads as its target does, an unnamed target behind thunk_, and that address is the target's,
+    // which the line does not hold: there the name's form alone says whose it is (D261).
     private static bool GhidraChoseIt(string name, string address)
     {
+        if (DefaultThunkName().IsMatch(name))
+        {
+            return true;
+        }
         var parts = DefaultFunctionName().Match(name);
         if (!parts.Success
             || !ulong.TryParse(parts.Groups["offset"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset)
@@ -484,6 +490,10 @@ internal static partial class MarkupFold
 
     [GeneratedRegex("^FUN_(?:(?<space>.+)_)?(?<offset>[0-9a-fA-F]+)$")]
     private static partial Regex DefaultFunctionName();
+
+    // Ghidra prints an address in four digits at least.
+    [GeneratedRegex("^thunk_FUN_(?:.+_)?[0-9a-fA-F]{4,}$")]
+    private static partial Regex DefaultThunkName();
 }
 
 /// <summary>Where a place stands against what the journal wants there.</summary>

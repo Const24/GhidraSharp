@@ -465,13 +465,27 @@ internal sealed partial class MarkupReplay(
         }
 
         var standing = ReplayRule.Of(primary.Name, wanted, edit.HeldEarlier, primary.Source == Placeholder);
+        // Ghidra computes such a name on each read and stores none, so there is nothing to pin, and it refuses to (D261).
+        if (primary.Source == Placeholder && (standing == Standing.Existing || await FollowsARenamedTargetAsync(edit, place, wanted).ConfigureAwait(false)))
+        {
+            Count(Existing, edit);
+            return;
+        }
         if (standing == Standing.Existing)
         {
             // Analysis gave it the same name, which later analysis could take back. Writing the name changes its
             // source and nothing a reader compares, so this stays an existing with no line of its own.
             if (!dryRun && primary.Source != Source)
             {
-                await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
+                try
+                {
+                    await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
+                }
+                catch (GhidraException e) when (e is not GhidraServerDiedException)
+                {
+                    Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.RejectedName, Current = primary.Name, Wanted = wanted, Detail = e.Message });
+                    return;
+                }
                 NoteWrite();
             }
             Count(Existing, edit);
@@ -516,6 +530,19 @@ internal sealed partial class MarkupReplay(
             return;
         }
         Count(row is null ? Applied : Conflict, edit, row);
+    }
+
+    // A stub reads the name its target has now, and its own line holds the one the target had then: written, that name would
+    // stand on the stub as the caller's, and the stub would follow its target no more.
+    private async Task<bool> FollowsARenamedTargetAsync(FoldedEdit edit, string place, string wanted)
+    {
+        if (edit.Kind != MarkupEntry.DefineFunctionKind)
+        {
+            return false;
+        }
+        var stub = await _client.GetFunctionAtAsync(place, includeCallers: false, ct).ConfigureAwait(false);
+        return AddressForm.Normalize(stub.ThunkTargetEntry) is { } target
+            && fold.Edits.Any(named => named.Kind == MarkupEntry.RenameKind && named.Address == target && named.HeldEarlier.Contains(wanted));
     }
 
     // Fresh analysis found no symbol here, and the name is still worth having. A function name recorded as replaced

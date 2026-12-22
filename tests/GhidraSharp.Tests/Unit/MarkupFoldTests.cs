@@ -343,16 +343,22 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal("better", renamed.Edits.Single(e => e.Kind == "rename").Wanted);
     }
 
-    // The first five are Ghidra's own name for the place, however its space is spelled; the rest only look like one.
+    // The first seven are Ghidra's own name for the place, however its space is spelled, or for a thunk, whose name holds
+    // its target's address and not the place's; the rest only look like one.
     [Theory]
     [InlineData("10", "FUN_00000010", false)]
     [InlineData("code:0020", "FUN_code_0020", false)]
     [InlineData("20", "FUN_code_0020", false)]
     [InlineData("ram:10", "FUN_00000010", false)]
     [InlineData("over::1000", "FUN_over__00001000", false)]
+    [InlineData("10", "thunk_FUN_00002040", false)]
+    [InlineData("code:0020", "thunk_FUN_code_0040", false)]
     [InlineData("10", "FUN_my_thing", true)]
     [InlineData("10", "FUN_beef", true)]
     [InlineData("code:0020", "FUN_other_0020", true)]
+    [InlineData("10", "thunk_main", true)]
+    [InlineData("10", "thunk_FUN_my_thing", true)]
+    [InlineData("10", "thunk_FUN_add", true)]
     public async Task A_defined_name_is_wanted_unless_it_is_the_one_Ghidra_gives_that_place(string address, string name, bool wanted)
     {
         var fold = await FoldAsync(Define(address, name));
