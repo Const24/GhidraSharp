@@ -107,7 +107,9 @@ public sealed class SuiteTempTests
 
     // Ghidra keeps its cache of unpacked archives in LOCALAPPDATA on Windows, which it reads from the environment, and a run
     // of the suite rewrote the user's cache map there (D253). The variable is read first, so a revert fails before a JVM runs.
-    // The home holds Ghidra's racing folders from the start (D259), so the proof is the cache map, which only a JVM writes.
+    // The home holds Ghidra's racing folders from the start (D259), so the proof is the cache map, which only a JVM writes. In
+    // a whole run another of the suite's JVMs may have written it: this test run alone, and the guard below on a home of its
+    // own, hold that this JVM's cache is the home's.
     [Fact]
     public async Task A_JVM_the_suite_starts_keeps_Ghidra_s_cache_in_the_suites_home()
     {
@@ -121,20 +123,21 @@ public sealed class SuiteTempTests
         Assert.True(File.Exists(CacheMap(SuiteTemp.Home)), $"no Ghidra cache in {SuiteTemp.Home}");
     }
 
-    // The fixture gives its home Ghidra's racing folders as it makes the home, before any test (D259): each is as old as the
-    // home, within a second. A JVM makes them on its first import, 2.7 s after the home where it was the run's first.
+    // The fixture gives its home Ghidra's racing folders as it makes the home, before any test (D259), and keeps what it made:
+    // folders a JVM made on its first import stand in the home too, but in no record of the fixture's.
     [Fact]
     public void The_suites_home_holds_Ghidra_s_racing_cache_folders_from_its_start()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
-        var made = Directory.GetCreationTimeUtc(SuiteTemp.Home);
+        var listed = SuiteTemp.GhidraCacheFolders.Select(folder => Path.Combine(SuiteTemp.Home, folder)).ToList();
 
-        var late = SuiteTemp.GhidraCacheFolders
-            .Where(folder => !Directory.Exists(Path.Combine(SuiteTemp.Home, folder))
-                || Directory.GetCreationTimeUtc(Path.Combine(SuiteTemp.Home, folder)) - made > TimeSpan.FromSeconds(1))
-            .ToList();
+        Assert.True(
+            SuiteTemp.PreparedCacheFolders.SequenceEqual(listed),
+            $"the fixture made {Named(SuiteTemp.PreparedCacheFolders)} in the suite's home at its start, where the list names {Named(listed)}");
+        Assert.All(listed, folder => Assert.True(Directory.Exists(folder), $"{folder} is gone from the suite's home"));
 
-        Assert.True(late.Count == 0, $"the suite's home was not made with {string.Join(", ", late)}");
+        static string Named(IEnumerable<string> folders) =>
+            folders.Any() ? string.Join(", ", folders.Select(folder => Path.GetRelativePath(SuiteTemp.Home, folder))) : "nothing";
     }
 
     // Ghidra makes fscache2 and its new folder by a check and then a make, which throws where another JVM made the folder in

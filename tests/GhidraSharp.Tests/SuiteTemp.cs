@@ -22,7 +22,7 @@ public sealed class SuiteTemp : IDisposable
         _variablesBefore = Variables.ToDictionary(variable => variable, Environment.GetEnvironmentVariable);
         Machine = Path.GetTempPath();
         _home = Home = Directory.CreateTempSubdirectory("ghs_suite_").FullName;
-        PrepareGhidraCache(Home);
+        PreparedCacheFolders = PrepareGhidraCache(Home);
         foreach (var variable in Variables)
         {
             Environment.SetEnvironmentVariable(variable, Home);
@@ -54,26 +54,33 @@ public sealed class SuiteTemp : IDisposable
     internal static string[] McpServerArguments(string dll, params IEnumerable<string> rest) => [dll, "--launch-dir", LaunchFolder, .. rest];
 
     /// <summary>
-    /// The folders of Ghidra's cache, under <c>LOCALAPPDATA</c>, that a JVM makes on its first import by a check and then a
-    /// make, which throws where another JVM made the folder in between (D259).
+    /// The folders of Ghidra's cache, relative to <c>LOCALAPPDATA</c>, where Ghidra keeps it on Windows by default, that a JVM
+    /// makes on its first import by a check and then a make, which throws where another JVM made the folder in between (D259).
     /// </summary>
     internal static readonly string[] GhidraCacheFolders = [Path.Combine("ghidra", "fscache2"), Path.Combine("ghidra", "fscache2", "new")];
 
+    /// <summary>The folders of Ghidra's cache the fixture made in the home at its start, by full path: none off Windows (D259).</summary>
+    internal static IReadOnlyList<string> PreparedCacheFolders { get; private set; } = [];
+
     /// <summary>
-    /// Makes <see cref="GhidraCacheFolders"/> in <paramref name="home"/> on Windows, where Ghidra reads its cache folder from
-    /// <c>LOCALAPPDATA</c>, which names the home; Ghidra reads them, empty, as an empty cache. Elsewhere Ghidra keeps its
-    /// cache outside the home, and nothing is made (D259).
+    /// Makes <see cref="GhidraCacheFolders"/> in <paramref name="home"/> on Windows and returns them by full path; Ghidra reads
+    /// them, empty, as an empty cache. Ghidra takes its cache folder from its <c>application.cachedir</c> property first, then
+    /// from <c>XDG_CACHE_HOME</c>, and only then from the platform: <c>LOCALAPPDATA</c>, which names the home, on Windows, and
+    /// <c>/var/tmp</c> elsewhere, outside the home, where nothing is made. With either of the first two set, the cache is not
+    /// in the home, and the guards of D259 fail on its cache map missing there.
     /// </summary>
-    internal static void PrepareGhidraCache(string home)
+    internal static IReadOnlyList<string> PrepareGhidraCache(string home)
     {
         if (!OperatingSystem.IsWindows())
         {
-            return;
+            return [];
         }
-        foreach (var folder in GhidraCacheFolders)
+        var made = GhidraCacheFolders.Select(folder => Path.Combine(home, folder)).ToList();
+        foreach (var folder in made)
         {
-            Directory.CreateDirectory(Path.Combine(home, folder));
+            Directory.CreateDirectory(folder);
         }
+        return made;
     }
 
     public void Dispose()
