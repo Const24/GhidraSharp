@@ -176,7 +176,8 @@ An import starts a new project, so an edit above it cannot be in the current one
 between it and that line. So an edit above a `writable_open` with no save in between is lost, whatever ended its
 JVM, unless a `save_attempt` with no `save` after it stands below the edit, when nobody knows (D49). One below the last
 save may still be held by a running JVM. That is what `prior_markup` on `open_program` reports, counted by
-`MarkupSummary`; on a copy it also counts what a save reached after the copy was taken (D262). A script's source sits out of line under `scripts/<sha256>.<ext>` beside the journal.
+`MarkupSummary`; on a copy it also counts what a save reached after the copy was taken (D262). A script's source sits
+out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
 what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
