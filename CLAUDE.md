@@ -18,20 +18,21 @@ skill, so a rule that every change needs belongs here and nowhere else.
 
 ## Three artifacts that move together
 
-| Artifact    | Built from                                      | Ships as                                                       |
-| ----------- | ----------------------------------------------- | -------------------------------------------------------------- |
-| C# client   | `src/GhidraSharp/` (`net10.0`)                  | NuGet `Const24.GhidraSharp`                                    |
-| Java server | `server/` (Gradle, Ghidra as a library)         | NuGet `Const24.GhidraSharp.Server`, and inside the MCP tool    |
-| MCP server  | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp`, its server inside |
+| Artifact    | Built from                                      | Ships as                                                                |
+| ----------- | ----------------------------------------------- | ----------------------------------------------------------------------- |
+| C# client   | `src/GhidraSharp/` (`net10.0`)                  | NuGet `Const24.GhidraSharp`                                             |
+| Java server | `server/` (Gradle, Ghidra as a library)         | NuGet `Const24.GhidraSharp.Server`, packed by `src/GhidraSharp.Server/` |
+| MCP server  | `src/GhidraSharp.Mcp/` (stdio, over the client) | NuGet dotnet tool `Const24.GhidraSharp.Mcp`, its server inside          |
 
 Three NuGet packages and nothing else: the GitHub Release has its notes and no file attached
-([D162](docs/mcp/decisions.md)).
+([D162](docs/mcp/decisions.md)). `src/GhidraSharp.Sample/`, a console client that exercises the API, builds with the
+solution and is packed into none of them.
 
 `proto/ghidrasharp.proto` is the one source of the wire contract: both sides generate from it, and
 nobody hand-writes a DTO. On the C# side the generated types are `Access="Internal"` and reach the tests
 through `InternalsVisibleTo`; the public surface is the hand-written records in `Model.*.cs`.
 
-**One version, written in five places:** the `<Version>` of the three csprojs under `src/`, `version` in
+**One version, written in five places:** the `<Version>` of the three packed csprojs under `src/`, `version` in
 `server/build.gradle`, and the newest heading of `CHANGELOG.md`. `VersionAgreementTests` fails when they
 disagree with each other or with what the MCP server reports in `server_info` and in its handshake.
 
@@ -151,25 +152,29 @@ finished by a second run: the same command with `GHIDRASHARP_REPLAY_SWEEP_RESUME
 ran with, its seed taken from its log where none is set. It refuses another commit, seed, list, servers or order seed,
 takes only the rows its records lack, goes on in the same log and record file, and writes the whole run's TSV and
 `.model.tsv` at its end; a fresh run refuses a TSV that holds a run's records (D245).
-A list or the whole sweep runs kept unless `GHIDRASHARP_REPLAY_SWEEP_SERVERS` says `cold` ([D260](docs/mcp/decisions.md)):
-each bench serves its rows from two JVMs it keeps, one for the live laps and one for the rebuild laps, beside cold twins of
-every named row, regression row and letter alone and of 3% of the rest, each compared inline, and
-`GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED` orders the takes; set it beside the command above. `cold` takes each row on JVMs of
-its own. Kept is the sweep of record by the maintainer's word, given once a release check had run the cold and the kept
-whole sweeps at one commit and sample seed and compared their records. A change to the kept host or its stand-in, to the
-record or its digest rules, or a new Ghidra version calls for that again: the cold whole sweep, with the variable set to
-`cold`, then `GHIDRASHARP_REPLAY_SWEEP_COMPARE`, naming the cold run's record file and the kept run's with
-the path separator between them, and `--filter-method "*Two_runs_records_agree*"`. Each row that differs is taken again
-with `GHIDRASHARP_REPLAY_SWEEP_RETAKE`, naming the kept run's TSV and the row with the path separator between them, and
+A list or the whole sweep runs kept unless `GHIDRASHARP_REPLAY_SWEEP_SERVERS` says `cold`
+([D260](docs/mcp/decisions.md)): each bench serves its rows from two JVMs it keeps, one for the live laps and one for
+the rebuild laps, beside cold twins of every named row, regression row and letter alone and of 3% of the rest, each
+compared inline, and `GHIDRASHARP_REPLAY_SWEEP_ORDER_SEED` orders the takes; set it beside the command above. `cold`
+takes each row on JVMs of its own. Kept, `GHIDRASHARP_REPLAY_SWEEP_KEPT_HEAP_MB` (2048) sets a kept JVM's heap ceiling
+and `GHIDRASHARP_REPLAY_SWEEP_RECYCLE` (150) the rows a pair serves before it is recycled, and a pair is recycled sooner
+once its two JVMs pass a bench's share of `GHIDRASHARP_REPLAY_SWEEP_MEMORY_GIB` (24) less
+`GHIDRASHARP_REPLAY_SWEEP_TWIN_PEAK_MB` (1024), the room a cold twin's JVM takes at its peak. Kept is the sweep of
+record by the maintainer's word, given once a release check had run the cold and the kept whole sweeps at one commit and
+sample seed and compared their records. A change to the kept host or its stand-in, to the record or its digest rules, or
+a new Ghidra version calls for that again: the cold whole sweep, with the variable set to `cold`, then
+`GHIDRASHARP_REPLAY_SWEEP_COMPARE`, naming the cold run's record file and the kept run's with the path separator between
+them, and `--filter-method "*Two_runs_records_agree*"`. Each row that differs is taken again with
+`GHIDRASHARP_REPLAY_SWEEP_RETAKE`, naming the kept run's TSV and the row with the path separator between them, and
 `--filter-method "*taken_again_on_demand*"`: its pair's history replayed in order on a fresh pair, and the row alone
 three times cold and three times kept. The comparison then rules it field by field: a field stable cold that differs in
 any kept take, the history replay included, blocks kept; where the retakes match kept and not cold, or a field flips
 between cold takes, it is cold noise for that field alone; a row that differed once kept and agrees with cold in every
 retake is unreproduced, and one whose difference touches Marked, the broken list, misread or P0 goes to the maintainer;
-more than 5 unreproduced rows in a run block. A stopped run resumes only at the commit it ran at, where the switch reads as
-it did then, so no run crosses the change of the default. A landing that changes the switch checks it by a list run of the
-named rows in each mode, from a file of the sequences `ReplaySweepIntegrationTests.Named` holds, one a line, the run adding
-their partners; the whole sweep stays a release candidate's.
+more than 5 unreproduced rows in a run block. A stopped run resumes only at the commit it ran at, where the switch reads
+as it did then, so no run crosses the change of the default. A landing that changes the switch checks it by a list run
+of the named rows in each mode, from a file of the sequences `ReplaySweepIntegrationTests.Named` holds, one a line, the
+run adding their partners; the whole sweep stays a release candidate's.
 
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.
