@@ -7511,6 +7511,24 @@ empty walk advised `define_function` at it.
   placeholders have no `code_unit`; and `CodeToolsTests` on a server that can describe one callee of two. Each red with
   its lookup left out, the last with the failure let through.
 
+## D275 — a call the engine refuses in a replay is a failed row, and the pass goes on
+
+**Proposed (adds to D261, and supersedes its words "No kept test holds the `try` alone" and the reason it gives for
+them).** D261 turned a refused pin of a name into a row. Three other writes of a pass stood in no `try`, the one that
+makes a function and the ones that set a comment and a bookmark, and so did its reads of what stands at a place. A refusal
+of any of them left the pass: the tool answered with the error, what the pass had written before it was in no report, and
+nothing after the line was replayed.
+
+- **One `catch` stands around the dispatch of a line by its kind,** for every refusal but the server's death, which still
+  ends the pass. The line is counted `failed`, reason `engine_refused`, with its `slot` and `wanted` and the server's words
+  in `detail`, and the pass goes on. It covers the writes and the reads alike, and any call a later version adds there.
+- **The inner `try` blocks stay,** as each gives a closer reason: `rejected_name`, `duplicate_name`, `unresolved_type`.
+- **A refused write that makes a function counts as a write.** The server can answer such a call with a failure once the
+  decoding is committed, as where no instruction stands at the address afterwards. The pass notes a write before the row, so
+  that the program has unsaved changes and a close does not discard them unasked.
+- **Rejected: a `try` at each of the three writes.** It leaves the reads out, and the next call somebody adds.
+- **The cost:** on a server that refuses every call, a pass gives a `failed` row for each line, where it ended at the first.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
