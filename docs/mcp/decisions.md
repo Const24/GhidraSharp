@@ -7589,7 +7589,8 @@ journal had no line for the target. A field report.
   `failed` are together every slot: what the call made is `created` and the whole of `also_made`. A slot that names a target
   the stub's slot already made is `existing`, as the second of two slots that name one address is.
 - **`import.seeded` counts them, and `import.seeds.also_made` lists them,** a row of `address`, the seed's own, `entry` and
-  `name` for each, a pointer's among them.
+  `name` for each, a pointer's among them. That list is cut as the table's is, with `also_made_total` beside it: a table of a
+  thousand stubs in a seed file made a reply longer than a host shows whole.
 - **Each has a `define_function` line of its own,** right after the stub's: `old` null, `new` its name, `instruction_set_bit`
   where its code stands under that set, and `made_with_stub`, the stub's address. `markup_history` then shows it, and a
   replay makes it by its own line, in its own instruction set, where the stub's line has not brought it.
@@ -7607,6 +7608,11 @@ journal had no line for the target. A field report.
   row in `markup_history`, and its return where the stub's line does not bring it.
 - **Known limit: a replay of a line written before the field makes a stub's target with no word of it.** The function comes
   back as it did.
+- **Known limit: a stub that jumps through a constant and lies above its target comes back as an ordinary function, counted
+  `applied`.** A replay makes the highest function first. Nothing is decoded then at the place the constant names, and Ghidra
+  takes no such code for a stub; the target's own line makes the target after it. Seen on SH-2, with the code decoded by a
+  script before the stub was defined, and held by no test. What would mend it, a line made with a stub before the stub's own, is
+  the replay's order.
 - **Known limit: where a label's name is in the way at a stub's target, a dry run counts `applied` what the wet pass answers
   with a `conflict` row.** The dry run makes no stub, so it finds a label there and no function whose name to compare. No test
   keeps the dry run's side.
@@ -7641,7 +7647,8 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
 - **Where the stub reads the given name already, as its target's, nothing is renamed:** there is no name of its own to pin, and
   Ghidra refuses the pin (D261).
 - **A refused rename leaves the function made and journaled,** and `notice` says that the name was refused, in the engine's
-  words, and what the function is called.
+  words, and what the function is called. Two labels at the stub bring Ghidra to a refusal: the stub takes the first one's
+  name, and it cannot take the second one's while that label stands.
 - **A stub of an import takes a name too,** and keeps it over a save.
 - **An import's seed does the same in the server** (B76 in [`docs/bridge/decisions.md`](../bridge/decisions.md)), where no
   journal and no replay stand between.
@@ -7652,6 +7659,9 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
   to say why, it would have to name the stub's target, which no reply gives where that function stood before.
 - **What it costs:** two lines for one call, and a stub that no longer follows its target's name, which is what a name of its
   own means.
+- **Known limit: a given name that a label on the stub has already writes no `rename` line.** The stub takes the label's name, so
+  nothing is renamed, and a replay passes over the name on a stub's `define_function` line (D261). On a rebuilt project where
+  the label is not back, as one a script put there is not, the stub reads the name Ghidra computes.
 - **What holds it:** `StubFunctionsTests` gives a stub a name and then renames its target: the stub keeps its own, and on a
   rebuilt store the first replay brings both names and the second finds every line `existing`, red with the rename out. A name
   the stub reads already is no refusal and has no `rename` line, red with the comparison out, where Ghidra's refusal is in the

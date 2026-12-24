@@ -258,11 +258,12 @@ Four more things only you can know, all part of the import's identity, so one th
   analysis
   and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv`
   (`<sha>-<tag>.seeds.tsv` for an import after the first) beside the
-  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed.
+  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists under `failed`
+  what failed, where a `name_refused` row whose `detail` says that the function was made is of one that `created` counts.
   `import.seeded` is how many functions they made, those Ghidra made of what a seed's stub jumps to among them, which
-  `import.seeds.also_made` lists. A name stated for a function is the name it gets, a stub's too: one a seed makes, or one
-  analysis also found, which is counted as `named`, and `replaced_names` lists any name it took the place of that something had
-  chosen. Reopening
+  `import.seeds.also_made` lists, with `also_made_total` when it lists fewer than there are. A name stated for a function is
+  the name it gets, a stub's too: one a seed makes, or one analysis also found, which is counted as `named`, and
+  `replaced_names` lists any name it took the place of that something had chosen. Reopening
   a wiped store with nothing stated reads a named file again from the path on the journal's import line. If it is gone or changed the open
   is refused until
   you put it back or state the placement. A default file that changed opens, and `import.warnings` says so.

@@ -2048,10 +2048,15 @@ without the name it was given.
 - **The source is set only where the name that stands is stored,** that is, where its source is no longer `DEFAULT` once the
   name was set. A stub that reads the stated name is an `existing` row under that name: nothing is left unnamed, so nothing is
   told, as D261 has it for a replay.
-- **Both writes stand in one `try`, whose `catch` takes `IllegalArgumentException` too.** A refusal is then a `failed` row of
-  reason `name_refused` with Ghidra's words, and the import goes on. No seed is known that brings the write to one.
+- **Both writes stand in one `try`, whose `catch` takes `IllegalArgumentException` too.** A refusal is then a row of reason
+  `name_refused` with Ghidra's words, and the import goes on. Two symbols at one address bring Ghidra to a refusal, where the
+  stated name is the second one's. No seed is known that brings it to the exception the `catch` takes since this.
 - **A seed that makes a stub gives it the stated name** right after the stub is made, so that one line of a seed file means one
   thing whoever made the function: a stub analysis found took the name before this.
+- **A name refused there hides nothing that was made.** The row is `created`, under the name the function has and with its
+  `also_made`, and it has the refusal beside them: the reason `name_refused`, and in `detail` the sentence `define_function`
+  answers with (D280 there). `open_program` lists it in `seeds.failed` with the failed ones. A `failed` row alone said that the
+  seed made nothing, where the import had gained the stub and its target.
 - **Rejected: another name first and then the stated one,** which would store the stated name on a stub that reads it. The stub
   would then keep that name when its target is renamed, and D261 found nothing there to pin.
 - **What holds it:** `ImportPlanIntegrationTests`, on an SH-2 image whose stub jumps to a function a seed names. A second seed

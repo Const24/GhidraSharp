@@ -761,9 +761,9 @@ below says what an older server answers, it is one that reports this client's wi
   ([D210, D220, D279](docs/mcp/decisions.md))
 - **`define_function` at a stub, and an import's seed at one, tell every function they made.** `also_made` gives the entry and
   name of each function Ghidra made of what the stub jumps to, `import.seeded` counts them, `import.seeds.also_made` lists
-  them, and each function a call made has a `define_function` line. A name given for the stub is its own: `define_function`
-  renames it in the same call, with a `rename` line after the others, and an import gives a seed's stub the name its row
-  states. ([D279, D280](docs/mcp/decisions.md), [B76](docs/bridge/decisions.md))
+  them, with `also_made_total` when it lists fewer, and each function a call made has a `define_function` line. A name given
+  for the stub is its own: `define_function` renames it in the same call, with a `rename` line after the others, and an import
+  gives a seed's stub the name its row states. ([D279, D280](docs/mcp/decisions.md), [B76](docs/bridge/decisions.md))
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
   entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D210](docs/mcp/decisions.md))
