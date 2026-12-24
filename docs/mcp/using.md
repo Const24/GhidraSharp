@@ -316,15 +316,15 @@ journal kept it, states nothing. To give such a binary its placement back, appen
 calls with no known target, and `calls_into_no_function`, their calls to a known address where no function starts, with the lowest
 call sites in `calls_into_no_function_samples`. Such a call is on record and is no edge until `define_function` makes its target a
 function, so read the three before believing an empty walk or an empty callers list. They count what is known to be missing, and
-zero does not mean complete. Nor does a call with a target on record always reach code: a callee with `code_unit`, or `to_code_unit` on an
-edge's row, holds `data` or `undefined` bytes and no instruction, as a target Ghidra read out of a table can (D274). `survey_program` answers `calls_into_no_function` for the whole program and
-`unresolved_computed_jumps`: each jump may hide code behind it, and on a raw image a writable block is the first suspect. Each
-count comes with its lowest ten addresses, in `calls_into_no_function_samples` and `unresolved_computed_jump_samples`, and
-`flow_gaps` lists the instructions behind six of the counts, by kind and over a range, each with the function holding it as
-`function` and `function_entry`; `unattributed_call_refs` has no kind there. A call to an address where no function starts can
-still land in a function, in its middle: the row then names it as `target_function`, with its entry as `target_function_entry`, and
-`define_function` at the target splits it. A page of `flow_gaps` ends between two instructions where its size would pass what a
-host shows whole, and `next_start` is the first instruction left out.
+zero does not mean complete. Nor does a call with a target on record always reach code: a callee with `code_unit`, or `to_code_unit`
+on an edge's row, holds `data` or `undefined` bytes and no instruction, as a target Ghidra read out of a table can (D274).
+`survey_program` answers `calls_into_no_function` for the whole program and `unresolved_computed_jumps`: each jump may hide code
+behind it, and on a raw image a writable block is the first suspect. Each count comes with its lowest ten addresses, in
+`calls_into_no_function_samples` and `unresolved_computed_jump_samples`, and `flow_gaps` lists the instructions behind six of the
+counts, by kind and over a range, each with the function holding it as `function` and `function_entry`; `unattributed_call_refs` has
+no kind there. A call to an address where no function starts can still land in a function, in its middle: the row then names it as
+`target_function`, with its entry as `target_function_entry`, and `define_function` at the target splits it. A page of `flow_gaps`
+ends between two instructions where its size would pass what a host shows whole, and `next_start` is the first instruction left out.
 
 The import and `survey_program` answer `undecodable_flow_targets`: places a decoded instruction's flow goes on to, a fall-through or a
 jump or call target, in initialized memory, holding no instruction and no defined data, whose bytes the program's language does not
@@ -403,10 +403,10 @@ you see that the analyzer added nothing.
 `functions` means the functions this program defines, in every reply: it is `function_count` in
 `survey_program` and `total` in an unfiltered `list_functions`. The imports that are functions are counted apart, as
 `external_functions` and `external_function_count`: the rows of `imports` with `is_function` true. It is false for imported
-data and for an import Ghidra made no function of, as one no code uses, so `total` there can be more (D273). A stub with code that jumps to one,
-such as a PLT entry, is a function of this program. An `open_program` of a program a script is running on leaves
-`functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which the script
-holds until it ends.
+data and for an import Ghidra made no function of, as one no code uses, so `total` there can be more (D273). A stub with
+code that jumps to one, such as a PLT entry, is a function of this program. An `open_program` of a program a script is
+running on leaves `functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which
+the script holds until it ends.
 
 All three placement values are fixed by the import. They are recorded against the cached project and
 reported by `list_programs`. A later open naming a different one, or another `memoryPlan`,
@@ -435,13 +435,13 @@ by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D
 `function`, `call_arguments`, `call_graph` and `function_fingerprint` do, `address` takes the function's name too: a value that starts with
 `0x` is an address, and any other is looked up as a name first, then read as an address, so `dead` is the function named `dead` where there
 is one, and `0xdead` is always the address. A name several functions have is refused with their entries, and one that no function has and
-an import does with its library and its `xref_address`, which `call_graph` and `call_arguments` take where the import is a function; for one
-that is none, the refusal names `xrefs` and `anchors` (D273). `rename` takes a symbol's address
-or its current name in `address`, and refuses a value without `0x` that names both. `listing` reads from an address alone: a name that does
-not read as hex is refused, and one that does is read as an address. An option under a name the tool does not have is refused, and the
-refusal names the option nearest to it where one is near (D229). A call that leaves out an option the tool needs, or gives it as `null`,
-is refused in the same shape, naming what it left out, and so is an entry of `memoryPlan`, `context` or `fields` that leaves out a field
-its schema lists as required (D241). A text that holds half of a surrogate pair, as one cut in the middle of an emoji does, is refused
+an import does with its library and its `xref_address`, which `call_graph` and `call_arguments` take where the import is a function; for
+one that is none, the refusal names `xrefs` and `anchors` (D273). `rename` takes a symbol's address or its current name in `address`, and
+refuses a value without `0x` that names both. `listing` reads from an address alone: a name that does not read as hex is refused, and one
+that does is read as an address. An option under a name the tool does not have is refused, and the refusal names the option nearest to it
+where one is near (D229). A call that leaves out an option the tool needs, or gives it as `null`, is refused in the same shape, naming what
+it left out, and so is an entry of `memoryPlan`, `context` or `fields` that leaves out a field its schema lists as required (D241).
+A text that holds half of a surrogate pair, as one cut in the middle of an emoji does, is refused
 naming the option, the character of the text, counted from 0, and the half: `'comment' cannot read option 'text': character 1 of it is
 \ud83d, half of a surrogate pair with no other half` (D269); a call that also gives a name twice may be answered with the bare error
 still.
@@ -469,8 +469,9 @@ A few are worth knowing about before you need them:
   says how many of those rows the size of the reply kept out, the ones that count least: a narrower range, a lower `limit` or a
   higher `valueBits` brings a list whole.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
-  import's call sites are at its `xref_address`; its `iat_slot`, the address of the pointer the program reaches it through where
-  it has one, answers `xrefs` with the instructions that read it, and not the calls through a stub (D271). `targets` accounts for each name
+  import's call sites are what `xrefs` on its `xref_address` gives; on its `iat_slot`, the address of the pointer the program
+  reaches it through where it has one, `xrefs` gives the instructions that read it, and not the calls through a stub (D271).
+  `targets` accounts for each name
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
   code no function covers. A row found under targets of two replies comes in both, so a sum over replies counts it twice.
   Bytes nothing has decoded make no reference and so no row, and neither does a call through a value analysis did not
@@ -590,13 +591,13 @@ A few are worth knowing about before you need them:
   than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a local
   never is one: `frame_offset` says where in the caller's frame it points, from the stack pointer the caller had at its entry,
   `-0x4` for a pointer made four bytes below it. An import is given by its `xref_address`: on an analyzed PE a call through its
-  slot is on record there, as one through its stub is (D273). `callSite` in place of `address` reads one call instruction, as `flow_gaps` lists a call no
-  analysis resolved, `CALL EAX` and `CALL dword ptr [EAX+4]` among them. Each argument's `storage` is where the call passes
-  it, and `storage_source` what says so: `recorded`, the parameter the program records, `ECX:4 (auto)` for the `this` of a
-  `__thiscall`; or `convention`, where the program records none, the place the site's `convention` gives an argument at that
-  position and of that type, which on a raw x86 image, whose compiler spec is `windows`, is `__stdcall`'s `Stack[0x4]:4` for
-  the first. That is the convention's rule, not a place the decompiler read, and a register the caller sets that the
-  convention does not pass is no argument (D233).
+  slot is on record there, as one through its stub is (D273). `callSite` in place of `address` reads one call instruction,
+  as `flow_gaps` lists a call no analysis resolved, `CALL EAX` and `CALL dword ptr [EAX+4]` among them. Each argument's
+  `storage` is where the call passes it, and `storage_source` what says so: `recorded`, the parameter the program records,
+  `ECX:4 (auto)` for the `this` of a `__thiscall`; or `convention`, where the program records none, the place the site's
+  `convention` gives an argument at that position and of that type, which on a raw x86 image, whose compiler spec is
+  `windows`, is `__stdcall`'s `Stack[0x4]:4` for the first. That is the convention's rule, not a place the decompiler
+  read, and a register the caller sets that the convention does not pass is no argument (D233).
 - **`field_access`** — which instructions read and write a field. Each row is one access through an address the code
   computes, as a `base` and an `offset` from it: a register or stack location as the function has it at entry, what memory
   holds at another base (`*(ECX+0x4)`), or a call's result. Give `fieldOffset`, `base` or both and it reads every function

@@ -7387,7 +7387,7 @@ one had no answer from the pass that knew it. A field report.
 
 ## D271 — `iat_slot` is the address of an import's slot, and `xrefs` on it gives what reads it
 
-**Proposed (corrects D21's finding that the slot answers nothing "forever, for every import", and the half of D2 that calls
+**Accepted (corrects D21's finding that the slot answers nothing "forever, for every import", and the half of D2 that calls
 `resolved_address` the import's address in its library).** D21 fed `xrefs` the value the tool prints as `iat_slot`, got no
 reference, and wrote into three texts that the slot answers none. That value was no slot: the server sends what Ghidra records
 as the import's address, and for a PE that is not bound Ghidra's loader records there what the file holds in the slot, the
@@ -7404,15 +7404,21 @@ told a caller not to try the one address that does answer.
   these are the call through the slot, the jump through it, the load of an imported datum and the stub's own jump; the call to
   the stub is not among them. `xref_address` stays the way to the call sites, and the texts say so first.
 - **No text names the type of those references.** Ghidra has two for them: `READ` for the call and the load, `INDIRECTION` for a
-  jump.
+  jump. Fields of the file's header can refer to a slot too, as the one that names the table does to its first: those rows
+  come from no function.
 - **Rejected: a change of what `GhidraImport.ResolvedAddress` holds,** with no new field: a published member would change its
   meaning, and lose the library's own address, which a bound image has there.
 - **Rejected: the slot found in the MCP layer** from the references to each import: a call per row of `imports`, which D21
   declined.
+- **What holds it:** `PeImportsTests` on that PE: the slot of each of six imports, the one by ordinal among them, and what
+  reads it; the lowest of three slots a script gave one import, the higher ones made first and two instructions below them
+  referring to it by data references; and no `iat_slot` on an ELF's four imports. `McpSessionTests` on the decompiler Ghidra
+  ships, a PE on Windows, where it once held that the slot answers nothing. `ToolsListTests` for the two texts. Red on the code
+  before this, where the field held `00002090` for a slot at `00402004`, and on each edit of its own.
 
 ## D272 — a jump through an import's slot is a tail call, and counts among the calls
 
-**Proposed (adds to D132, which put `tail_call` on the rows of `xrefs` and `anchors`, and to D183's groups).** A function
+**Accepted (adds to D132, which put `tail_call` on the rows of `xrefs` and `anchors`, and to D183's groups).** A function
 that ends in a jump through an import's slot hands control to the import and does not come back, as one that ends in a jump to a
 function of the program does. The second read `tail_call` true and the first false: `tail_call` was asked of a reference Ghidra
 types as a call, and it types a jump to an import as a jump (B75). So a caller counting who calls an import by `is_call` and
@@ -7428,10 +7434,13 @@ types as a call, and it types a jump to an import as a jump (B75). So a caller c
   `calls`.
 - **`call_graph` gains no edge.** Its edges are Ghidra's own list of what a function calls, which holds no such jump (B13 in the
   bridge log), and its texts say that a jump into another function is none.
+- **What holds it:** `PeImportsTests`: the type and the three flags of every reference to an import called, jumped to and
+  behind a stub, and of what reads two of the slots; the counts of five functions grouped; and the import and its site in
+  `function`'s `calls`. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
 
 ## D273 — a name that is an import's is refused with its `xref_address`, and the texts say what `external_functions` leaves out
 
-**Proposed (adds to D104, which says what is at an address no function holds, to D228, and to D33's two counts).** `imports`
+**Accepted (adds to D104, which says what is at an address no function holds, to D228, and to D33's two counts).** `imports`
 hands out a name, and a tool that takes a function's name answered it with `no function found at name X`, as if the name were
 nobody's: an import whose stub has its name was found through the stub, and the rest were not. `call_graph` and
 `call_arguments` do take an import, by its `xref_address`, and the refusal did not say so. At the `xref_address` of an import
@@ -7452,16 +7461,22 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
   the rows without a function are the datum the code reads, the import nothing uses and the import the code only jumps to.
 - **Rejected: a count of every import beside `external_functions`,** a field in two replies for what `imports` says at once.
 - **An import called through its slot has its calls on record on an analyzed PE.** The notice of `call_arguments` and the guide
-  said it has none, and the reply they stood beside gives the call and its caller there. Both now say what a reply with no call
-  shows.
+  said it has none, and the reply they stood beside gives the call and its caller there. The notice no longer speaks of an
+  import, and the guide says that the call is on record.
+- **What holds it:** `CodeToolsTests` on scripted servers: both wordings whole from each of the six tools, a name neither list
+  has and a server that lists no imports keeping the first refusal, and several imports of one name with the cut at 20.
+  `PeImportsTests` on real Ghidra: the address a refusal gives is taken by `call_graph` and `call_arguments`, which give the
+  function that calls through the slot; the three imports that are no function are refused by name and by address, and `xrefs`
+  and `anchors` answer for each; and the two counts are 3 and 6. `ToolsListTests` for the texts. Each red on an edit of its own.
 
 ## D274 — a callee where no instruction starts says what is there
 
-**Proposed (adds to D108's `calls`, to D112, which names such a function only where a search ran out of edges, and to D200).**
+**Accepted (adds to D108's `calls`, to D112, which names such a function only where a search ran out of edges, and to D200).**
 Ghidra reads a pointer out of a table, takes the call through it as a call to what the pointer names, and makes a function there
-with no look at what the bytes are: the body is the one address. On a PE written for the tests a call through a pointer to a
-string does so. `function` listed that target among its `calls`, `call_graph` had an edge to it, `unresolved_call_sites`
-said 0, and no field told it from a call to code. Where no function was made, an empty walk advised `define_function` at it.
+of bytes nothing has defined yet, code or not. On a PE written for the tests a call through a pointer to a string does so, and
+the string is defined data in the end, with the function on it. `function` listed that target among its `calls`, `call_graph`
+had an edge to it, `unresolved_call_sites` said 0, and no field told it from a call to code. Where no function was made, an
+empty walk advised `define_function` at it.
 
 - **A field on the row, present only where no instruction starts, `data` or `undefined`,** the words `find_values` has for a
   code unit: `code_unit` on a row of `function`'s `calls` and of `call_graph`'s `path`, `to_code_unit` on an edge's row.
@@ -7476,6 +7491,11 @@ said 0, and no field told it from a call to code. Where no function was made, an
   function of the program, and does not serve `function`, whose target may start none.
 - **Rejected: a count and a kind of `flow_gaps` for calls to no instruction.** It names call sites, and the question is what the
   callee is.
+- **What holds it:** `CallGraphRepliesTests` and `FunctionRepliesTests` on an image with two computed calls a script resolved,
+  one into a dword and one into undefined bytes, with a function at each and with none, beside four callees that are code;
+  `PeImportsTests` on the call through the pointer to a string, as analysis makes it; `FunctionRepliesTests` on an ELF's stubs,
+  whose placeholders have no `code_unit`; and `CodeToolsTests` on a server that can describe one callee of two. Each red with its
+  lookup left out, the last with the failure let through.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
