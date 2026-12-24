@@ -344,8 +344,8 @@ message SeedOutcome {
   string kind = 1;        // "function", "code" or "pointer"
   string address = 2;     // as stated; on pointer, where that pointer is
   string outcome = 3;     // "created", "decoded", "existing", "named" or "failed"
-  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes" or "null_pointer"
-  string detail = 5;      // on failed: the same in words
+  string reason = 4;      // on failed: define_function's refusal code, "bad_address", "undecodable" or, on pointer, "no_bytes" or "null_pointer"; on created: "name_refused" where Ghidra refused the stated name once the function was made
+  string detail = 5;      // the reason in words
   string name = 6;        // the function's name, on created, existing and named
   string carved_from = 7; // the function this one was cut out of, when it was
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one

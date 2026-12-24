@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
@@ -135,8 +137,8 @@ public sealed class StandInEngineTests
         await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
     }
 
-    // Ghidra makes a stub under a name of its own and takes the caller's by a rename after it. No input is known whose name
-    // passes the first screen and is refused there, so the engine is a stand-in.
+    // Ghidra makes a stub under a name of its own and takes the caller's by a rename after it. StubFunctionsTests has it refuse
+    // one on a real program; here the engine refuses any, in words of its own.
     [Fact]
     public async Task A_name_the_engine_refuses_after_the_function_was_made_is_a_notice()
     {
@@ -170,6 +172,26 @@ public sealed class StandInEngineTests
             "The journal did not take its rename line (the disk is full). The edit is in the program, but markup_history " +
             "will not list it and replay_markup will not put it back.",
             ToolReply.Field(reply, "notice"));
+    }
+
+    // A table in a seed file names a row for each stub's target, and a thousand of them made a reply a host cuts (D279).
+    [Fact]
+    public async Task An_import_that_made_a_function_with_each_of_a_thousand_stubs_answers_in_a_reply_a_host_shows_whole()
+    {
+        await using var bench = await Bench.StartAsync(new SeedsAThousandStubs());
+
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+
+        var import = ToolReply.Field(opened, "import")!;
+        Assert.Equal(2000, ToolReply.Field(import, "seeded"));
+        var seeds = ToolReply.Field(import, "seeds")!;
+        var made = ((IEnumerable<object>)ToolReply.Field(seeds, "also_made")!).ToList();
+        Assert.InRange(JsonSerializer.Serialize(opened, McpJsonUtilities.DefaultOptions).Length, 1, Truncate.HostCeilingChars);
+        Assert.InRange(made.Count, 1, 999);
+        Assert.Equal(
+            Enumerable.Range(0, made.Count).Select(slot => (SeedsAThousandStubs.Slot(slot), SeedsAThousandStubs.Target(slot))),
+            made.Select(row => ((string)ToolReply.Field(row, "address")!, (string)ToolReply.Field(row, "entry")!)));
+        Assert.Equal(1000, ToolReply.Field(seeds, "also_made_total"));
     }
 
     private sealed class Bench : IAsyncDisposable
@@ -243,6 +265,30 @@ public sealed class StandInEngineTests
                 NewName = request.NewName,
                 Replaced = "thunk_FUN_00001002",
             });
+    }
+
+    /// <summary>The same engine, whose import read a table of a thousand pointers in its seeds, each to a stub that jumps to code of its own.</summary>
+    private sealed class SeedsAThousandStubs : StandInEngine
+    {
+        public static string Slot(int slot) => $"{0x3000 + (4 * slot):x8}";
+
+        public static string Target(int slot) => $"{0x8000 + (4 * slot):x8}";
+
+        public override async Task<OpenProgramReply> CreateProject(CreateProjectRequest request, ServerCallContext context)
+        {
+            var reply = await base.CreateProject(request, context);
+            reply.ImportReport = new Protocol.ImportReport();
+            reply.ImportReport.Seeds.AddRange(Enumerable.Range(0, 1000).Select(slot => new Protocol.SeedOutcome
+            {
+                Kind = "pointer",
+                Address = Slot(slot),
+                Outcome = "created",
+                Name = $"thunk_FUN_{Target(slot)}",
+                Target = $"{0x6000 + (4 * slot):x8}",
+                AlsoMade = { new Protocol.MadeFunction { Entry = Target(slot), Name = $"FUN_{Target(slot)}" } },
+            }));
+            return reply;
+        }
     }
 
     /// <summary>An engine with one program, which refuses every function after decoding the code for it.</summary>

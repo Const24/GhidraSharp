@@ -371,27 +371,36 @@ public sealed class ProgramTools
         "journal, and close_program deletes it.";
 
     // Rows only for what did not go through or cost something: a long seed file that worked has nothing to say place by place.
-    private static object SeedRows(IReadOnlyList<SeedOutcome> seeds) => new
+    private static object SeedRows(IReadOnlyList<SeedOutcome> seeds)
     {
-        function = Counted(seeds.Where(s => s.Kind == "function")),
-        code = Counted(seeds.Where(s => s.Kind == "code")),
-        pointer = seeds.Any(s => s.Kind == "pointer") ? Counted(seeds.Where(s => s.Kind == "pointer")) : null,
-        failed = seeds
-            .Where(s => s.Outcome == "failed")
-            .Select(s => new { kind = s.Kind, address = s.Address, target = s.Target, reason = s.Reason, detail = s.Detail })
-            .ToList(),
-        carved = seeds
-            .Where(s => s.CarvedFrom is not null)
-            .Select(s => new { address = s.Address, carved_from = s.CarvedFrom })
-            .ToList(),
-        also_made = seeds
+        var alsoMade = seeds
             .SelectMany(s => s.AlsoMade.Select(also => new { address = s.Address, entry = also.Entry, name = also.Name }))
-            .ToList(),
-        replaced_names = seeds
-            .Where(s => s.ReplacedName is not null)
-            .Select(s => new { address = s.Address, name = s.Name, replaced_name = s.ReplacedName })
-            .ToList(),
-    };
+            .ToList();
+        // Cut as define_pointed_functions cuts the same rows: a table of stubs has one for each (D279).
+        var budget = SizeCut.RowsChars;
+        var listed = SizeCut.Fitting(alsoMade.Take(AnnotationTools.MostPointerRows).ToList(), ref budget);
+        return new
+        {
+            function = Counted(seeds.Where(s => s.Kind == "function")),
+            code = Counted(seeds.Where(s => s.Kind == "code")),
+            pointer = seeds.Any(s => s.Kind == "pointer") ? Counted(seeds.Where(s => s.Kind == "pointer")) : null,
+            // With a function that was made and whose stated name was refused, which created counts (B76).
+            failed = seeds
+                .Where(s => s.Outcome == "failed" || s is { Outcome: "created", Reason: "name_refused" })
+                .Select(s => new { kind = s.Kind, address = s.Address, target = s.Target, reason = s.Reason, detail = s.Detail })
+                .ToList(),
+            carved = seeds
+                .Where(s => s.CarvedFrom is not null)
+                .Select(s => new { address = s.Address, carved_from = s.CarvedFrom })
+                .ToList(),
+            also_made = alsoMade.Take(listed).ToList(),
+            also_made_total = alsoMade.Count > listed ? alsoMade.Count : (int?)null,
+            replaced_names = seeds
+                .Where(s => s.ReplacedName is not null)
+                .Select(s => new { address = s.Address, name = s.Name, replaced_name = s.ReplacedName })
+                .ToList(),
+        };
+    }
 
     private static Dictionary<string, int> Counted(IEnumerable<SeedOutcome> seeds) =>
         seeds.GroupBy(s => s.Outcome, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);

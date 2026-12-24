@@ -260,10 +260,10 @@ public sealed record SeedOutcome
     /// <summary><c>created</c>, <c>decoded</c>, <c>existing</c>, <c>named</c> where a function already there took the stated name, or <c>failed</c>.</summary>
     public required string Outcome { get; init; }
 
-    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c>, <c>undecodable</c> or, on <c>pointer</c>, <c>no_bytes</c> or <c>null_pointer</c> for a slot that holds 0.</summary>
+    /// <summary>On <c>failed</c>, a code: one of <c>define_function</c>'s refusals, <c>bad_address</c>, <c>undecodable</c> or, on <c>pointer</c>, <c>no_bytes</c> or <c>null_pointer</c> for a slot that holds 0. On <c>created</c>, <c>name_refused</c> where Ghidra refused the stated name once the function was made, and <c>null</c> otherwise.</summary>
     public string? Reason { get; init; }
 
-    /// <summary>On <c>failed</c>, the same in words.</summary>
+    /// <summary>The <see cref="Reason"/> in words.</summary>
     public string? Detail { get; init; }
 
     /// <summary>The function's name, on <c>created</c>, <c>existing</c> and <c>named</c>.</summary>

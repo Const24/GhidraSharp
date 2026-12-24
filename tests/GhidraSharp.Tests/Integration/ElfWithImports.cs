@@ -10,6 +10,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// </summary>
 internal static class ElfWithImports
 {
+    private const int DynsymAt = 0x200;
     private const int PltAt = 0x1000;
     private const int DynamicAt = 0x2000;
     private const int DynamicEntries = 9;
@@ -47,8 +48,7 @@ internal static class ElfWithImports
         var sections = new StringTable();
 
         var symbolCount = 1 + Imports.Length + Functions.Length;
-        var dynsymAt = 0x200;
-        var dynstrAt = dynsymAt + (symbolCount * 24);
+        var dynstrAt = DynsymAt + (symbolCount * 24);
         var pltSize = PltEntrySize * (1 + Imports.Length);
         var textAt = PltAt + pltSize;
         int StubAt(int import) => PltAt + (PltEntrySize * (import + 1));
@@ -95,7 +95,7 @@ internal static class ElfWithImports
         var textEnd = at;
 
         // Dynamic symbols: index 0 is the null entry, imports are undefined, functions name their bodies.
-        var symbol = dynsymAt + 24;
+        var symbol = DynsymAt + 24;
         foreach (var (mangled, _) in Imports)
         {
             PutSymbol(image, symbol, strings.Add(mangled), section: 0, value: 0, size: 0);
@@ -122,7 +122,7 @@ internal static class ElfWithImports
         (ulong Tag, ulong Value)[] dynamic =
         [
             (5, (ulong)dynstrAt),         // DT_STRTAB
-            (6, (ulong)dynsymAt),         // DT_SYMTAB
+            (6, DynsymAt),                // DT_SYMTAB
             (10, (ulong)dynstr.Length),   // DT_STRSZ
             (11, 24),                     // DT_SYMENT
             (3, GotPltAt),                // DT_PLTGOT
@@ -154,7 +154,7 @@ internal static class ElfWithImports
         void Section(int index, string name, uint type, ulong flags, int addressAt, int size, uint link = 0, uint info = 0, ulong entrySize = 0) =>
             PutSectionHeader(image, index, sections.Add(name), type, flags, addressAt, size, link, info, entrySize);
 
-        Section(1, ".dynsym", 11, 2, dynsymAt, symbolCount * 24, link: 2, info: 1, entrySize: 24);
+        Section(1, ".dynsym", 11, 2, DynsymAt, symbolCount * 24, link: 2, info: 1, entrySize: 24);
         Section(2, ".dynstr", 3, 2, dynstrAt, dynstr.Length);
         Section(3, ".rela.plt", 4, 0x42, relaAt, relaSize, link: 1, info: PltSection, entrySize: 24);
         Section(PltSection, ".plt", 1, 6, PltAt, pltSize, entrySize: PltEntrySize);
@@ -168,6 +168,25 @@ internal static class ElfWithImports
         PutSectionHeader(image, 8, shstrtabName, 3, 0, shstrtabAt, shstrtab.Length, 0, 0, 0);
 
         return (image, calls.ToLookup(c => c.Import, c => (c.Function, c.Offset)));
+    }
+
+    /// <summary>
+    /// The same library, with the names of both its functions, local now, at the first one's code, which only jumps to the second
+    /// one's: a stub with two names and its target with none. Ghidra loads the image at 0x100000.
+    /// </summary>
+    public static (byte[] Image, string Stub, string Target) WithTwoNamesAtAStub()
+    {
+        var (image, _) = Build();
+        var first = DynsymAt + (24 * (1 + Imports.Length));
+        var second = first + 24;
+        var stub = (int)BinaryPrimitives.ReadUInt64LittleEndian(image.AsSpan(first + 8));
+        var target = (int)BinaryPrimitives.ReadUInt64LittleEndian(image.AsSpan(second + 8));
+        PutU64(image, second + 8, (ulong)stub);
+        image[first + 4] = 0;   // STB_LOCAL, STT_NOTYPE
+        image[second + 4] = 0;
+        image[stub] = 0xE9;     // jmp target
+        PutU32(image, stub + 1, (uint)(target - (stub + 5)));
+        return (image, $"{0x100000 + stub:x8}", $"{0x100000 + target:x8}");
     }
 
     private static void PutHeader(byte[] image, ushort programHeaders, ushort sectionHeaders)

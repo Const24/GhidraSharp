@@ -3091,15 +3091,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return SeedOutcome.failed("function", seed.stated(), made.refusal(), made.reason());
         }
         String name = made.name();
-        // Ghidra makes a stub without the name it is given, and takes one once the stub stands (B76).
+        String reason = "";
+        String detail = "";
+        // Ghidra makes a stub without the name it is given, and takes one once the stub stands. Where it refuses that one the
+        // function stands all the same, with what was made with it, so the row is of a function made (B76).
         if (!seed.name().isEmpty() && !seed.name().equals(name)) {
             SeedOutcome named = nameFoundFunction(p.getFunctionManager().getFunctionAt(seed.at()), seed);
             if ("failed".equals(named.outcome())) {
-                return named;
+                reason = named.reason();
+                detail = "The function was made, but the name " + seed.name() + " was refused (" + named.detail() + "): it is called "
+                        + name + ".";
+            } else {
+                name = named.name();
             }
-            name = named.name();
         }
-        return new SeedOutcome("function", seed.stated(), "created", "", "", name, made.carvedFrom(), "", "", false, made.alsoMade());
+        return new SeedOutcome(
+                "function", seed.stated(), "created", reason, detail, name, made.carvedFrom(), "", "", false, made.alsoMade());
     }
 
     // A name in the seed file is the caller's word on what this function is called, whoever found the function.

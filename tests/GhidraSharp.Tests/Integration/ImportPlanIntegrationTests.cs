@@ -869,6 +869,31 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
         Assert.Equal(("FUN_00002040", "DEFAULT"), await PrimaryNameAsync(bench, JumpTarget));
     }
 
+    // A stub takes the name that stands first at its place, and Ghidra refuses it the second one's while that one stands. The
+    // row said that the seed failed, and no reply told the two functions the import had gained.
+    [Fact]
+    public async Task A_seed_whose_name_Ghidra_refuses_tells_what_it_made_and_the_name_it_did_not_give()
+    {
+        var (image, stub, target) = ElfWithImports.WithTwoNamesAtAStub();
+        await using var plain = new Bench(image);
+        var analysisFound = (int)ToolReply.Field(Import(await plain.OpenAsync(statePlacement: false)), "functions_after_analysis")!;
+
+        await using var bench = new Bench(image);
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{stub}\tfunction\tuse\n"), statePlacement: false));
+
+        Assert.Equal((2, 2), (ToolReply.Field(import, "seeded"), (int)ToolReply.Field(import, "functions_after_analysis")! - analysisFound));
+        var seeds = ToolReply.Field(import, "seeds")!;
+        Assert.Equal(new Dictionary<string, int> { ["created"] = 1 }, (Dictionary<string, int>)ToolReply.Field(seeds, "function")!);
+        var made = Assert.Single((IEnumerable<object>)ToolReply.Field(seeds, "also_made")!);
+        Assert.Equal((stub, target), (ToolReply.Field(made, "address"), ToolReply.Field(made, "entry")));
+        var row = Assert.Single((IEnumerable<object>)ToolReply.Field(seeds, "failed")!);
+        Assert.Equal(("function", stub, "name_refused"), (ToolReply.Field(row, "kind"), ToolReply.Field(row, "address"), ToolReply.Field(row, "reason")));
+        Assert.Equal(
+            "The function was made, but the name use was refused (A symbol named use already exists at this address!): it is called second.",
+            ToolReply.Field(row, "detail"));
+        Assert.Equal(("second", "IMPORTED"), await PrimaryNameAsync(bench, stub));
+    }
+
     // In FingerprintCases: the stub, a bra and its delay slot, and where it lands.
     private const string Stub = "00002030";
     private const string JumpTarget = "00002040";
