@@ -632,11 +632,34 @@ public sealed class Sh2ImageTests : IEngineGated
         Assert.Empty((IEnumerable<object>)ToolReply.Field(widened, "matches")!);
         var absence = ToolReply.Field(widened, "absence")!;
         Assert.Contains("sign-extends", (string)ToolReply.Field(absence, "stored_form")!, StringComparison.Ordinal);
-        var shorter = Assert.Single((IEnumerable<object>)ToolReply.Field(absence, "shorter_forms")!);
+        var shorter = Assert.Single((IEnumerable<object>)ToolReply.Field(widened, "shorter_forms")!);
         Assert.Equal(("0x8000", 2), ((string)ToolReply.Field(shorter, "min")!, (int)ToolReply.Field(shorter, "size")!));
         // The form it names finds the word.
         var stored = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0x8000", size: 2, ct: Ct);
         Assert.Equal("00002010", ToolReply.Field(OnlyMatch(stored), "address"));
+    }
+
+    // One match read as every place the value is, and the mov.w that loads its 16-bit form was missed (D268).
+    [Fact]
+    public async Task A_value_stored_whole_and_as_a_shorter_word_names_the_shorter_form_beside_its_match()
+    {
+        var image = FlowImage.Of(
+            0x10,
+            (0x00, [0x9203, 0x000B, 0x0009, 0x0009, 0x0009]),   // mov.w @(0x200a),r2; rts; nop; two words reached by nothing
+            (0x0A, [0x8000]),                                   // the word, which the register holds as ffff8000
+            (0x0C, [0xFFFF, 0x8000]));                          // the value stored whole
+        await using var bench = Bench.Create();
+        await bench.OpenAsync(image, Sh2Image.Base);
+
+        var whole = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, "0xffff8000", ct: Ct);
+
+        Assert.Equal("0000200c", ToolReply.Field(OnlyMatch(whole), "address"));
+        var shorter = Assert.Single((IEnumerable<object>)ToolReply.Field(whole, "shorter_forms")!);
+        var (min, size) = ((string)ToolReply.Field(shorter, "min")!, (int)ToolReply.Field(shorter, "size")!);
+        Assert.Equal(("0x8000", 2), (min, size));
+        // The form it names finds the word the code loads, and the low half of the match above.
+        var words = await NavigationTools.FindValues(bench.Sessions, bench.ProgramId, min, size: size, ct: Ct);
+        Assert.Equal(["0000200a", "0000200e"], ((IEnumerable<object>)ToolReply.Field(words, "matches")!).Select(match => (string)ToolReply.Field(match, "address")!));
     }
 
     // Each match carries its bytes, so the server ends a page at 16 MiB of them: two matches of a pattern just over

@@ -982,8 +982,9 @@ below says what an older server answers, it is one that reports this client's wi
   `xref_from`, the referring addresses, and `xref_functions`, the functions they sit in, as `find_strings` does, with
   `xrefs_total` when there are more; both are empty until `analyze` has made the references. The description also says
   what a value search cannot find: a value is searched as the bytes store it, so one the code sign-extends from a shorter
-  word is found at that size, and an empty reply's `absence` says so in `stored_form` and names those forms in
-  `shorter_forms`. ([D207](docs/mcp/decisions.md))
+  word is found at that size, as an empty reply's `absence` says in `stored_form`. For one value `shorter_forms` names those
+  forms, each the `min` and `size` to search with, beside its matches as without any.
+  ([D207, D268](docs/mcp/decisions.md))
 - **`find_bytes` and `find_values` take `runs`.** With it, matches that follow one another, each one `alignment` after the
   last, are one row with `run_count` and `run_last`, and `limit` counts runs: a fill or an erased region is one row, where
   it was a row per address and a call per thousand of them. ([D206](docs/mcp/decisions.md))

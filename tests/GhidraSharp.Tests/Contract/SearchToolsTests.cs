@@ -309,6 +309,48 @@ public sealed class SearchToolsTests
             expected,
             string.Join(' ', NavigationTools.ShorterForms(value, size).Select(f => $"{ToolReply.Field(f, "min")}/{ToolReply.Field(f, "size")}")));
 
+    // Named only on an empty reply, the forms were missing exactly where one match reads as every place the value is (D268).
+    [Fact]
+    public async Task One_value_names_its_shorter_forms_at_one_place_with_matches_and_without()
+    {
+        await using var matching = await FakeServer.StartAsync(new SearchFake
+        {
+            Values = new FindValuesReply
+            {
+                Success = true,
+                Matches = { new ValueMatch { Address = "00402000", Value = 0xffff8000, Block = ".rdata", CodeUnit = "undefined" } },
+            },
+        });
+        await using var empty = await FakeServer.StartAsync(new SearchFake());
+
+        var found = await NavigationTools.FindValuesOf(matching.Client, 0xffff8000, 0xffff8000, 4, 0, null, null, 0, false, Ct);
+        var none = await NavigationTools.FindValuesOf(empty.Client, 0xffff8000, 0xffff8000, 4, 0, null, null, 0, false, Ct);
+
+        Assert.Single((IEnumerable<object>)ToolReply.Field(found, "matches")!);
+        Assert.Equal("0x8000/2", FormsOf(found));
+        Assert.Null(ToolReply.Field(found, "absence"));
+        Assert.Equal("0x8000/2", FormsOf(none));
+        // One place: absence says how a value is stored, and names no form.
+        Assert.Equal(["scope", "stored_form"], ToolReply.Field(none, "absence")!.GetType().GetProperties().Select(field => field.Name));
+    }
+
+    // 0x2000 to 0x2fff shares its upper bytes, and so do ffff8000 to ffff8fff: no range is one word to search for.
+    [Theory]
+    [InlineData(0x2000UL, 0x2fffUL)]
+    [InlineData(0xffff8000UL, 0xffff8fffUL)]
+    [InlineData(0x12345678UL, 0x12345678UL)]
+    public async Task A_range_and_a_value_with_no_shorter_form_name_none(ulong min, ulong max)
+    {
+        await using var server = await FakeServer.StartAsync(new SearchFake());
+
+        var reply = await NavigationTools.FindValuesOf(server.Client, min, max, 4, 0, null, null, 0, false, Ct);
+
+        Assert.Null(ToolReply.Field(reply, "shorter_forms"));
+    }
+
+    private static string FormsOf(object reply) =>
+        string.Join(' ', ((IEnumerable<object>)ToolReply.Field(reply, "shorter_forms")!).Select(f => $"{ToolReply.Field(f, "min")}/{ToolReply.Field(f, "size")}"));
+
     // A server older than the bytes of a match sends none and keeps matches at any address, so its reply would read as
     // aligned matches that hold nothing.
     [Fact]

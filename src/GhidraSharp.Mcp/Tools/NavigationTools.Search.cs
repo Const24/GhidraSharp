@@ -267,8 +267,9 @@ public sealed partial class NavigationTools
         "among them, and a match inside an instruction has neither. runs gives matches that follow one another, each one alignment after the last, as one match: address, " +
         "value and the rest are the first's, run_count is how many and run_last the last, and limit counts runs, so a " +
         "table of pointers into the range is one row. searched says what was walked, as " +
-        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. " + PageCut + " An empty " +
-        "reply's absence says in which shorter stored forms the value can be searched.")]
+        "find_bytes does. Paginated by next_start: pass it as start, and it is null when no match is left. " + PageCut + " For one value, " +
+        "shorter_forms names each shorter word a load would widen to it, as the min and size to search with; this search " +
+        "did not read them, and one can also match inside a match listed here.")]
     public static async Task<object> FindValues(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -351,15 +352,10 @@ public sealed partial class NavigationTools
             limit,
             next_start = kept < rows.Count ? found.Matches[kept].Address : found.NextStart,
             searched,
-            absence = found.Matches.Count == 0
-                ? new
-                {
-                    scope = BytesScope,
-                    stored_form = StoredForm,
-                    // Only for one value: a range has no one shorter word.
-                    shorter_forms = min == max && ShorterForms(min, size) is { Count: > 0 } forms ? forms : null,
-                }
-                : null,
+            // With matches too: a value stored whole here can be a shorter word elsewhere. A range gets none, one whose two
+            // ends share their upper bytes included, though a shorter range widens to that one (D268).
+            shorter_forms = min == max && ShorterForms(min, size) is { Count: > 0 } forms ? forms : null,
+            absence = found.Matches.Count == 0 ? new { scope = BytesScope, stored_form = StoredForm } : null,
         };
         return Reply(SearchedLists(found.SearchedBytes, found.SearchedBlocks, found.SkippedUninitialized, found.SkippedNotLoaded, found.SkippedMapped, Reply));
     }

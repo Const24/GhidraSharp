@@ -7268,7 +7268,7 @@ reference is recorded, was the reader's to know, where `xrefs`, `find_strings`, 
 
 ## D268 — `find_values` names the shorter stored forms of one value beside its matches too, at one place in the reply
 
-**Proposed (amends D207's bullet "The words on what is not found": where the forms stand, and when they are given).** A value
+**Accepted (amends D207's bullet "The words on what is not found": where the forms stand, and when they are given).** A value
 a load widens from a shorter word is searched at that word's size, and D207 named those forms in `absence`, so with no match
 alone. A value the program stores whole in one place and as a shorter word in another answered with its one match and no
 word of the other: one match read as every place the value is, and the code that loads the shorter word was missed. A field
@@ -7286,6 +7286,11 @@ report.
 - Rejected: a second list beside the matches with the one in `absence` kept. One fact would have two places.
 - Rejected: searching the forms too and counting them. That is two more walks of the memory a call, for an answer one call
   away.
+- **What holds it:** `SearchToolsTests` holds the one list with a match and with none, and an `absence` of two fields, red
+  with the forms given on an empty reply alone; and none for two ranges, one sharing its ends' upper bytes, and for a value
+  nothing shorter widens to, red with a range taken as its lowest value. `Sh2ImageTests` has `ffff8000` stored whole and,
+  apart from it, as the word a `mov.w` reads: the search for it gives one match and names `0x8000` at size 2, and that search
+  finds the word and the low half of the match; red as the first.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

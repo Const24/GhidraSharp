@@ -530,9 +530,11 @@ A few are worth knowing about before you need them:
     in, as `find_strings` gives them, with `xrefs_total` when there are more. Both are empty until `analyze` has made
     the references, which decoding alone does not on every processor.
   - **A value is found as the bytes store it.** One the code sign-extends from a shorter word is stored at that size:
-    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2. An empty reply's `absence` says so in `stored_form`, and
-    `absence.shorter_forms` names those forms for one value. One the code computes from a base and a displacement is in no
-    bytes.
+    `ffff8000` loaded by a 16-bit move is `0x8000` with `size` 2. For one value the reply names those forms in
+    `shorter_forms`, each the `min` and `size` to search with, beside its matches as without any: a value stored whole in one
+    place can be a shorter word in another, which this search did not read. A search for the shorter word can also match inside
+    a match of the first, whose low bytes are that word (D268). An empty reply's `absence` says how a value is stored in
+    `stored_form`. One the code computes from a base and a displacement is in no bytes.
 - **`runs`**, on `find_bytes` and `find_values` — starts that overlap are each a match, so a fill of one byte matches a
   pattern of that byte at every address and `limit` counts each. With `runs` true, matches that follow one another, each
   one `alignment` after the last, are one row: `address` the first, `run_count` how many, `run_last` the last, the
