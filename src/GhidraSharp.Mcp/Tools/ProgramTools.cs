@@ -36,7 +36,7 @@ public sealed class ProgramTools
         "program and which runs it now. The id comes from the binary's content and placement, so it means the same program " +
         "after a restart; a kept id this server has not opened yet is refused until it is opened again. " +
         "functions counts those this program defines, the set list_functions lists; external_functions counts " +
-        "imported ones, which imports lists. While a script runs on a program already open, an open leaves both counts out " +
+        "the imports that are functions, the rows of imports with is_function true. While a script runs on a program already open, an open leaves both counts out " +
         "rather than wait for it, and not_counted says so. A headerless import also says what its entry came to: entry.decoded " +
         "says only whether an instruction of this language decodes there. False on an entry defaulted to the base means " +
         "the image opens with data, or its code is another language's; true is no proof of code, since a language with a " +

@@ -329,8 +329,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   `00401000` or `EXTERNAL:00000001`, as `function` does. An imported function, or a loader's placeholder for one, is refused as
   having no code in this program. ([B14](docs/bridge/decisions.md))
 - **`functions` in `open_program`, `function_count` in `survey_program` and `total` in `list_functions` count the functions this
-  program defines.** Imported functions are counted apart, as `external_functions` and `external_function_count`, and an ELF
-  loader's placeholder for an import is left out. ([D33, D36](docs/mcp/decisions.md))
+  program defines.** The imports that are functions are counted apart, as `external_functions` and `external_function_count`,
+  the rows of `imports` with `is_function` true, and an ELF loader's placeholder for an import is left out.
+  ([D33, D36, D273](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace,** as demangled C++ imports do, which it left out, with the namespaces in
   its `name`: `std::ostream::put`. ([D35](docs/mcp/decisions.md))
 - **`iat_slot` in `imports` is the address of the import's slot, and is left out where an import has none.** For a PE it held

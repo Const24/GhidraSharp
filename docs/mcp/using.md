@@ -400,8 +400,9 @@ base the import still succeeds; `functions_before_analysis` equal to `functions_
 you see that the analyzer added nothing.
 
 `functions` means the functions this program defines, in every reply: it is `function_count` in
-`survey_program` and `total` in an unfiltered `list_functions`. Imported functions are counted apart, as
-`external_functions` and `external_function_count`, and listed by `imports`. A stub with code that jumps to one,
+`survey_program` and `total` in an unfiltered `list_functions`. The imports that are functions are counted apart, as
+`external_functions` and `external_function_count`: the rows of `imports` with `is_function` true. It is false for imported
+data and for an import Ghidra made no function of, as one no code uses, so `total` there can be more (D273). A stub with code that jumps to one,
 such as a PLT entry, is a function of this program. An `open_program` of a program a script is running on leaves
 `functions` and `external_functions` out, and `not_counted` says why: counting needs the engine, which the script
 holds until it ends.

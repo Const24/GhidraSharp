@@ -367,6 +367,8 @@ public sealed partial class NavigationTools
         "other stub stops at the stub, and xrefs on the stub's address goes on from there. " +
         "iat_slot is the address of the pointer the program reaches the import through, where it has one, as a PE's " +
         "import table gives, the lowest of several; xrefs on it gives the instructions that read it, and not the calls through a stub. " +
+        "is_function is false for imported data and for an import Ghidra made no function of, so total can be more than " +
+        "external_functions in open_program. " +
         "For 'who calls this API' in one step, anchors takes the name and returns the call sites with their functions.")]
     public static async Task<object> Imports(
         SessionManager sessions,

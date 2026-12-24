@@ -167,5 +167,22 @@ public sealed class PeImportsTests : IEngineGated
         Assert.Equal(PeWithImports.Jumped, Field(calls[1], "name"));
     }
 
+    // The two counts read as one count off by some, and what a row without a function is was said nowhere.
+    [Fact]
+    public async Task External_functions_counts_the_rows_of_imports_that_are_functions_and_total_the_rest_too()
+    {
+        await using var bench = await OpenAsync();
+
+        var page = await NavigationTools.Imports(bench.Sessions, bench.ProgramId, ct: Ct);
+
+        Assert.Equal(6, Field(page, "Total"));
+        // A datum, an import nothing uses, and one only jumped to: Ghidra made no function of any.
+        Assert.Equal(
+            [PeWithImports.Datum, PeWithImports.Jumped, PeWithImports.Unused],
+            Rows(page).Where(row => !(bool)Field(row, "is_function")!).Select(row => (string)Field(row, "name")!).Order(StringComparer.Ordinal));
+        Assert.Equal(3, Field(await bench.OpenToolAsync(), "external_functions"));
+        Assert.Equal(3, Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "external_function_count"));
+    }
+
     private static List<object> CallsOf(object function) => [.. (IEnumerable<object>)Field(function, "calls")!];
 }

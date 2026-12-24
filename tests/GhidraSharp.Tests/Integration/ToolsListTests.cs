@@ -410,6 +410,23 @@ public sealed class ToolsListTests
         }
     }
 
+    // Two counts of one list differ by the imports that are no function, and neither text said which counts what (D273).
+    [Fact]
+    public async Task Open_program_and_imports_say_what_their_two_counts_leave_apart()
+    {
+        var tools = await ToolsAsync();
+
+        Assert.Contains(
+            "external_functions counts the imports that are functions, the rows of imports with is_function true",
+            tools.Single(t => t.Name == "open_program").Description,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "is_function is false for imported data and for an import Ghidra made no function of, so total can be more than " +
+            "external_functions in open_program",
+            tools.Single(t => t.Name == "imports").Description,
+            StringComparison.Ordinal);
+    }
+
     // Every other test of these options calls the C# method, which a parameter the SDK left out of the schema still
     // reaches, while a client knows only what tools/list says (D166, D167, D171).
     [Theory]
