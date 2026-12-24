@@ -2008,9 +2008,10 @@ MCP log).
 - **`resolved_address` and `ResolvedAddress` keep their value,** and their comments say what it is: what Ghidra records as the
   import's address in its library, which for a PE that is not bound is what the file holds in the slot.
 - **Every caller of `ListImports` pays for the walk over the references to each import,** `open_program` and a batch among them.
-  The walk asks for the code unit at the source's address first, which Ghidra has in its cache, and searches for an instruction
-  that contains the address only where none starts there: on a PE of 89 imports the search alone took about 70 microseconds a
-  call, where the whole walk now takes about 16, and a call from the client a third of a millisecond.
+  What it costs grows with the references to the imports, a call among them each, and not with how many imports there are: a few
+  that are called from everywhere cost more than many that are called once.
+- **The walk asks for the code unit at a data reference's source first,** which Ghidra has in its cache, and searches for an
+  instruction that contains the address only where no unit starts there, as that search costs the most.
 - **What holds it:** `PeImportsTests` (D271 in the MCP log), with an instruction's start and an address inside an instruction
   among the sources that are no slot; `GhidraSharpServiceImplTest` for the two addresses told apart on the wire, and
   `MappingContractTests` for the client. Red with the field not set in the service, not mapped in the client, and with the
@@ -2028,5 +2029,5 @@ set, and `JMP dword ptr [slot]` keeps a reference of type `COMPUTED_JUMP` to the
 - **The reference's type, `is_call` and `is_jump` stay as Ghidra recorded them:** `COMPUTED_JUMP`, false and true.
 - **Rejected: a jump to any function's entry told as a tail call.** One inside a program that keeps the type of a jump is one
   Ghidra gave no override, a thunk's own among them, and whether it leaves for good is Ghidra's to say.
-- **What holds it:** `PeImportsTests` (D272 in the MCP log), on a PE and on an ELF. `ReferencesImageTests` and `Sh2ImageTests` hold what B38 and B42
-  decided, unchanged.
+- **What holds it:** `PeImportsTests` (D272 in the MCP log), on a PE and on an ELF. `ReferencesImageTests` and `Sh2ImageTests`
+  hold what B38 and B42 decided, unchanged.
