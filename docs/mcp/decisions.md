@@ -7453,7 +7453,10 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
   as the way by name.
 - **An import that is none is refused with `xrefs` and `anchors`,** as no call edge reaches it and `call_graph` would refuse
   its address too. The same words answer at that address, in place of those about a memory block.
-- **Several imports of one name are each named** with library and address, 20 at most, as a path search names them (D58).
+- **Several imports of one name are each named** with library and address, 20 at most, as a path search names them (D58), and
+  one that is no function is marked so. The refusal sends to `call_graph` and `call_arguments` only where one it names is a
+  function, and to `xrefs` and `anchors` where one is none: the first two refuse every import that is no function, and two
+  libraries that share a name, or an ordinal, can give nothing else.
 - **Rejected: `call_graph` and `call_arguments` taking the name and going on,** as a path search's `target` does. It saves a
   call, and gives up D228's one way of reading a function's place, while the other four would have to refuse anyway.
 - **`external_functions` counts the rows of `imports` whose `is_function` is true, and `total` there counts them all.** Neither
@@ -7464,7 +7467,8 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
   said it has none, and the reply they stood beside gives the call and its caller there. The notice no longer speaks of an
   import, and the guide says that the call is on record.
 - **What holds it:** `CodeToolsTests` on scripted servers: both wordings whole from each of the six tools, a name neither list
-  has and a server that lists no imports keeping the first refusal, and several imports of one name with the cut at 20.
+  has and a server that lists no imports keeping the first refusal, and several imports of one name, a function and none,
+  none of them a function, and past the cut at 20.
   `PeImportsTests` on real Ghidra: the address a refusal gives is taken by `call_graph` and `call_arguments`, which give the
   function that calls through the slot; the three imports that are no function are refused by name and by address, and `xrefs`
   and `anchors` answer for each; and the two counts are 3 and 6. `ToolsListTests` for the texts. Each red on an edit of its own.
