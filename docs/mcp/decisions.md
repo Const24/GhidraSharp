@@ -7242,8 +7242,8 @@ count could be had only by taking the instructions of every fingerprint row from
 - **The import's reply does not carry the count,** though it makes the same walk: the survey is where a program is taken
   stock of.
 - Rejected: ten sampled instructions with no runs, as above.
-- Rejected for now: a kind of `flow_gaps` that lists every run. Nobody has asked for more than the lowest ten, and a kind can
-  join later and breaks nothing.
+- Rejected for now: a kind of `flow_gaps` that lists every run. Nobody has asked for more than ten, and a kind can join later
+  and breaks nothing.
 - **What holds it:** `GraphToolsTests` holds the fields, the note and their absence at 0, red with the object given at 0.
   `FlowWalkImageTests` holds the note's last sentence on a run beside one function: `listing` reads it from its start,
   `list_functions`, `function_fingerprints` and `decompile_all` have the one function, and after `define_function` at the run
