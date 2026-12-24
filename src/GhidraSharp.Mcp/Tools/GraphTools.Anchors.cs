@@ -11,6 +11,17 @@ public sealed partial class GraphTools
     private const int AnchorTargetCap = 200;
     private const int AnchorRowCap = 1000;
 
+    private const string MakesNoReference =
+        "Bytes nothing has decoded make no reference, and find_undefined_code sweeps them for code; a call through a value " +
+        "analysis did not resolve makes none either, and flow_gaps lists those as unresolved_call_site";
+
+    private const string NoNameScope =
+        "the names of the imports and symbols this program holds: none has a fragment in it, so no reference was looked up";
+
+    private const string ReferencesScope =
+        "the references the program records. Code no function holds is among them, and such a row has no " +
+        "containing_function. " + MakesNoReference;
+
     [McpServerTool(Name = "anchors", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Who calls these APIs. Matches imports and symbols by name substring and returns every incoming " +
@@ -29,7 +40,7 @@ public sealed partial class GraphTools
         "count it twice. A reply covers at most 200 of matched_targets and holds at most 1000 rows, and " +
         "next_target_offset goes on from there. A target whose rows do not fit after those above is left out, and the " +
         "next reply starts with it. One that still falls short of its references has more than 1000 by itself, and " +
-        "xrefs on its xref_address pages them.")]
+        "xrefs on its xref_address pages them. " + MakesNoReference + ".")]
     public static async Task<object> Anchors(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -145,6 +156,10 @@ public sealed partial class GraphTools
             targets = ledger,
             matches = rows,
             notice = AnchorsNotice(targets.Count, targetOffset, nextTarget, cut, deferred),
+            // Only where this reply looked at every match: the rows of the others can be in another one (D267).
+            absence = rows.Count == 0 && ledger.Count == targets.Count
+                ? new { scope = targets.Count == 0 ? NoNameScope : ReferencesScope }
+                : null,
         };
     }
 

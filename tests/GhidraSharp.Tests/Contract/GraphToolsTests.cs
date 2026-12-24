@@ -136,6 +136,53 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(reply, "notice"));
     }
 
+    // With no row and no word, "nothing calls it" and "its callers are in bytes nothing decoded" were one answer (D267).
+    [Theory]
+    [InlineData(
+        "quiet",
+        0,
+        1,
+        "the references the program records. Code no function holds is among them, and such a row has no containing_function. " +
+        "Bytes nothing has decoded make no reference, and find_undefined_code sweeps them for code; a call through a value " +
+        "analysis did not resolve makes none either, and flow_gaps lists those as unresolved_call_site")]
+    [InlineData(
+        "no_such_name",
+        0,
+        0,
+        "the names of the imports and symbols this program holds: none has a fragment in it, so no reference was looked up")]
+    // Past the end of no match at all, every match was looked at still.
+    [InlineData(
+        "no_such_name",
+        5,
+        0,
+        "the names of the imports and symbols this program holds: none has a fragment in it, so no reference was looked up")]
+    public async Task An_anchors_reply_with_no_row_says_what_it_looked_in(string fragment, int offset, int matched, string scope)
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, [fragment], offset, Ct);
+
+        Assert.Empty(Matches(reply));
+        Assert.Equal(matched, ToolReply.Field(reply, "matched_targets"));
+        Assert.Equal(scope, ToolReply.Field(ToolReply.Field(reply, "absence")!, "scope"));
+    }
+
+    // No target of the many has a reference, so neither page has a row, and each leaves out what the other looked at.
+    [Theory]
+    [InlineData("one", 0, 1, null)]
+    [InlineData("many_", 0, 0, 200)]
+    [InlineData("many_", 200, 0, null)]
+    [InlineData("quiet", 1, 0, null)]
+    public async Task An_anchors_reply_with_rows_or_with_more_to_come_carries_no_absence(string fragment, int offset, int rows, int? next)
+    {
+        await using var server = await FakeServer.StartAsync<AnchorsFake>();
+
+        var reply = await GraphTools.AnchorsOf(server.Client, [fragment], offset, Ct);
+
+        Assert.Equal((rows, next), (Matches(reply).Count, (int?)ToolReply.Field(reply, "next_target_offset")));
+        Assert.Null(ToolReply.Field(reply, "absence"));
+    }
+
     // A pointer in data and a call both come with no function when no function covers the call.
     [Fact]
     public async Task An_anchor_row_says_whether_it_is_a_call()

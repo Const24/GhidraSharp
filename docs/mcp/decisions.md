@@ -7241,10 +7241,10 @@ count could be had only by taking the instructions of every fingerprint row from
 
 ## D267 — an `anchors` reply with no row says what it looked in, and a call from code no function holds is a row
 
-**Proposed (adds to D62, by D31's second rule; D59 stands).** An `anchors` reply with no row had `matched_targets` and the
+**Accepted (adds to D62, by D31's second rule; D59 stands).** An `anchors` reply with no row had `matched_targets` and the
 targets' counts, and no word of what a reference is made of. Whether nothing calls the API, or its callers sit where no
 reference is recorded, was the reader's to know, where `xrefs`, `find_strings`, `find_bytes` and `find_values` each say in
-`absence` what they looked in. A field report asked whether undecoded code took part: it does not.
+`absence` what they looked in. A field report: the reply does not say that undecoded code was left out.
 
 - **`absence` with `scope`, in one of two texts,** as `find_strings` has two. Where no name matched, no reference was looked
   up, and the names are what was searched. Where names matched and nothing refers to them, the references the program records
@@ -7257,8 +7257,14 @@ reference is recorded, was the reader's to know, where `xrefs`, `find_strings`, 
 - **The description says what makes no reference,** for a reply with rows can lack callers for the same two reasons, and such
   a reply carries nothing more (D31).
 - Rejected: the two counts themselves in every reply. They cost a sweep of the undefined bytes and a walk of the listing a
-  call, and `survey_program` has both.
+  call, for what `find_undefined_code` and `flow_gaps` answer when asked.
 - Rejected: a count of the rows with no `containing_function`. Nobody has asked for one.
+- **What holds it:** `GraphToolsTests` holds the two texts, red with no `absence` given, and none on a reply with a row, on
+  either page of 250 targets with no reference, or past the end, red with the rows alone asked for. `FlowGapsIntegrationTests`
+  has two calls to one function on Ghidra, in decoded code no function holds and in bytes nothing decoded: the first is the
+  one row, with no `containing_function`, and `define_function` at the second makes two; red with the rows no function holds
+  left out. There `find_undefined_code` lists the undecoded call's run, and a call through a register has no reference and is
+  an `unresolved_call_site` of `flow_gaps`, as the text says.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

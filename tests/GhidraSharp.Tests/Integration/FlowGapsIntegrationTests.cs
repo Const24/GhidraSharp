@@ -164,6 +164,38 @@ public sealed class FlowGapsIntegrationTests : IEngineGated
         Assert.Null(ToolReply.Field(survey, "code_outside_functions"));
     }
 
+    // What takes no part is a call nothing decoded: one in decoded code no function holds is a row (D59, D267).
+    [Fact]
+    public async Task Anchors_lists_a_call_from_code_no_function_holds_and_none_from_bytes_nothing_decoded()
+    {
+        const string Undecoded = "00002030";
+        var image = ImageWithEveryGap();
+        byte[] call = [0xB0, 0x06, 0x00, 0x09, 0x00, 0x0B, 0x00, 0x09];     // bsr 0x2040; nop; rts; nop
+        call.CopyTo(image, 0x30);
+        await using var bench = await Bench.OpenAsync(image, Seeds);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, CalledFromNowhere, "called_api", Ct);
+
+        async Task<List<string>> CallsAsync() =>
+            [.. ((IEnumerable<object>)ToolReply.Field(
+                await GraphTools.Anchors(bench.Sessions, bench.ProgramId, ["called_api"], ct: Ct), "matches")!)
+                .Select(row => $"{ToolReply.Field(row, "call_site")} {ToolReply.Field(row, "is_call")} in {ToolReply.Field(row, "containing_function")}")];
+
+        var before = await CallsAsync();
+        // Where the text sends a reader for the two that make no reference: the sweep finds the undecoded call's run, and
+        // the call through a register, which refers to nothing, is a site of flow_gaps.
+        var swept = await GraphTools.FindUndefinedCode(bench.Sessions, bench.ProgramId, ct: Ct);
+        var through = await bench.WithClientAsync(c => c.GetReferencesFromAsync(CallsThroughARegister, Ct));
+        var unresolved = await GraphTools.FlowGapSites(bench.Sessions, bench.ProgramId, ["unresolved_call_site"], ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Undecoded, null, Ct);
+        var after = await CallsAsync();
+
+        Assert.Equal([$"{InNoFunction} True in "], before);
+        Assert.Equal([Undecoded], ((IEnumerable<object>)ToolReply.Field(swept, "runs")!).Select(run => (string)ToolReply.Field(run, "address")!));
+        Assert.Empty(through);
+        Assert.Equal([$"unresolved_call_site {CallsThroughARegister} in {CallsThroughARegister}"], SitesOf(unresolved));
+        Assert.Equal([$"{InNoFunction} True in ", $"{Undecoded} True in FUN_{Undecoded}"], after);
+    }
+
     [Fact]
     public async Task An_empty_callers_list_comes_with_the_count_that_says_it_proves_nothing()
     {

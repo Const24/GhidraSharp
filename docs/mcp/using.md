@@ -463,6 +463,9 @@ A few are worth knowing about before you need them:
   import's call sites are not reachable from its IAT slot, which is the usual dead end. `targets` accounts for each name
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
   code no function covers. A row found under targets of two replies comes in both, so a sum over replies counts it twice.
+  Bytes nothing has decoded make no reference and so no row, and neither does a call through a value analysis did not
+  resolve: `find_undefined_code` sweeps the first for code, and `flow_gaps` lists the second as `unresolved_call_site`. A
+  reply that looked at every match and has no row says what it looked in, in the `scope` of its `absence` (D267).
 - **`call_graph`** — rows of edges, by entry address, because names are shared. `stopped_by` says why a walk ended,
   and a row with `edges_past_depth` says the walk went no further there. `path` gives `goal_status`: `unknown` is not "no",
   and when a search that ran out of edges reached a function other than an import with no call out of it and no code at its

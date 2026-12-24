@@ -928,6 +928,9 @@ below says what an older server answers, it is one that reports this client's wi
   multiple of it; 0, the default, is the natural alignment of what is searched for, which for bytes is any address, and a
   negative one is refused. `bytes_hex` on a match gives the value of each wildcard, and is left out when the pattern leaves no
   bit open. ([D141, D145, D146](docs/mcp/decisions.md), [B41](docs/bridge/decisions.md))
+- **An `anchors` reply with no row says what it looked in,** once it has looked at every match: `absence` gives in `scope`
+  the names, where none matched, or the references the program records, with what makes none, bytes nothing has decoded and a
+  call through a value analysis did not resolve. ([D267](docs/mcp/decisions.md))
 - **An empty `find_strings` says what it searched.** Its `absence` carries `searched_strings` and `blocks_without_strings`, the
   loaded blocks holding no defined string. Its scope says that only defined strings were read, that text no string was defined for
   can sit in any block, a listed one or not, that `find_bytes` with `text` reads the raw bytes of the loaded blocks, and that the
