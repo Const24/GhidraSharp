@@ -7333,6 +7333,34 @@ of a list, a field of a struct's entry and a script's argument each came back so
   call looked into and the walk's own patience with a name given twice taken out too: with that patience a walk of every call
   changes no answer there, and the look at whether the call can be written out keeps it off the calls that need none.
 
+## D270 — `transfer_markup` lists every matched function on request, after the rows of the markup, and its page ends where its size does
+
+**Proposed (adds to D148 and D192, whose rows stand, and follows D242).** A pass matches the functions of two builds, and its
+rows are of markup alone: a matched function with no name and no comment, or whose markup the target holds already, was a
+number under `source_functions` and no row. So a reader who wanted to know where a function of the old build is in the new
+one had no answer from the pass that knew it. A field report.
+
+- **`includeMatched`, false when omitted, adds a row for each matched function that no other row of the pass is of:** kind
+  `function`, outcome `matched`, `source`, `target` and `function`, with `matched_by` and `matched_through` where a second
+  evidence made the match. Those whose markup the target holds are among them: listed alone, the ones without markup would
+  still leave a function with no row either matched or not.
+- **An option and not the default.** D147's measured pair of builds matched 1,116 functions. The rows a caller has to act on
+  are tens, and the default list is theirs.
+- **They come after every other row, in the source's order,** so the rows to act on stay on the first pages.
+- **Outcome `matched` is no bucket of names and comments.** The six buckets count what they counted, these rows count under
+  `source_functions`, and the note says so.
+- **They are true of a pass that writes too.** A later page is a whole pass of its own, which finds what the first wrote as
+  existing: a function it named is then a matched row, so the pages of one list are read with `dryRun` true.
+- **A page of rows ends where its size does,** before `limit`, with `next_offset` the first row left off, as D242 ends a page
+  of matches; the rows take what the rest of the reply leaves under the ceiling, up to `SizeCut.RowsChars`, as its note alone
+  is thousands of characters. It holds for every row of the tool, since a comment is as long as somebody wrote it. A page of
+  1000 rows passed what a host shows whole.
+- Rejected: only the pairs that carry no markup. One condition fewer, and the pairs whose markup the target holds stay
+  untold.
+- Rejected for now: the pairs as a file, one pass for the whole list. Its format would be contract from its first release
+  (D222), and nobody has shown a need for it.
+- No field says what the target holds at the pair, and so whether markup could go the other way: nobody asked.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
