@@ -123,6 +123,8 @@ internal sealed partial class MarkupReplay(
     // Lines a dry run counts by what writing would do, unchecked: each names a type a define_struct line this replay
     // states before it makes, which a dry run does not write, so the store has no such type to ask about.
     private int _uncheckedInDryRun;
+    // Where this pass made a function, by its line or with a stub, and in a dry run where it counted one as made (D279).
+    private readonly HashSet<string> _made = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Walk every type definition, every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
@@ -348,7 +350,7 @@ internal sealed partial class MarkupReplay(
             // The function stands, but a name its line gave it may not.
             if (edit.Wanted is null)
             {
-                Count(Existing, edit);
+                Count(StoodOrMade(edit, place), edit);
             }
             else
             {
@@ -358,6 +360,7 @@ internal sealed partial class MarkupReplay(
         }
         if (dryRun)
         {
+            _made.Add(place);
             Count(Applied, edit);
             return;
         }
@@ -375,6 +378,8 @@ internal sealed partial class MarkupReplay(
         if (outcome.Refusal is null)
         {
             NoteWrite();
+            _made.Add(place);
+            _made.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
             if (outcome.CarvedFrom is { } holder)
             {
                 await RecordDisplacedAsync(edit, holder, outcome.Name, carved: true).ConfigureAwait(false);
@@ -389,6 +394,11 @@ internal sealed partial class MarkupReplay(
         var bucket = outcome.Refusal == "not_in_memory" ? Unmapped : Failed;
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
     }
+
+    // What a define_function line counts where its function stands: a stub's definition of this pass can have made it, and
+    // the dry run, which made nothing, counted the line applied (D279).
+    private string StoodOrMade(FoldedEdit edit, string place) =>
+        edit.Kind == MarkupEntry.DefineFunctionKind && _made.Contains(place) ? Applied : Existing;
 
     private async Task SetTypeAsync(FoldedEdit edit, string place)
     {
@@ -478,15 +488,22 @@ internal sealed partial class MarkupReplay(
         var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
         if (symbols.FirstOrDefault(symbol => symbol.IsPrimary) is not { } primary)
         {
+            // A dry run makes no function, and the wet pass finds the one this pass made there to name.
+            if (_made.Contains(place))
+            {
+                Count(Applied, edit);
+                return;
+            }
             await LabelAsync(edit, place, wanted).ConfigureAwait(false);
             return;
         }
 
+        var stood = StoodOrMade(edit, place);
         var standing = ReplayRule.Of(primary.Name, wanted, edit.HeldEarlier, primary.Source == Placeholder);
         // Ghidra computes such a name on each read and stores none, so there is nothing to pin, and it refuses to (D261).
         if (primary.Source == Placeholder && (standing == Standing.Existing || await IsTheLineOfAThunkAsync(edit, place).ConfigureAwait(false)))
         {
-            Count(Existing, edit);
+            Count(stood, edit);
             return;
         }
         if (standing == Standing.Existing)
@@ -506,9 +523,10 @@ internal sealed partial class MarkupReplay(
                 }
                 NoteWrite();
             }
-            Count(Existing, edit);
+            Count(stood, edit);
             return;
         }
+        // Of a function this pass made too: it took the name of a label that stood there, which this write takes away.
         var row = standing == Standing.Conflict
             ? new ReplayRow
             {

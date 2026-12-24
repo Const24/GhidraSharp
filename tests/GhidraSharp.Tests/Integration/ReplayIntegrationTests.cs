@@ -425,6 +425,25 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal("USER_DEFINED", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2044", Ct))).Source);
     }
 
+    // The dry run counts the function's line without making it, and found no symbol for the name behind it: a row said that the
+    // name would become a label, where the wet pass finds the function and names it (D279).
+    [Fact]
+    public async Task A_name_on_a_function_the_same_pass_makes_has_no_row_dry_as_wet()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.Island, "island", Ct);
+        await bench.RebuildAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        const string Both = "applied define_function 1, rename 1";
+        Assert.Equal((Both, Both), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal("island", await bench.PrimaryNameAsync(Sh2Image.Island));
+    }
+
     [Fact]
     public async Task A_function_Ghidra_named_with_its_space_in_the_name_comes_back_under_its_own_name()
     {
@@ -994,7 +1013,7 @@ public sealed class ReplayIntegrationTests : IEngineGated
         await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x2008", "why", ct: Ct);
         await AnnotationTools.Bookmark(bench.Sessions, bench.Journal, bench.ProgramId, "0x2010", "note", "cat", Ct);
         await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x2080", "dword", Ct);
-        var lines = $"bookmark 1, comment 1, define_function 1, {(targetNamedSince ? "rename 1, " : "")}set_type 1";
+        var lines = $"bookmark 1, comment 1, define_function 2, {(targetNamedSince ? "rename 1, " : "")}set_type 1";
         await bench.RebuildAsync();
 
         var first = await bench.ReplayAsync(dryRun: false);
@@ -1046,8 +1065,9 @@ public sealed class ReplayIntegrationTests : IEngineGated
         var dry = await bench.ReplayAsync(dryRun: true);
         var wet = await bench.ReplayAsync(dryRun: false);
 
-        const string AllExisting = "existing define_function 2, rename 1";
-        Assert.Equal((AllExisting, AllExisting, ("renamed_since", "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(stub)));
+        // A line for the target and one for each stub, the one between them made with the one defined.
+        var allExisting = $"existing define_function {(stub == StubOfTheStub ? 3 : 2)}, rename 1";
+        Assert.Equal((allExisting, allExisting, ("renamed_since", "DEFAULT")), (ToolReply.Replayed(dry), ToolReply.Replayed(wet), await bench.PrimaryAsync(stub)));
     }
 
     // The journal has no line of what a script did, so nothing in it says that the target ever had another name than its own

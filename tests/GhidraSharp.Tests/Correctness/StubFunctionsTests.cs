@@ -150,6 +150,89 @@ public sealed class StubFunctionsTests : IEngineGated
     private static (object? Created, object? Existing, object? Failed) Counts(object reply) =>
         (ToolReply.Field(reply, "created"), ToolReply.Field(reply, "existing"), ToolReply.Field(reply, "failed"));
 
+    // The first stub lies above what it leads to, and a pass makes the highest function first: that one definition brings the
+    // other two, whose own lines a wet pass then found existing where the dry run had counted them applied. Such a line holds
+    // a label's name where one stood when the stub was made, which an import can bring back before the replay.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(Stub, false)]
+    [InlineData(Target, true)]
+    public async Task A_rebuilt_store_gets_a_stubs_chain_back_and_the_dry_run_counts_as_the_wet_one(string? labeled, bool backWithTheImport)
+    {
+        await using var bench = await OpenAsync();
+        if (labeled is not null)
+        {
+            await LabelAsync(bench, labeled, Label);
+        }
+        await DefineAsync(bench, StubOfTheStub);
+        var made = await bench.FunctionEntriesAsync();
+        await bench.RebuildAsync();
+        if (backWithTheImport)
+        {
+            await LabelAsync(bench, labeled!, Label);
+        }
+
+        var dry = await ReplayAsync(bench, dryRun: true);
+        var wet = await ReplayAsync(bench, dryRun: false);
+        var again = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal(
+            ("applied define_function 3", "applied define_function 3", "existing define_function 3"),
+            (ToolReply.Replayed(dry), ToolReply.Replayed(wet), ToolReply.Replayed(again)));
+        Assert.Equal(made, await bench.FunctionEntriesAsync());
+        Assert.Equal(labeled == Target ? (Label, "USER_DEFINED") : (TargetsName, "DEFAULT"), await PrimaryAsync(bench, Target));
+    }
+
+    // The function a stub's definition makes takes the name of a label that stands there, and the line's name then takes that
+    // name's place: with the line counted applied alone, nothing would say that it went.
+    [Fact]
+    public async Task A_name_that_stood_where_a_stub_brings_its_target_is_a_conflict_with_its_row_and_its_line()
+    {
+        await using var bench = await OpenAsync();
+        await LabelAsync(bench, Target, Label);
+        await DefineAsync(bench, StubOfTheStub);
+        await bench.RebuildAsync();
+        await LabelAsync(bench, Target, "of_the_import");
+
+        var wet = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal("applied define_function 2; conflict define_function 1; row conflict define_function at 2040: value_differs", ToolReply.Replayed(wet));
+        Assert.Equal((Label, "USER_DEFINED"), await PrimaryAsync(bench, Target));
+        var displaced = Assert.Single(await bench.EditLinesAsync(), line => line.Actor == "replay");
+        Assert.Equal(("2040", "of_the_import", Label), (displaced.Address, displaced.Old, displaced.New));
+    }
+
+    private const string Label = "labeled";
+
+    private static Task<object> ReplayAsync(PlacedBench bench, bool dryRun) =>
+        AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, "keep_journal", ct: Ct);
+
+    private static async Task LabelAsync(PlacedBench bench, string address, string name)
+    {
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        await lease.Session.Client.CreateLabelAsync(address, name, Ct);
+    }
+
+    // The journals in use hold a stub's line alone, with no word of the function made with it, and it comes back all the same.
+    [Fact]
+    public async Task A_stubs_line_of_an_earlier_candidate_replays_as_it_did()
+    {
+        await using var bench = await OpenAsync();
+        await File.AppendAllTextAsync(
+            bench.Journal.PathFor(bench.Sha),
+            """{"v":2,"ts":"2026-12-20T00:00:00.0000000Z","kind":"define_function","actor":"agent","address":"2030","old":null,"new":"thunk_FUN_00002040","source_revision":null}""" + "\n",
+            Ct);
+
+        var dry = await ReplayAsync(bench, dryRun: true);
+        var wet = await ReplayAsync(bench, dryRun: false);
+        var again = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal(
+            ("applied define_function 1", "applied define_function 1", "existing define_function 1"),
+            (ToolReply.Replayed(dry), ToolReply.Replayed(wet), ToolReply.Replayed(again)));
+        Assert.Superset(new HashSet<string> { Stub, Target }, (await bench.FunctionEntriesAsync()).ToHashSet());
+    }
+
     // Ghidra makes a stub without the name it is given, so the name comes by a rename, which a replay applies as any.
     [Fact]
     public async Task A_name_given_for_a_stub_is_its_own_and_comes_back_on_a_rebuilt_store()
@@ -200,11 +283,7 @@ public sealed class StubFunctionsTests : IEngineGated
     public async Task A_name_given_for_a_stub_with_a_label_takes_the_labels_place()
     {
         await using var bench = await OpenAsync();
-        await bench.WithClientAsync(async c =>
-        {
-            await c.CreateLabelAsync(Stub, "labeled", Ct);
-            return true;
-        });
+        await LabelAsync(bench, Stub, Label);
 
         var reply = await DefineAsync(bench, Stub, "own");
 
@@ -212,9 +291,9 @@ public sealed class StubFunctionsTests : IEngineGated
         var symbol = Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Stub, Ct)));
         Assert.Equal(("own", "USER_DEFINED"), (symbol.Name, symbol.Source));
         Assert.Equal(
-            [("define_function", "2030", "labeled", null), ("define_function", "2040", TargetsName, "2030"), ("rename", "2030", "own", null)],
+            [("define_function", "2030", Label, null), ("define_function", "2040", TargetsName, "2030"), ("rename", "2030", "own", null)],
             await LinesAsync(bench));
-        Assert.Equal("labeled", (await bench.EditLinesAsync())[2].Old);
+        Assert.Equal(Label, (await bench.EditLinesAsync())[2].Old);
     }
 
     // Analysis makes a function of each stub in a library's linkage table, so two are taken out first. One import stands in

@@ -243,12 +243,12 @@ public sealed class HonestLossTests
 
         var brought = await AnnotationTools.ReplayMarkup(sessions, journal, id, dryRun: false, ct: ct);
 
-        Assert.Equal("applied bookmark 1, comment 1, rename 1, set_type 1; existing define_function 1", ToolReply.Replayed(brought));
+        Assert.Equal("applied bookmark 1, comment 1, rename 1, set_type 1; existing define_function 2", ToolReply.Replayed(brought));
         await AnnotationTools.SaveProgram(sessions, journal, id, ct);
         foreach (var (dryRun, onConflict) in new[] { (true, "keep_journal"), (false, "keep_journal"), (true, "keep_program"), (false, "keep_program") })
         {
             var again = await AnnotationTools.ReplayMarkup(sessions, journal, id, dryRun, onConflict, ct: ct);
-            Assert.Equal("existing bookmark 1, comment 1, define_function 1, rename 1, set_type 1", ToolReply.Replayed(again));
+            Assert.Equal("existing bookmark 1, comment 1, define_function 2, rename 1, set_type 1", ToolReply.Replayed(again));
         }
         using var lease = await sessions.LeaseAsync(id, ct);
         var named = (await lease.Session.Client.GetSymbolsAtAsync("0x2030", ct)).Single(symbol => symbol.IsPrimary);
