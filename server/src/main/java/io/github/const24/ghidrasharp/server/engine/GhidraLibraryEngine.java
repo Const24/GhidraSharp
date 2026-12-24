@@ -3085,11 +3085,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         boolean placeholder = found.getSymbol().getSource() == SourceType.DEFAULT;
         try {
             found.setName(seed.name(), SourceType.USER_DEFINED);
-        } catch (ghidra.util.exception.DuplicateNameException | ghidra.util.exception.InvalidInputException e) {
+            // A rename to the name it has leaves the source alone, and a name a caller stated is one later analysis must
+            // not take back. A stub that reads the name as its target's stores none, and Ghidra refuses it a source (B76).
+            if (found.getSymbol().getSource() != SourceType.DEFAULT) {
+                found.getSymbol().setSource(SourceType.USER_DEFINED);
+            }
+        } catch (ghidra.util.exception.DuplicateNameException | ghidra.util.exception.InvalidInputException
+                | IllegalArgumentException e) {
             return SeedOutcome.failed("function", seed.stated(), "name_refused", e.getMessage());
         }
-        // A rename to the name it has leaves the source alone, and a name a caller stated is one later analysis must not take back.
-        found.getSymbol().setSource(SourceType.USER_DEFINED);
         return before.equals(seed.name())
                 ? new SeedOutcome("function", seed.stated(), "existing", "", "", before, "", "")
                 : new SeedOutcome("function", seed.stated(), "named", "", "", seed.name(), "", placeholder ? "" : before);

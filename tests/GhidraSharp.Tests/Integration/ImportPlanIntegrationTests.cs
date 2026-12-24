@@ -802,6 +802,49 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
     }
 
     [Fact]
+    public async Task A_name_stated_for_a_stub_that_already_reads_it_leaves_the_import_standing()
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+
+        // 2030 jumps to 2040 and does nothing else, so Ghidra calls it by its target's name, and stores none of its own.
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile(
+            $"{JumpTarget}\tfunction\tcalc\n{Stub}\tfunction\n{Stub}\tfunction\tcalc\n")));
+
+        var seeds = ToolReply.Field(import, "seeds")!;
+        var function = (Dictionary<string, int>)ToolReply.Field(seeds, "function")!;
+        Assert.Empty((System.Collections.IEnumerable)ToolReply.Field(seeds, "failed")!);
+        Assert.Equal(new Dictionary<string, int> { ["created"] = 2, ["existing"] = 1 }, function);
+        Assert.Equal(("calc", "DEFAULT"), await PrimaryNameAsync(bench, Stub));
+    }
+
+    [Fact]
+    public async Task A_name_stated_for_a_stub_that_reads_another_is_the_name_it_gets()
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile(
+            $"{JumpTarget}\tfunction\tcalc\n{Stub}\tfunction\n{Stub}\tfunction\town\n")));
+
+        var seeds = ToolReply.Field(import, "seeds")!;
+        var function = (Dictionary<string, int>)ToolReply.Field(seeds, "function")!;
+        Assert.Equal(new Dictionary<string, int> { ["created"] = 2, ["named"] = 1 }, function);
+        // The name it took the place of was Ghidra's to compute, and nobody chose it.
+        Assert.Empty((System.Collections.IEnumerable)ToolReply.Field(seeds, "replaced_names")!);
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryNameAsync(bench, Stub));
+        Assert.Equal(("calc", "USER_DEFINED"), await PrimaryNameAsync(bench, JumpTarget));
+    }
+
+    // In FingerprintCases: the stub, a bra and its delay slot, and where it lands.
+    private const string Stub = "00002030";
+    private const string JumpTarget = "00002040";
+
+    private static async Task<(string Name, string Source)> PrimaryNameAsync(Bench bench, string address)
+    {
+        var symbol = (await bench.WithClientAsync(c => c.GetSymbolsAtAsync(address, Ct))).Single(s => s.IsPrimary);
+        return (symbol.Name, symbol.Source);
+    }
+
+    [Fact]
     public async Task Function_seeds_run_highest_first_so_that_none_is_cut_out_of_another()
     {
         await using var bench = new Bench();
