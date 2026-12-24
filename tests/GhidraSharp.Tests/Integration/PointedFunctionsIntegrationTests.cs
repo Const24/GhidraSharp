@@ -254,6 +254,87 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
         Assert.Equal(("b", 2), await InstructionAsync(bench, "00000050"));
     }
 
+    // Past ARM's eight vectors, a stub in each set of code in the other: at 0x40 in Thumb, over an ARM jump at 0x44, of the ARM
+    // code at 0x70, and at 0x50 in ARM, through a constant, of the Thumb code at 0x68.
+    private static PlacedBench ArmWithStubsOfTheOtherSet()
+    {
+        var image = new byte[0x80];
+        image.AsSpan().Fill(0xFF);
+        for (var vector = 0; vector < 0x20; vector += 4)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(vector), 0xE12FFF1E); // bx lr
+        }
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x40), 0x46C04778);   // bx pc; nop, in Thumb
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x44), 0xEA000009);   // b 0x70
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x50), 0xE59FC000);   // ldr r12,[0x58]
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x54), 0xE12FFF1C);   // bx r12
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x58), 0x00000069);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x68), 0x47702004);   // movs r0,#4; bx lr, in Thumb
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x70), 0xE3A00005);   // mov r0,#5
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x74), 0xE12FFF1E);   // bx lr
+        return new PlacedBench(image, "ARM:LE:32:v7", "0x0");
+    }
+
+    // The stub's own bit on the line of what was made with it made no ARM function again, refused as other_instruction_set, and
+    // of Thumb code made ARM code with no word: a line says how its own function was decoded, whatever the stub's says.
+    [Theory]
+    [InlineData("0x41", "40 thumb, 44 arm with 40, 70 arm with 40")]
+    [InlineData("0x50", "50 arm, 68 thumb with 50")]
+    public async Task A_stub_and_its_target_in_different_instruction_sets_come_back_each_in_its_own(string stub, string journaled)
+    {
+        await using var bench = ArmWithStubsOfTheOtherSet();
+        // Ghidra takes code for a stub only where its target is decoded: a seed decodes the ARM jump, and a script the Thumb code.
+        await bench.OpenAsync(seeds: "0x44\tcode\n");
+        await DecodeThumbAsync(bench, 0x68);
+        var stood = await bench.FunctionEntriesAsync();
+
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, stub, ct: Ct);
+
+        Assert.Equal(
+            journaled,
+            string.Join(", ", (await bench.EditLinesAsync()).Select(line =>
+                $"{line.Address} {(line.Flag("instruction_set_bit") ? "thumb" : "arm")}{(line.Detail("made_with_stub") is { } with ? $" with {with}" : "")}")));
+        var made = (await bench.FunctionEntriesAsync()).Except(stood).ToList();
+        var live = await FunctionsAsync(bench, made);
+
+        await bench.RebuildAsync();
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        var applied = $"applied define_function {made.Count}";
+        Assert.Equal((applied, applied), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(live, await FunctionsAsync(bench, made));
+    }
+
+    private static async Task<List<string>> FunctionsAsync(PlacedBench bench, IReadOnlyList<string> entries)
+    {
+        var functions = await bench.WithClientAsync(c => c.ListFunctionsAsync(false, Ct));
+        var told = new List<string>();
+        foreach (var entry in entries)
+        {
+            told.Add($"{functions.Single(f => f.EntryPoint == entry).Name}: {await InstructionAsync(bench, entry)}");
+        }
+        return told;
+    }
+
+    // Through the client, so that the journal has no line of the script.
+    private static async Task DecodeThumbAsync(PlacedBench bench, int at)
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("ghs_decode_thumb_").FullName, "DecodeThumb.java");
+        await File.WriteAllTextAsync(path, $$"""
+            import ghidra.app.script.GhidraScript;
+            import ghidra.app.util.PseudoDisassembler;
+
+            public class DecodeThumb extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    PseudoDisassembler.setTargetContextForDisassembly(currentProgram, toAddr({{at | 1}}));
+                    disassemble(toAddr({{at}}));
+                }
+            }
+            """, Ct);
+        await bench.WithClientAsync(c => c.RunScriptAsync(path, ct: Ct));
+    }
+
     // Code is not decoded twice, so a function made there would be of the other instruction set than the address asked for.
     [Fact]
     public async Task Define_function_at_an_odd_address_over_arm_code_is_refused_and_the_code_stays()

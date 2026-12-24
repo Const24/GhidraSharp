@@ -296,6 +296,26 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(Label, (await bench.EditLinesAsync())[2].Old);
     }
 
+    // The stub takes the first label's name, and Ghidra refuses it the second one's while that label stands.
+    [Fact]
+    public async Task A_name_a_second_label_on_the_stub_has_is_refused_and_the_notice_says_what_the_stub_is_called()
+    {
+        await using var bench = await OpenAsync();
+        await LabelAsync(bench, Stub, Label);
+        await LabelAsync(bench, Stub, "own");
+
+        var reply = await DefineAsync(bench, Stub, "own");
+
+        Assert.Equal((true, Label), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "name")));
+        Assert.Equal(
+            "The function was made, but the name own was refused (RenameSymbol failed: 'own' is already used in this namespace; pick " +
+            "another name): it is called labeled.",
+            ToolReply.Field(reply, "notice"));
+        Assert.Equal([(Target, TargetsName)], AlsoMade(reply));
+        Assert.Equal((Label, "USER_DEFINED"), await PrimaryAsync(bench, Stub));
+        Assert.Equal([("define_function", "2030", Label, null), ("define_function", "2040", TargetsName, "2030")], await LinesAsync(bench));
+    }
+
     // Analysis makes a function of each stub in a library's linkage table, so two are taken out first. One import stands in
     // its library itself and one in a namespace there, and the stub's name is stored where the import's is.
     [Fact]
