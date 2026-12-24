@@ -6,8 +6,7 @@ namespace Const24.GhidraSharp.Tests.Integration;
 
 /// <summary>
 /// The suite's temp folder: what its tests and the servers they start put there goes with it (D230), the launch folder of
-/// a start that names none among them (D253), and it holds from its start the folders of Ghidra's cache that JVMs race to
-/// make (D259).
+/// a start that names none among them, and Ghidra's cache (D253).
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection(SerialCore.Name)]
@@ -107,9 +106,8 @@ public sealed class SuiteTempTests
 
     // Ghidra keeps its cache of unpacked archives in LOCALAPPDATA on Windows, which it reads from the environment, and a run
     // of the suite rewrote the user's cache map there (D253). The variable is read first, so a revert fails before a JVM runs.
-    // The home holds Ghidra's racing folders from the start (D259), so the proof is the cache map, which only a JVM writes. In
-    // a whole run another of the suite's JVMs may have written it: this test run alone, and the guard below on a home of its
-    // own, hold that this JVM's cache is the home's.
+    // In a whole run another of the suite's JVMs may have written the map: this test run alone, and GhidraCacheFoldersTests on
+    // homes of their own, hold that this JVM's cache is the home's.
     [Fact]
     public async Task A_JVM_the_suite_starts_keeps_Ghidra_s_cache_in_the_suites_home()
     {
@@ -120,88 +118,7 @@ public sealed class SuiteTempTests
         {
         }
 
-        Assert.True(File.Exists(CacheMap(SuiteTemp.Home)), $"no Ghidra cache in {SuiteTemp.Home}");
-    }
-
-    // The fixture gives its home Ghidra's racing folders as it makes the home, before any test (D259), and keeps what it made:
-    // folders a JVM made on its first import stand in the home too, but in no record of the fixture's.
-    [Fact]
-    public void The_suites_home_holds_Ghidra_s_racing_cache_folders_from_its_start()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
-        var listed = SuiteTemp.GhidraCacheFolders.Select(folder => Path.Combine(SuiteTemp.Home, folder)).ToList();
-
-        Assert.True(
-            SuiteTemp.PreparedCacheFolders.SequenceEqual(listed),
-            $"the fixture made {Named(SuiteTemp.PreparedCacheFolders)} in the suite's home at its start, where the list names {Named(listed)}");
-        Assert.All(listed, folder => Assert.True(Directory.Exists(folder), $"{folder} is gone from the suite's home"));
-
-        static string Named(IEnumerable<string> folders) =>
-            folders.Any() ? string.Join(", ", folders.Select(folder => Path.GetRelativePath(SuiteTemp.Home, folder))) : "nothing";
-    }
-
-    // Ghidra makes fscache2 and its new folder by a check and then a make, which throws where another JVM made the folder in
-    // between, so the home holds both before any JVM starts (D259). A folder a newer Ghidra makes there under a name the list
-    // lacks fails here, before it can race; packed-db-cache Ghidra makes race-safely, and what is in it is content. The cache
-    // map is the control: a JVM whose cache went elsewhere writes none in this home.
-    [Fact]
-    public async Task A_first_project_creation_makes_no_cache_folder_but_the_prepared_ones_and_Ghidra_s_race_safe_one()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
-        var home = PreparedHome();
-
-        using (new EnvVarScope("LOCALAPPDATA", home))
-        {
-            await using (await ToolBench.OpenAsync(X86Image.FiveFunctions(), writable: false))
-            {
-            }
-        }
-
-        var ghidra = Path.Combine(home, "ghidra");
-        var prepared = SuiteTemp.GhidraCacheFolders.Select(folder => Path.Combine(home, folder)).ToList();
-        string[] known = [.. prepared, Path.Combine(ghidra, RaceSafeCache)];
-        var others = prepared.Select(folder => Path.GetDirectoryName(folder)!).Prepend(ghidra).Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(Directory.Exists)
-            .SelectMany(Directory.EnumerateDirectories)
-            .Where(folder => !known.Contains(folder, StringComparer.OrdinalIgnoreCase))
-            .Select(folder => Path.GetRelativePath(home, folder))
-            .ToList();
-        Assert.True(others.Count == 0, $"Ghidra made {string.Join(", ", others)} in its cache, which the home was not given");
-        Assert.True(File.Exists(CacheMap(home)), $"no {Path.GetRelativePath(home, CacheMap(home))} in {home}: the JVM kept its cache elsewhere");
-    }
-
-    // Six benches of the replay sweep start at once on the suite's home, and their first creations met the race (D259). A
-    // smoke: without the folders it fails only by chance, which the test above does not leave to chance.
-    [Fact]
-    public async Task Six_first_project_creations_at_once_on_a_fresh_home_all_succeed()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
-        var home = PreparedHome();
-
-        using var scope = new EnvVarScope("LOCALAPPDATA", home);
-        var failures = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Record.ExceptionAsync(async () =>
-        {
-            await using (await ToolBench.OpenAsync(X86Image.FiveFunctions(), writable: false))
-            {
-            }
-        }).AsTask()));
-
-        var failed = failures.OfType<Exception>().Select(failure => $"{failure.GetType().Name}: {failure.Message}").ToList();
-        Assert.True(failed.Count == 0, $"{failed.Count} of 6 first creations at once failed: {string.Join(" | ", failed)}");
-    }
-
-    // Ghidra's own cache of unpacked archives, which it makes by a make that a folder another JVM made passes.
-    private const string RaceSafeCache = "packed-db-cache";
-
-    // Written under the cache's lock when the analysis opens a packed data type archive, which it does on every creation here.
-    private static string CacheMap(string home) => Path.Combine(home, "ghidra", RaceSafeCache, "cache.map");
-
-    // A home of the test's own, which no JVM has used, given what the suite's home is given.
-    private static string PreparedHome()
-    {
-        var home = Directory.CreateTempSubdirectory("ghs_suite_cache_").FullName;
-        SuiteTemp.PrepareGhidraCache(home);
-        return home;
+        Assert.True(File.Exists(GhidraCacheFoldersTests.CacheMap(SuiteTemp.Home)), $"no Ghidra cache in {SuiteTemp.Home}");
     }
 
     // An empty file at path, and the folder up levels above it.

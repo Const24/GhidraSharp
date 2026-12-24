@@ -245,6 +245,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (!Application.isInitialized()) {
                     GhidraApplicationLayout layout = new GhidraApplicationLayout(new File(installDir));
                     Application.initializeApplication(layout, new HeadlessGhidraApplicationConfiguration());
+                    try {
+                        FileCacheFolders.make(Application.getUserCacheDirectory().toPath());
+                    } catch (IOException | RuntimeException e) {
+                        // The start goes on: an import that cannot make them either says so in Ghidra's words.
+                    }
                 }
                 initialized = true;
             } catch (Exception e) {
