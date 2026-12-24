@@ -2099,3 +2099,65 @@ no stub (`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`)
   `MappingContractTests` hold the mapping on both replies, red with a mapper's line out. No test holds the check for a loader's
   placeholder: on the ELF image of the tests, a stub whose import's placeholder and external function had been taken out was no
   thunk to Ghidra.
+
+## B78 — a pass holds a client's writes in one transaction, and keeps them or rolls them back whole
+
+**Proposed (amends B1, narrows B58).** Each write was committed as its call ended, so a client that wanted to see what a row
+of edits comes to had to make them, and could not take them back. A replay of a markup journal is such a client: each of its
+steps lands on what the steps before it left, and what its dry run says was worked out from the program as it stood before
+the first of them.
+
+- **`BeginPass` opens a pass, `EndPass` ends it with its writes kept or rolled back.** Every write between the two belongs to
+  the pass. Rolled back, the program is as it was: its content, what it says of unsaved changes, and what the next call reads
+  of its types, data, names, comments, bookmarks and functions.
+- **By `GhidraProject`'s own two calls.** A writable program stands in one transaction for its whole life (B1), and Ghidra has
+  no savepoint inside one: an entry nested in it and ended as aborted loses every edit no save reached. So a pass begins with
+  `GhidraProject.checkPoint`, which ends that transaction as committed and opens the next, and ends with `checkPoint` again or
+  with `GhidraProject.rollback`, which ends it as aborted and opens the next. An edit made before the pass and not saved is in
+  the committed one and stays. This is the one exception to B1's "never ended as aborted": it ends the outermost entry, never
+  a nested one. `mutate()` is as it was, inside a pass and out of one.
+- **A program with no such transaction gets one of the pass's own:** one opened read-only, and one imported with no project.
+- **A pass lives as long as a stream.** `BeginPass` answers once, with the pass's id, and stays open. A stream that ends with no
+  `EndPass`, the client gone or its call canceled, rolls the pass back. So no pass outlives its client, and there is no limit
+  of time to choose.
+- **Rejected: two plain calls.** A client that died between them would leave the pass open until a later open, import, close or
+  begin found it, and until then every other caller would wait on nobody or read the played program.
+- **Rejected: one call that takes the pass's steps.** The engine's lock alone would hold others off and no pass could be left
+  open. But a step that is decided by what the steps before it left would have to carry its conditions in the request, and a
+  client could read nothing between two steps.
+- **Other callers wait while a pass is open.** Their reads would answer from a program that may be rolled back, and their edits
+  would be rolled back with it while they were told that these had landed. A pass's calls carry its id in the metadata key
+  `ghidrasharp-pass`. A call without it waits until the pass ends, and a begin waits until the calls ahead of it are through and
+  goes before those that come after it. `Ping` never waits. A decompile sweep, which lets the engine's lock go between two
+  functions (B45), takes its turn for one function at a time too.
+- **A pass's call that arrives after its end is refused,** and an end waits for those already on their way, so no write sent in a
+  pass lands outside it.
+- **Refused inside a pass, with words:** a save, which would commit it; an open, an import and a close, which let its program go;
+  a script, which ends transactions of its own; an analysis, whose manager queues work outside the program; and a second begin,
+  which would wait for the first for ever. From another caller each waits its turn.
+- **A pass held open is no call that waits.** The call limit ends a server that answers nothing while someone waits on it (B23).
+  Once its id has come nobody waits on the stream, so a pass whose holder is thinking counts for nothing, and a caller held
+  behind it counts as one behind any other call does.
+- **Narrows B58,** which rejected decoding into the program inside a transaction rolled back, as a program opened read-only
+  would be changed for the length of the call and its listeners would see code come and go. The turn answers the first: nobody
+  else reads the program meanwhile. Of the second, analysis alone listens, by a queue of its own: the events are let out before
+  the roll back, while what they name still stands, and functions made and rolled back left an analysis afterwards as it was
+  without them. `GetFlowBody` stays as B58 has it: it writes nothing, and needs no turn.
+
+## B79 — a preview gives each item it would take, and the data that holds a type back
+
+**Proposed (adds to B29 and to D215's refusal).** `PreviewDataType` said what a type would take in the words a reply and a
+journal line hold: the first eight items by name and place, then a count. And where data cut short holds a type back, it said
+which only inside the sentence that refuses it. A caller that decides by what a type takes could not see the ninth item, nor
+how long an item is, nor whether a type defined since had made it longer.
+
+- **`taken` has a row for each item, however many,** in the order they stand: its address, its type's name as the words give it,
+  its length as it stands, and `made_of`.
+- **`made_of` is the paths of the structs, unions, enums and typedefs the item is made of by value:** its own type, and what that
+  reaches through typedefs, arrays and members. What a pointer points to is not in it, a function pointer's parameters among
+  them. The engine reads it off its own types: asked of C source, a comment, a typedef with a body or a parameter answers wrong.
+- **`held_short` is the data that holds a refused type back,** the same four things of it, on the one refusal D215 describes. The
+  client throws it as `DataHeldShortException`, a `GhidraException` whose `Held` is that data, as it throws
+  `UnknownDataTypeException` for a type nobody has (B63).
+- **The words stay as they were,** since journal lines hold them and a replay compares them.
+- **Each type is walked once in a call,** so a table of a thousand records costs one walk.

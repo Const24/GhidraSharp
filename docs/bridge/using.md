@@ -102,6 +102,37 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   Data a replace grew whose new bytes were taken keeps its old length, and `ApplyDataTypeAsync` over those bytes throws,
   naming that data and changing nothing: apply its type again first to give it its new length.
 
+## Trying edits, and keeping them or not
+
+Each write lands as its call returns, and stays in memory until `SaveProgramAsync`. A pass holds several together: read what
+they come to on the program itself, then keep them all or have the program as it was.
+
+```csharp
+await using (var pass = await ghidra.BeginPassAsync(ct))
+{
+    await pass.Client.DefineStructAsync("Rec", fields, replace: true, ct: ct);
+    var data = await pass.Client.GetDataAtAsync("0x20a0", ct);
+    if (data.Length == 16)
+    {
+        await pass.KeepAsync(ct);
+    }
+}   // not kept: the program is as it was before the pass, unsaved edits made before it among it
+```
+
+- **Through `pass.Client`.** It is a client on the same channel whose calls belong to the pass. Any other client's call, the
+  client the pass was opened from among them, waits until the pass ends, so one awaited inside the pass waits for ever;
+  `PingAsync` alone does not wait.
+- **A pass ends when it is kept, disposed or its client goes.** The server holds it by a call that stays open, so a process
+  that dies leaves none behind.
+- **Not inside one:** `SaveProgramAsync`, an open, `CreateProjectAsync`, `CloseProgramAsync`, `AnalyzeAsync`,
+  `RunScriptAsync` and a second `BeginPassAsync` throw a `GhidraException` that says so. End the pass first.
+- **A program opened read-only, or imported with no project, takes a pass too,** which is a way to see what an edit would do
+  on one.
+
+`PreviewDataTypeAsync` says what one `ApplyDataTypeAsync` would take with nothing written: `Taken` has a row for each item,
+with its length and the types it is made of by value, and where data cut short holds the type back, the
+`DataHeldShortException` it throws carries that data in `Held`.
+
 ## A corpus, in parallel
 
 One server holds one program at a time. To work through a whole corpus, run a pool of independent

@@ -107,7 +107,10 @@ Each was invisible from the call site and expensive to find.
 - **Never end a transaction as aborted** (`GhidraLibraryEngine.mutate`). A writable program opened through
   `GhidraProject` holds an outer transaction for its lifetime, so engine transactions nest, and aborting
   one marks the whole transaction aborted: the next `SaveProgram` rolls back to the last save, persists
-  that, and reports success.
+  that, and reports success. The one way to take edits back is a pass's end, `endPass`: `GhidraProject.checkPoint` before
+  the edits and `GhidraProject.rollback` after them end the outer transaction itself and open the next, and what stood
+  unsaved before the check point stays (B78). A save, an open, a close, a script or an analysis between the two would end
+  or leave that transaction, so the service refuses them there.
 - **`OpenProgram(projectPath:)` matches the program's name inside the project**, not the project's, and
   fails when none matches; a name that starts with `/` is a path in the project's folders, the form
   `ListProjectPrograms` gives. With `program_sha256` instead it takes the project's lock and only then reads

@@ -25,8 +25,9 @@ Interceptors sit on both sides of the wire. The client's, outermost first: `Miss
 the statuses whose raw form misleads into what to do; `ServerCallWatch`, on a client `GhidraServer` started; and
 `WireRevisionGate`, next to the transport. The order matters: the watch reads the transport's own status before it turns
 into advice to start a server, and a `Ping` the gate could not get answered fails the call that waited on it as that
-call's own failure would. The server's one, `LinkageFailureInterceptor`, wraps the service, so a Ghidra jar missing or of
-another version reaches the client named, where gRPC alone answers a bare `UNKNOWN`.
+call's own failure would. The server's two wrap the service: `LinkageFailureInterceptor`, so a Ghidra jar missing or of
+another version reaches the client named, where gRPC alone answers a bare `UNKNOWN`; and `PassTurnInterceptor`, which holds
+each call that is not of the pass that is open until that pass ends ("Mutation", below).
 
 `proto/ghidrasharp.proto` is the single source of truth for that boundary: both sides generate from
 it, and a field's documentation lives there rather than being written twice and drifting.
@@ -86,6 +87,9 @@ The practical consequences are worth stating, because they are not obvious from 
   one result that waits and not the rest of the program, and other calls are answered between two functions,
   an edit or a close among them. A sweep whose program is closed under it ends with a failure that names no
   function (B45).
+- While a pass is open the turn for the program is the pass's: a call that does not carry its id waits until it ends,
+  before it asks for the lock, and `Ping` alone does not. A sweep takes its turn for one function at a time as it takes
+  the lock, so a pass opens between two of its functions (B78).
 - Shutdown drains the gRPC server and *then* closes the program, because the JVM halts as soon as the
   hooks return and a program closed by process death leaves its on-disk lock for the next opener to
   reclaim.
@@ -106,13 +110,28 @@ nested abort marks the entire outer transaction aborted and the next save persis
 state while reporting success. B1 is the whole story; it is the most expensive bug this codebase has
 had and the reason the helper exists at all.
 
+**A pass** holds a client's writes together, to be kept or rolled back whole (B78). `BeginPass` makes a check point: the
+outer transaction ends as committed and the next opens, so what stood unsaved before the pass is behind it. `EndPass` makes
+another, which keeps what the pass wrote, or ends the outer transaction as aborted, which takes the program back to the
+first: the one abort the engine makes, and it ends the outermost entry, never a nested one. A program with no outer
+transaction, opened read-only or imported with no project, gets one of the pass's own. The writes inside a pass are the
+calls of any other time, through `mutate()`.
+
+`BeginPass` answers once, with the pass's id, on a stream that stays open as long as the pass, and a stream that ends
+without `EndPass`, as a client's that has gone, rolls the pass back. The pass's own calls carry the id in the metadata key
+`ghidrasharp-pass`. `PassTurn` holds the order, which `PassTurnInterceptor` asks of each call: others wait, a call of a pass
+that has ended is refused, and an end waits for the pass's calls on their way. A save, an open, an import, a close, an
+analysis, a script and a second begin are refused inside a pass. `GhidraPass` is the client's side: `Client` is a client on
+the same channel that sends the id, `KeepAsync` keeps, and a dispose without it rolls back.
+
 Mutations report what they replaced. The prior value comes back in the mutation's own reply rather
 than from a read before or after, because the engine already holds it at the moment it writes.
 `ApplyDataType` also reports the full path of the type that landed and what its bytes held, because a name
 means whatever the program's types made of it, and `replaced` has nothing to say about code. It is the one
 multi-step mutation, so it refuses what `createData` would refuse before it clears anything, and `replaced` names
 all the defined data the clear takes, wherever that started (B20). `PreviewDataType` answers the same questions
-with nothing written (B29).
+with nothing written (B29), and gives each item the type would take as a row, with its length and the types it is made of
+by value, and, where data cut short holds the type back, that data (B79).
 
 ## Transport and process model
 
