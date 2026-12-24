@@ -439,7 +439,8 @@ refusal names the option nearest to it where one is near (D229). A call that lea
 is refused in the same shape, naming what it left out, and so is an entry of `memoryPlan`, `context` or `fields` that leaves out a field
 its schema lists as required (D241). A text that holds half of a surrogate pair, as one cut in the middle of an emoji does, is refused
 naming the option, the character of the text, counted from 0, and the half: `'comment' cannot read option 'text': character 1 of it is
-\ud83d, half of a surrogate pair with no other half` (D269).
+\ud83d, half of a surrogate pair with no other half` (D269); a call that also gives a name twice may be answered with the bare error
+still.
 
 A few are worth knowing about before you need them:
 

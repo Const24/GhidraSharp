@@ -7331,8 +7331,11 @@ of a list, a field of a struct's entry and a script's argument each came back so
 - **It is of every tool and every text,** so a new tool needs nothing.
 - **D103's sentence "A lone surrogate is refused for the same reason" was true of a direct call alone.** No call over the
   protocol reached that refusal of `find_bytes`. It stays, as the decoder's status has to be answered for.
-- **Known limit: an option given twice beside a half in the same object.** The object cannot be looked into, and the call is
-  answered as before.
+- **Known limit: a half in an object that gives a name twice, or in anything that object holds.** Such an object cannot be
+  looked into, so the half stays in it and the call is answered as before, with the bare error. That is an option given twice
+  among the arguments, wherever under them the half stands, in an entry of another option too; and an entry that gives a field
+  twice and holds a half itself, even where another half was found beside the entry. A name given twice in an entry that holds
+  no half hinders nothing.
 - **Known limit: a client whose serializer writes U+FFFD for the half, .NET's among them,** sends a text that says nothing of
   it, and the text is taken as sent.
 - Rejected: an `McpException` thrown by the message filter itself. It is answered as a JSON-RPC error, another shape than every
