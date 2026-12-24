@@ -1992,3 +1992,19 @@ holds, and asked which function holds one only where it is a call, for `unattrib
   any on an image whose functions hold every instruction; both red with the look-up of the holder taken out.
   `MappingContractTests` holds null over named functions, red with the client giving what came, the Java
   `GhidraSharpServiceImplTest` the three fields, and `WireRevisionTests` the pair pinned to the proto again.
+
+## B74 — `ImportInfo` carries the address of the import's slot, and `resolved_address` says what it holds
+
+**Proposed.** `resolved_address` was documented as the import's address in its library. For a PE that is not bound it is what
+the file holds in the import's slot, the offset of the entry with its name, or its ordinal with the high bit set, since Ghidra's
+loader reads the slot as a pointer and records that as the import's address. The slot's own address was on no reply (D271 in the
+MCP log).
+
+- **`ImportInfo.slot_address`, field 8, and `GhidraImport.SlotAddress`,** null where the import has none. It goes inside wire
+  revision 2, which no release has published.
+- **The slot is read from the program's references at each call.** A loader that fills a slot leaves a reference of type `DATA`
+  from it to the import. So a slot is the source of such a reference that is in memory and holds no instruction; of several, the
+  lowest address is given. Nothing is stored.
+- **`resolved_address` and `ResolvedAddress` keep their value,** and their comments say what it is: what Ghidra records as the
+  import's address in its library, which for a PE that is not bound is what the file holds in the slot.
+- **Every caller of `ListImports` pays for the walk over the references to each import,** `open_program` and a batch among them.

@@ -7385,6 +7385,31 @@ one had no answer from the pass that knew it. A field report.
   carries nothing by both entries, one pair by callees and one by call sites, and none without the option, red with the option
   dropped on its way into the pass; and the function a wet pass wrote to is a matched row in the pass after it.
 
+## D271 — `iat_slot` is the address of an import's slot, and `xrefs` on it gives what reads it
+
+**Proposed (corrects D21's finding that the slot answers nothing "forever, for every import", and the half of D2 that calls
+`resolved_address` the import's address in its library).** D21 fed `xrefs` the value the tool prints as `iat_slot`, got no
+reference, and wrote into three texts that the slot answers none. That value was no slot: the server sends what Ghidra records
+as the import's address, and for a PE that is not bound Ghidra's loader records there what the file holds in the slot, the
+offset of the entry with the import's name. So a published field named for the slot held another number, and the texts beside it
+told a caller not to try the one address that does answer.
+
+- **`iat_slot` is the slot's address.** The server finds it from the reference the loader made (B74), so an import by ordinal
+  has its slot as one by name does, and a store analyzed before this needs no new import.
+- **`iat_slot` is absent where an import has no slot,** in place of 0.7.0's `""`: a value nobody observed is absent (D31). An
+  ELF import has none here: its linkage table points at the placeholder the loader makes, not at the import.
+- **Of several slots the lowest is given,** and the text says so. Every reference to the import is still reached through its
+  `xref_address`.
+- **`xrefs` on the slot gives the instructions that read it, and not the calls through a stub.** On a PE written for the tests
+  these are the call through the slot, the jump through it, the load of an imported datum and the stub's own jump; the call to
+  the stub is not among them. `xref_address` stays the way to the call sites, and the texts say so first.
+- **No text names the type of those references.** Ghidra has two for them: `READ` for the call and the load, `INDIRECTION` for a
+  jump.
+- **Rejected: a change of what `GhidraImport.ResolvedAddress` holds,** with no new field: a published member would change its
+  meaning, and lose the library's own address, which a bound image has there.
+- **Rejected: the slot found in the MCP layer** from the references to each import: a call per row of `imports`, which D21
+  declined.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
