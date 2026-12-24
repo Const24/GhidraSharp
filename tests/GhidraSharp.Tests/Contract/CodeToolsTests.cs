@@ -343,6 +343,31 @@ public sealed class CodeToolsTests
         Assert.DoesNotContain("L21.dll", cut.Message, StringComparison.Ordinal);
     }
 
+    // The refusal sent on to call_graph and call_arguments whatever the imports were, and both refuse one that is no function.
+    [Fact]
+    public async Task Several_imports_of_one_name_and_none_a_function_are_not_sent_where_they_are_refused()
+    {
+        await using var server = await FakeServer.StartAsync(new ImportNamesFake(
+            Import("shared", "A.dll", 1, isFunction: false), Import("shared", "B.dll", 2, isFunction: false), Import("other", "B.dll", 3)));
+
+        foreach (var read in NameReads(server.Client, "shared"))
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(read);
+            Assert.Equal(
+                "no function of this program is named 'shared', and 2 imports are: from A.dll, at EXTERNAL:00000001, no function; from B.dll, at EXTERNAL:00000002, no function. " +
+                "Ghidra made no function of one marked so, so no call edge reaches it: xrefs on its address, or anchors on the name, lists what refers to it.",
+                refused.Message);
+        }
+
+        // Nor where the one that is a function is past the twenty named, and no address in the refusal is its own.
+        await using var crowded = await FakeServer.StartAsync(
+            new ImportNamesFake([.. Enumerable.Range(1, 21).Select(i => Import("shared", $"L{i}.dll", i, isFunction: i == 21))]));
+        var cut = await Assert.ThrowsAsync<McpException>(NameReads(crowded.Client, "shared")[0]);
+        Assert.Contains(" and 1 more, which imports shows. Ghidra made no function of one marked so", cut.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("call_graph", cut.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("call_arguments", cut.Message, StringComparison.Ordinal);
+    }
+
     private static ImportInfo Import(string name, string library, int number, bool isFunction = true) =>
         new() { Name = name, Library = library, ExternalAddress = $"EXTERNAL:{number:x8}", IsFunction = isFunction };
 

@@ -625,13 +625,17 @@ public sealed class CodeTools
                 ? "Its code is not in this program: give that address, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors."
                 : NoFunctionMadeOfIt);
         }
-        var shown = named.Take(GraphTools.TargetsShown).Select(i => $"from {i.Library}, at {i.ExternalAddress}{(i.IsFunction ? "" : ", no function")}");
-        var more = named.Count > GraphTools.TargetsShown ? $" and {named.Count - GraphTools.TargetsShown} more, which imports shows" : "";
-        return $"{none}{named.Count} imports are: {string.Join("; ", shown)}{more}. " +
-            "Their code is not in this program: give the address of one, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors." +
-            (named.TrueForAll(i => i.IsFunction)
-                ? ""
-                : " Ghidra made no function of one marked so, so no call edge reaches it: xrefs on its address, or anchors on the name, lists what refers to it.");
+        // Each way on is for an import the refusal names, so the ones past the cut open neither.
+        var shown = named.Take(GraphTools.TargetsShown).ToList();
+        var each = shown.Select(i => $"from {i.Library}, at {i.ExternalAddress}{(i.IsFunction ? "" : ", no function")}");
+        var more = named.Count > shown.Count ? $" and {named.Count - shown.Count} more, which imports shows" : "";
+        return $"{none}{named.Count} imports are: {string.Join("; ", each)}{more}." +
+            (shown.Exists(i => i.IsFunction)
+                ? " Their code is not in this program: give the address of one, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors."
+                : "") +
+            (shown.Exists(i => !i.IsFunction)
+                ? " Ghidra made no function of one marked so, so no call edge reaches it: xrefs on its address, or anchors on the name, lists what refers to it."
+                : "");
     }
 
     private const string NoFunctionMadeOfIt =
