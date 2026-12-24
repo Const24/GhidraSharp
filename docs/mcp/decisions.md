@@ -7294,7 +7294,7 @@ report.
 
 ## D269 — a text that holds half of a surrogate pair is refused naming its option, ahead of the SDK's reading of the call
 
-**Proposed (extends D16 and D241, whose filters never saw such a call).** JSON's grammar takes `"\ud83d"`, half of a
+**Accepted (extends D16 and D241, whose filters never saw such a call).** JSON's grammar takes `"\ud83d"`, half of a
 surrogate pair with no other half, and JavaScript's and Python's serializers write one for a text cut in the middle of an
 emoji. No string holds it as UTF-8, and .NET's JSON refuses to write it. The SDK reads a call's parameters by writing them out
 and reading them back, ahead of every call filter, so such a call was answered with a JSON-RPC error, code -32603, "An error
@@ -7325,6 +7325,13 @@ of a list, a field of a struct's entry and a script's argument each came back so
 - Rejected: an `McpException` thrown by the message filter itself. It is answered as a JSON-RPC error, another shape than every
   other refusal has.
 - Rejected: the check in each tool. The call never reached one.
+- **What holds it:** `LoneSurrogateTests` over a real server process and its stdio, since the SDK's own client writes U+FFFD:
+  seven places and halves with the whole sentence, red with the message filter's registration out, where the JSON-RPC error
+  comes back; every place where any tool's schema takes a text, read from `tools/list`, red with top-level options alone
+  looked at; a name at fault, among the options and in an entry, with the next call answered, red with that object's
+  exception let out; and a whole pair and an option given twice, each answered as before. The last is red only with every
+  call looked into and the walk's own patience with a name given twice taken out too: with that patience a walk of every call
+  changes no answer there, and the look at whether the call can be written out keeps it off the calls that need none.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

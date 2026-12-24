@@ -1357,6 +1357,10 @@ below says what an older server answers, it is one that reports this client's wi
   address, count, offset, limit`. So is a call that gives such an option as `null`, or no arguments at all, and an entry of
   `memoryPlan`, `context` or `define_struct`'s `fields` that leaves out a field the schema lists as required, which was taken
   with that field's default. ([D241](docs/mcp/decisions.md))
+- A call with a text that holds half of a surrogate pair, as a JavaScript or a Python client sends one cut in the middle of an
+  emoji, was answered with a JSON-RPC error, "An error occurred.", naming neither the tool nor the option. It is refused as a
+  tool result, as every other refusal of an option is: `'comment' cannot read option 'text': character 1 of it is \ud83d, half
+  of a surrogate pair with no other half`. The tool does not run. ([D269](docs/mcp/decisions.md))
 
 ### Under the hood
 

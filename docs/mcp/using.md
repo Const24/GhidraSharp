@@ -435,7 +435,9 @@ or its current name in `address`, and refuses a value without `0x` that names bo
 not read as hex is refused, and one that does is read as an address. An option under a name the tool does not have is refused, and the
 refusal names the option nearest to it where one is near (D229). A call that leaves out an option the tool needs, or gives it as `null`,
 is refused in the same shape, naming what it left out, and so is an entry of `memoryPlan`, `context` or `fields` that leaves out a field
-its schema lists as required (D241).
+its schema lists as required (D241). A text that holds half of a surrogate pair, as one cut in the middle of an emoji does, is refused
+naming the option, the character of the text, counted from 0, and the half: `'comment' cannot read option 'text': character 1 of it is
+\ud83d, half of a surrogate pair with no other half` (D269).
 
 A few are worth knowing about before you need them:
 

@@ -292,6 +292,11 @@ included (D241). One filter holds all the tools to their schemas, so a new tool 
 0.7.0 published for an option as the name the schema lists, so a published spelling keeps binding while `tools/list` gives
 each option one name (D228).
 
+A text that holds half of a surrogate pair stops a call sooner: the SDK reads a call's parameters ahead of every call filter,
+and that reading throws. So `LoneSurrogate`, an incoming message filter, stands ahead of it: it leaves an empty text in place of
+each such text and the place of the first among the message's items, and the filter above refuses that call before anything
+else, naming the option, the character and the half (D269).
+
 A call that came with a progress token gets a report every ten seconds from another filter, so a new tool needs nothing there
 either (D83). What an agent should know before its first call is sent at `initialize`, as the server's instructions.
 

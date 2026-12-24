@@ -20,6 +20,11 @@ internal static partial class ToolOptions
             // A call with no arguments is held too: what it leaves out may be what the tool needs.
             if (context.MatchedPrimitive is McpServerTool { ProtocolTool: var tool } && context.Params is { } call)
             {
+                // Ahead of the rest, which would read the empty text left in its place.
+                if (LoneSurrogate.FoundIn(context) is { } half)
+                {
+                    throw new McpException(HalfAPairRefusal(tool, half));
+                }
                 var arguments = TakeOlderSpellings(tool.Name, call.Arguments ?? new Dictionary<string, JsonElement>());
                 if (call.Arguments is not null)
                 {
@@ -100,6 +105,16 @@ internal static partial class ToolOptions
         var names = missing.Select(name => $"'{name}'").ToList();
         var listed = names.Count == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}";
         return $"'{tool}' needs option{(names.Count == 1 ? "" : "s")} {listed}{(path is null ? "" : $" in {path}")}; {Takes(known, path)}";
+    }
+
+    // A text no string holds, refused naming where it stands (D269).
+    private static string HalfAPairRefusal(Tool tool, LoneSurrogate.Place place)
+    {
+        var within = place.Entry is null ? "" : $" in {place.Entry}";
+        return place.Option is null
+            ? $"'{tool.Name}' was given an option{within} whose name holds half of a surrogate pair; {Takes(KnownNames(tool, place.Entry), place.Entry)}"
+            : $"'{tool.Name}' cannot read option '{place.Option}'{within}: character {place.At} of it is " +
+              $@"\u{(int)place.Half:x4}, half of a surrogate pair with no other half";
     }
 
     private static string Takes(List<string> known, string? path) =>
@@ -331,8 +346,28 @@ internal static partial class ToolOptions
         }
     }
 
-    private static List<string> KnownNames(Tool tool) =>
-        tool.InputSchema.TryGetProperty("properties", out var properties)
+    private static List<string> KnownNames(Tool tool, string? entry = null)
+    {
+        var schema = tool.InputSchema;
+        // An entry is named by the way to it, as memoryPlan[0]: each step an option or a field, and each index its items.
+        foreach (var step in entry?.Split('.') ?? [])
+        {
+            var names = step.Split('[');
+            if (!schema.TryGetProperty("properties", out var options) || FieldOf(options, names[0]) is not { } option)
+            {
+                return [];
+            }
+            schema = option;
+            foreach (var _ in names.Skip(1))
+            {
+                if (!schema.TryGetProperty("items", out schema))
+                {
+                    return [];
+                }
+            }
+        }
+        return schema.TryGetProperty("properties", out var properties)
             ? [.. properties.EnumerateObject().Select(p => p.Name)]
             : [];
+    }
 }

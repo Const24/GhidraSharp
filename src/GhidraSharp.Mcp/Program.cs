@@ -94,6 +94,7 @@ var mcp = builder.Services
         server.ServerInfo = new() { Name = typeof(ServerInfoTools).Assembly.GetName().Name!, Version = ServerInfoTools.Version };
     })
     .WithStdioServerTransport()
+    .WithMessageFilters(filters => filters.AddIncomingFilter(LoneSurrogate.LeaveReadable))
     .WithRequestFilters(filters => filters
         .AddCallToolFilter(ExplainFailures)
         .AddCallToolFilter(CallProgress.Report)

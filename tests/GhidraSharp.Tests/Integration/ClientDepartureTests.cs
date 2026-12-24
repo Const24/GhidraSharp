@@ -250,6 +250,18 @@ internal sealed class RawMcpServer : IAsyncDisposable
         return id;
     }
 
+    /// <summary>
+    /// The reply to a request whose parameters go out as they are written here, which no serializer can do for half of a
+    /// surrogate pair or a name given twice.
+    /// </summary>
+    public Task<JsonElement> AskAsync(string method, string parameters)
+    {
+        var id = NextId();
+        var reply = Expect(id);
+        WriteLine($$"""{"jsonrpc":"2.0","id":{{id}},"method":"{{method}}","params":{{parameters}}}""");
+        return reply;
+    }
+
     /// <summary>The next progress notification, in the order the server sent them.</summary>
     public async Task<JsonElement> NextProgressAsync(TimeSpan limit)
     {
@@ -329,11 +341,13 @@ internal sealed class RawMcpServer : IAsyncDisposable
         Write(new { jsonrpc = "2.0", id, method = "tools/call", @params = new { name = tool, arguments, _meta = new { progressToken } } });
     }
 
-    private void Write<T>(T message)
+    private void Write<T>(T message) => WriteLine(JsonSerializer.Serialize(message));
+
+    private void WriteLine(string line)
     {
         lock (_stdin)
         {
-            _process.StandardInput.WriteLine(JsonSerializer.Serialize(message));
+            _process.StandardInput.WriteLine(line);
             _process.StandardInput.Flush();
         }
     }
