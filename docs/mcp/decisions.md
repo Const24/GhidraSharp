@@ -7594,7 +7594,14 @@ journal had no line for the target. A field report.
   replay makes it by its own line, in its own instruction set, where the stub's line has not brought it.
 - **A replay counts the line of a function the same pass made with a stub `applied`,** wet as dry. On a rebuilt project a stub
   made before its target makes the target too, whose line a wet pass then found `existing` where the dry run had counted it
-  `applied`.
+  `applied`. The pass keeps the entries its definitions made, `also_made` among them, and a line at one of them is `applied`
+  where it would have been `existing`.
+- **A name that stood at such a place is still a `conflict` with its row.** The function a stub's definition makes takes the
+  name of a label standing there, and putting the line's name on it takes that one away, where the line's own definition
+  leaves the label beside the function. Counted `applied`, the name was gone with no word of it, under `keep_program` too.
+- **A name on a function the same pass makes has no `no_symbol` row in a dry run either.** The dry run counted the function's
+  line without making it, found no symbol at the place for the `rename` line behind it, and said by a row that the name would
+  become a label, where the wet pass finds the function and names it. The same record of the pass answers both.
 - **Rejected: a list on the stub's own line.** It is the smaller change, and it gives up the rule D210 states, the target's
   row in `markup_history`, and its return where the stub's line does not bring it.
 - **Known limit: a replay of a line written before the field makes a stub's target with no word of it.** The function comes
