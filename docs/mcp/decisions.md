@@ -7412,9 +7412,9 @@ told a caller not to try the one address that does answer.
   declined.
 - **What holds it:** `PeImportsTests` on that PE: the slot of each of six imports, the one by ordinal among them, and what
   reads it; the lowest of three slots a script gave one import, the higher ones made first and two instructions below them
-  referring to it by data references; and no `iat_slot` on an ELF's four imports. `McpSessionTests` on the decompiler Ghidra
-  ships, a PE on Windows, where it once held that the slot answers nothing. `ToolsListTests` for the two texts. Red on the code
-  before this, where the field held `00002090` for a slot at `00402004`, and on each edit of its own.
+  referring to it by data references; and no `iat_slot` on an ELF's four imports. `McpSessionTests` on the decompiler
+  Ghidra ships, a PE on Windows, where it once held that the slot answers nothing. `ToolsListTests` for the two texts. Red
+  on the code before this, where the field held `00002090` for a slot at `00402004`, and on each edit of its own.
 
 ## D272 — a jump through an import's slot is a tail call, and counts among the calls
 
@@ -7439,8 +7439,9 @@ Ghidra types as a call, and it types a jump to a PE's import as a jump (B75). So
   bridge log), and its texts say that a jump into another function is none.
 - **What holds it:** `PeImportsTests`: the type and the three flags of every reference to an import called, jumped to and
   behind a stub, and of what reads two of the slots; the counts of five functions grouped; and the import and its site in
-  `function`'s `calls`, with no edge, no count and the words of `scope` on it; and on an ELF each stub's jump, typed as a call,
-  with `is_call` and `tail_call` true. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
+  `function`'s `calls`, with no edge, no count and the words of `scope` on it; and on an ELF each stub's jump, typed as a
+  call, with `is_call` and `tail_call` true. Red with the external half of the server's rule taken out, and with `is_call`
+  alone counted or listed.
 
 ## D273 — a name that is an import's is refused with its `xref_address`, and the texts say what `external_functions` leaves out
 
@@ -7459,8 +7460,8 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
   its address too. The same words answer at that address, in place of those about a memory block.
 - **Several imports of one name are each named** with library and address, 20 at most, as a path search names them (D58), and
   one that is no function is marked so. The refusal sends to `call_graph` and `call_arguments` only where one it names is a
-  function, and to `xrefs` and `anchors` where one is none: the first two refuse every import that is no function, and two
-  libraries that share a name, or an ordinal, can give nothing else.
+  function, and to `xrefs` and `anchors` where one is none: the first two refuse every import that is no function, and where
+  two libraries share a name or an ordinal and no code calls either import, both can be that.
 - **Rejected: `call_graph` and `call_arguments` taking the name and going on,** as a path search's `target` does. It saves a
   call, and gives up D228's one way of reading a function's place, while the other four would have to refuse anyway.
 - **`external_functions` counts the rows of `imports` whose `is_function` is true, and `total` there counts them all.** Neither
@@ -7470,12 +7471,12 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
 - **An import called through its slot has its calls on record on an analyzed PE.** The notice of `call_arguments` and the guide
   said it has none, and the reply they stood beside gives the call and its caller there. The notice no longer speaks of an
   import, and the guide says that the call is on record.
-- **What holds it:** `CodeToolsTests` on scripted servers: both wordings whole from each of the six tools, a name neither list
-  has and a server that lists no imports keeping the first refusal, and several imports of one name, a function and none,
-  none of them a function, and past the cut at 20.
-  `PeImportsTests` on real Ghidra: the address a refusal gives is taken by `call_graph` and `call_arguments`, which give the
-  function that calls through the slot; the three imports that are no function are refused by name and by address, and `xrefs`
-  and `anchors` answer for each; and the two counts are 3 and 6. `ToolsListTests` for the texts. Each red on an edit of its own.
+- **What holds it:** `CodeToolsTests` on scripted servers: both wordings whole from each of the six tools, a name neither
+  list has and a server that lists no imports keeping the first refusal, and several imports of one name, a function and
+  none, none of them a function, and past the cut at 20. `PeImportsTests` on real Ghidra: the address a refusal gives is
+  taken by `call_graph` and `call_arguments`, which give the function that calls through the slot; the three imports that
+  are no function are refused by name and by address, and `xrefs` and `anchors` answer for each; and the two counts are 3
+  and 6. `ToolsListTests` for the texts. Each red on an edit of its own.
 
 ## D274 — a callee where no instruction starts says what is there
 
@@ -7503,12 +7504,12 @@ empty walk advised `define_function` at it.
   function of the program, and does not serve `function`, whose target may start none.
 - **Rejected: a count and a kind of `flow_gaps` for calls to no instruction.** It names call sites, and the question is what the
   callee is.
-- **What holds it:** `CallGraphRepliesTests` and `FunctionRepliesTests` on an image with two computed calls a script resolved,
-  one into a dword and one into undefined bytes, with a function at each and with none, beside four callees that are code;
-  `CallGraphRepliesTests` on the two shapes an edge leads on from, in a walk and in a `path`; `PeImportsTests` on the call
-  through the pointer to a string, as analysis makes it; `FunctionRepliesTests` on an ELF's stubs,
-  whose placeholders have no `code_unit`; and `CodeToolsTests` on a server that can describe one callee of two. Each red with its
-  lookup left out, the last with the failure let through.
+- **What holds it:** `CallGraphRepliesTests` and `FunctionRepliesTests` on an image with two computed calls a script
+  resolved, one into a dword and one into undefined bytes, with a function at each and with none, beside four callees that
+  are code; `CallGraphRepliesTests` on the two shapes an edge leads on from, in a walk and in a `path`; `PeImportsTests`
+  on the call through the pointer to a string, as analysis makes it; `FunctionRepliesTests` on an ELF's stubs, whose
+  placeholders have no `code_unit`; and `CodeToolsTests` on a server that can describe one callee of two. Each red with
+  its lookup left out, the last with the failure let through.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
