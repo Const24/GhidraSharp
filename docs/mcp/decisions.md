@@ -7487,8 +7487,12 @@ empty walk advised `define_function` at it.
 - **An import has none, nor the placeholder an ELF loader makes for one,** which is an import over again, nor an address with no
   memory, nor one inside an instruction.
 - **It is asked through the description of the address,** a short call a target: in `function` for the first 100 places, which
-  cost a call or two each already, and in `call_graph` for each target of the page that has no edge out, as one with a call out
-  of it has code. A place the server cannot describe loses this one field and not the reply.
+  cost a call or two each already, and in `call_graph` for every callee of the page and every step of a `path` that is no
+  import, once each. A place the server cannot describe loses this one field and not the reply.
+- **Rejected: asking only of a callee no edge leads on from,** as one with a call out of it would have code. An edge says that
+  something in the body calls, and not what stands at the entry: a function whose first instruction was cleared and typed as
+  data while the rest of its body calls on has one, and so has a thunk by record on bytes nothing defines. `function` told
+  both, and the edge's row said nothing.
 - **`unresolved_call_sites` stays as it is.** Ghidra has a target on record, and the count is of calls with none.
 - **The empty walk's notice says that a target that holds data makes no function,** as `define_function` refuses one there.
 - **Rejected: what stands at each entry carried by `ListFunctions`.** It costs a wire field and a look at the listing for every
@@ -7497,7 +7501,8 @@ empty walk advised `define_function` at it.
   callee is.
 - **What holds it:** `CallGraphRepliesTests` and `FunctionRepliesTests` on an image with two computed calls a script resolved,
   one into a dword and one into undefined bytes, with a function at each and with none, beside four callees that are code;
-  `PeImportsTests` on the call through the pointer to a string, as analysis makes it; `FunctionRepliesTests` on an ELF's stubs,
+  `CallGraphRepliesTests` on the two shapes an edge leads on from, in a walk and in a `path`; `PeImportsTests` on the call
+  through the pointer to a string, as analysis makes it; `FunctionRepliesTests` on an ELF's stubs,
   whose placeholders have no `code_unit`; and `CodeToolsTests` on a server that can describe one callee of two. Each red with its
   lookup left out, the last with the failure let through.
 
