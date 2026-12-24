@@ -495,8 +495,8 @@ A few are worth knowing about before you need them:
   if a function started there, on a read-only program too: nothing is written, the reply says `no_function`,
   `decoded_instructions` counts the instructions decoded for it where the listing held none, and `decoding_stopped` lists
   where the flow went on and decoding could not. The values are the ones `define_function` there
-  and this tool then give, except for code that only jumps away: `define_function` makes of it a thunk, the stub alone, and
-  `asEntry` follows the jump.
+  and this tool then give, except for code that only jumps away and that Ghidra takes for a stub: `define_function` makes of
+  it a thunk, the stub alone, and `asEntry` follows the jump.
 - **`read_bytes` and `compare_bytes`** — a reply holds at most 8192 bytes, and a range larger than that never needs to
   pass through one. `read_bytes` gives the `sha256` of the bytes it returns and, asked for more than a reply holds,
   `range_sha256`, the hash of the whole range asked for, with `range_length`, the bytes that hash covers, fewer where

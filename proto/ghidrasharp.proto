@@ -626,7 +626,7 @@ message FlowBodyReply {
   string entry = 4;
   // What DefineFunction would make the body: flow from the entry but through calls, ending at another function's
   // entry and at what belongs to another function's body. Code that only jumps away is followed through its jump,
-  // where DefineFunction makes a thunk of it.
+  // where DefineFunction makes a thunk of it if Ghidra takes it for a stub.
   repeated AddressRange body = 5;
   uint64 size = 6;  // addresses in the body
   // The body's instructions in address order, as GetInstructions gives a function's, but each with stack_variables

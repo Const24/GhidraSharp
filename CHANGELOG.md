@@ -614,7 +614,7 @@ below says what an older server answers, it is one that reports this client's wi
   and writes nothing: the body's ranges and size, its instructions, the functions it calls, how many instructions it decoded
   because the listing had none there, and where decoding stopped. `CodeFingerprint.Of` takes that `FlowBody`, and refuses
   one cut at `maxInstructions`. Code that only jumps away is followed through its jump, where `DefineFunctionAsync` makes
-  a thunk of it. ([B58](docs/bridge/decisions.md))
+  a thunk of it if Ghidra takes it for a stub. ([B58](docs/bridge/decisions.md))
 - **`GhidraInstruction.Operands`** says of each operand whether it prints an address, has a number beside the program
   counter, or has a jump or a call that analysis recorded from it, which masks nothing; what prints before it; and its
   masked text: what a reader that masks by a rule of its own asks of it. ([B48, B50](docs/bridge/decisions.md))
@@ -1042,8 +1042,8 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function_fingerprint` takes `asEntry`:** where no function holds the address, it fingerprints the code followed from
   it as if a function started there, writing nothing, so on a read-only program too. The reply says `no_function` and
   counts in `decoded_instructions` the instructions decoded for it, and its values are the ones `define_function` there
-  would lead to, except for code that only jumps away, which Ghidra makes a
-  thunk of and `asEntry` follows through the jump. ([D209](docs/mcp/decisions.md))
+  would lead to, except for code that only jumps away and that Ghidra takes for a stub, which it makes a thunk of and
+  `asEntry` follows through the jump. ([D209](docs/mcp/decisions.md))
 - **`transfer_markup`** carries function names and the comments on functions' instructions from one open program to another
   build of it. It writes where one function on each side holds a `code_hash`, both call the same number of functions and
   the function has at least `minInstructions` instructions. Functions that share a hash, or are shorter than that, are matched

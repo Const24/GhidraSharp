@@ -32,9 +32,9 @@ public sealed partial class GraphTools
         "calls, the listing's where they stand and decoded from the bytes where they do not. The reply says " +
         "no_function, decoded_instructions counts the ones decoded for it, and decoding_stopped lists where the " +
         "flow went on and decoding could not. The values are the ones define_function there and this tool then " +
-        "give, but for the name, with one exception: code that only jumps away is followed through its jump " +
-        "here, where define_function makes of it a thunk, the stub alone. A body of more than 16384 " +
-        "instructions is refused, not hashed in part.")]
+        "give, but for the name, with one exception: code that only jumps away and that Ghidra takes for a stub is " +
+        "followed through its jump here, where define_function makes of it a thunk, the stub alone. A body of more " +
+        "than 16384 instructions is refused, not hashed in part.")]
     public static async Task<object> FunctionFingerprint(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,

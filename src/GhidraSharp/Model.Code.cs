@@ -551,7 +551,8 @@ public sealed record FlowBody
 
     /// <summary>
     /// The runs of addresses in the body, ascending, as <see cref="GhidraClient.DefineFunctionAsync"/> would make them, but
-    /// for code that only jumps away, which is followed through its jump where that call makes a thunk of it.
+    /// for code that only jumps away and that Ghidra takes for a stub, which is followed through its jump where that call makes a
+    /// thunk of it.
     /// </summary>
     public required IReadOnlyList<AddressRange> Body { get; init; }
 
