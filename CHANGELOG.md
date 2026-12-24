@@ -1290,6 +1290,9 @@ below says what an older server answers, it is one that reports this client's wi
   no function found`. They now refuse with what is there: an instruction no function covers, or the one the address is inside,
   defined data, undefined bytes, or no memory, and point at `define_function` where code is; `decompile` names its own
   `asEntry` first, which reads that code on a program opened read-only too. ([D104, D178](docs/mcp/decisions.md))
+- The same tools given an import's name said only that no function was found at it. A name no function has and an import does is
+  now refused with the import's library and its `xref_address`, which `call_graph` and `call_arguments` take; for an import that
+  is no function the refusal, by its name or at that address, names `xrefs` and `anchors`. ([D273](docs/mcp/decisions.md))
 - `listing` from an address no instruction starts at listed from the next one without a word, so rows hundreds of bytes on, past
   undefined bytes nothing disassembled, read as code at the address asked for. ([D105](docs/mcp/decisions.md))
 - `data_at` at an address no item starts at said only that no data item starts there, even where `function` had sent the caller

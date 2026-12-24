@@ -15,7 +15,7 @@ public sealed partial class GraphTools
     private const int MaxDepth = 50;
 
     // One error can otherwise fill a context window (B14).
-    private const int TargetsShown = 20;
+    internal const int TargetsShown = 20;
 
     // "No call is recorded out of this function" was false wherever it called an address where no function starts:
     // the call is on record, and only the edge is missing (D200).

@@ -433,7 +433,9 @@ A tool calls the one place it reads or writes `address`, and a range `start` and
 by its role, as `otherAddress` in `compare_bytes` or `target` in `call_graph` (D228). Where a tool acts on a function, as `decompile`,
 `function`, `call_arguments`, `call_graph` and `function_fingerprint` do, `address` takes the function's name too: a value that starts with
 `0x` is an address, and any other is looked up as a name first, then read as an address, so `dead` is the function named `dead` where there
-is one, and `0xdead` is always the address. A name several functions have is refused with their entries. `rename` takes a symbol's address
+is one, and `0xdead` is always the address. A name several functions have is refused with their entries, and one that no function has and
+an import does with its library and its `xref_address`, which `call_graph` and `call_arguments` take where the import is a function; for one
+that is none, the refusal names `xrefs` and `anchors` (D273). `rename` takes a symbol's address
 or its current name in `address`, and refuses a value without `0x` that names both. `listing` reads from an address alone: a name that does
 not read as hex is refused, and one that does is read as an address. An option under a name the tool does not have is refused, and the
 refusal names the option nearest to it where one is near (D229). A call that leaves out an option the tool needs, or gives it as `null`,
@@ -586,8 +588,8 @@ A few are worth knowing about before you need them:
   signature the program records for it: where it records no parameters, the decompiler guesses at each call and can pass fewer
   than the function reads, and `signature_note` says so (D137). A constant folds from constants alone, so a pointer to a local
   never is one: `frame_offset` says where in the caller's frame it points, from the stack pointer the caller had at its entry,
-  `-0x4` for a pointer made four bytes below it. An import called through its pointer slot has no call on record to it:
-  `anchors` gives those sites. `callSite` in place of `address` reads one call instruction, as `flow_gaps` lists a call no
+  `-0x4` for a pointer made four bytes below it. An import is given by its `xref_address`: on an analyzed PE a call through its
+  slot is on record there, as one through its stub is (D273). `callSite` in place of `address` reads one call instruction, as `flow_gaps` lists a call no
   analysis resolved, `CALL EAX` and `CALL dword ptr [EAX+4]` among them. Each argument's `storage` is where the call passes
   it, and `storage_source` what says so: `recorded`, the parameter the program records, `ECX:4 (auto)` for the `this` of a
   `__thiscall`; or `convention`, where the program records none, the place the site's `convention` gives an argument at that

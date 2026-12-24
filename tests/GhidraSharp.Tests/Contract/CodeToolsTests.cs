@@ -190,7 +190,10 @@ public sealed class CodeToolsTests
     {
         await using var server = await FakeServer.StartAsync<AddressOnlyFake>();
 
-        await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, default, "Foo::bad", full: false, offset: 0, Ct));
+        var refused = await Assert.ThrowsAsync<GhidraException>(() => CodeTools.FunctionOf(server.Client, default, "Foo::bad", full: false, offset: 0, Ct));
+
+        // This server lists no imports either, and what it said of the name is the answer still.
+        Assert.Contains("no function found at name Foo::bad", refused.Message, StringComparison.Ordinal);
     }
 
     // "no function found" was all four tools said, and code no function covers is the usual find on a raw image.
@@ -284,6 +287,73 @@ public sealed class CodeToolsTests
 
         Assert.StartsWith("no function is named 'dead', and no function holds 0000dead", refused.Message, StringComparison.Ordinal);
     }
+
+    // "no function found at name" of a name imports hands out sent the reader away from the two tools that take the import.
+    [Fact]
+    public async Task An_imports_name_is_refused_with_its_library_and_xref_address()
+    {
+        await using var server = await FakeServer.StartAsync(new ImportNamesFake(
+            Import("other_fn", "LIB.dll", 1), Import("imported_fn", "LIB.dll", 2), Import("a_global", "LIB.dll", 3, isFunction: false)));
+
+        foreach (var read in NameReads(server.Client, "imported_fn"))
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(read);
+            Assert.Equal(
+                "no function of this program is named 'imported_fn', and an import is: from LIB.dll, at EXTERNAL:00000002. " +
+                "Its code is not in this program: give that address, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors.",
+                refused.Message);
+        }
+        foreach (var read in NameReads(server.Client, "a_global"))
+        {
+            var refused = await Assert.ThrowsAsync<McpException>(read);
+            Assert.Equal(
+                "no function of this program is named 'a_global', and an import is: from LIB.dll, at EXTERNAL:00000003. " +
+                "Ghidra made no function of it, so no call edge reaches it: xrefs on that address, or anchors on the name, lists what refers to it.",
+                refused.Message);
+        }
+        // The control: a part of an import's name is nobody's, and keeps what the engine said.
+        foreach (var read in NameReads(server.Client, "imported"))
+        {
+            var refused = await Assert.ThrowsAsync<GhidraException>(read);
+            Assert.Contains("no function found at name imported", refused.Message, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Several_imports_of_one_name_are_each_named_in_the_refusal()
+    {
+        await using var server = await FakeServer.StartAsync(new ImportNamesFake(
+            Import("shared", "A.dll", 1), Import("shared", "B.dll", 2, isFunction: false), Import("other", "B.dll", 3)));
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => GraphTools.CallGraphOf(server.Client, "shared", "up", depth: null, target: null, offset: 0, limit: 100, Ct));
+
+        Assert.Equal(
+            "no function of this program is named 'shared', and 2 imports are: from A.dll, at EXTERNAL:00000001; from B.dll, at EXTERNAL:00000002, no function. " +
+            "Their code is not in this program: give the address of one, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors. " +
+            "Ghidra made no function of one marked so, so no call edge reaches it: xrefs on its address, or anchors on the name, lists what refers to it.",
+            refused.Message);
+
+        // Twenty are named, as a path search names them, and the rest are counted.
+        await using var crowded = await FakeServer.StartAsync(new ImportNamesFake([.. Enumerable.Range(1, 22).Select(i => Import("shared", $"L{i}.dll", i))]));
+        var cut = await Assert.ThrowsAsync<McpException>(
+            () => GraphTools.CallGraphOf(crowded.Client, "shared", "up", depth: null, target: null, offset: 0, limit: 100, Ct));
+        Assert.Contains("22 imports are: from L1.dll", cut.Message, StringComparison.Ordinal);
+        Assert.Contains("from L20.dll, at EXTERNAL:00000014 and 2 more, which imports shows. ", cut.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("L21.dll", cut.Message, StringComparison.Ordinal);
+    }
+
+    private static ImportInfo Import(string name, string library, int number, bool isFunction = true) =>
+        new() { Name = name, Library = library, ExternalAddress = $"EXTERNAL:{number:x8}", IsFunction = isFunction };
+
+    // The six tools that take a function's name, function in both of its readings.
+    private static Func<Task<object>>[] NameReads(GhidraClient client, string name) =>
+    [
+        .. Reads(client, name),
+        () => CodeTools.CallsOf(client, name, Ct),
+        () => GraphTools.CallArgumentsOf(client, default, name, offset: 0, limit: 0, Ct),
+        () => GraphTools.FieldAccessOf(client, default, null, null, [name], fieldSize: 1, offset: 0, limit: 0, Ct),
+    ];
 
     private static Func<Task<object>>[] Reads(GhidraClient client, string address) =>
     [
@@ -400,6 +470,16 @@ internal sealed class NoFunctionFake(DescribeAddressReply described) : CurrentWi
 
     public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
         Task.FromResult(described);
+}
+
+/// <summary>A program no function of which has any name asked for, with the imports the test gives.</summary>
+internal sealed class ImportNamesFake(params ImportInfo[] imports) : CurrentWireFake
+{
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply { Success = false, Error = "no function found at name " + request.Name });
+
+    public override Task<ListImportsReply> ListImports(ListImportsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListImportsReply { Success = true, Imports = { imports } });
 }
 
 /// <summary>No name finds anything here, and any address finds one function, as the engine answers both.</summary>

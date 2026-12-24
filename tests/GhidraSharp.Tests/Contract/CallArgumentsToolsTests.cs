@@ -105,7 +105,8 @@ public sealed class CallArgumentsToolsTests
         Assert.Equal(recorded ? null : GraphTools.NoRecordedParameters, ToolReply.Field(reply, "signature_note"));
     }
 
-    // An import is called through its slot, so its own address has no call on record and the reply would read as unused.
+    // With no call and no word on what does refer to it, the reply would read as unused. It named an import called through
+    // its slot as such a function, whose call is on record (D273).
     [Fact]
     public async Task A_function_only_referred_to_says_where_its_calls_are()
     {
@@ -115,7 +116,9 @@ public sealed class CallArgumentsToolsTests
 
         Assert.Empty(ToolReply.Items(reply));
         Assert.Equal(1, ToolReply.Field(reply, "other_references"));
-        Assert.Contains("xrefs with direction 'to'", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
+        var notice = (string)ToolReply.Field(reply, "notice")!;
+        Assert.Contains("xrefs with direction 'to'", notice, StringComparison.Ordinal);
+        Assert.DoesNotContain("slot", notice, StringComparison.Ordinal);
     }
 
     [Fact]

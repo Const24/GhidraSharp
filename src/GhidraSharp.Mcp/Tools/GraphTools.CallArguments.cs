@@ -42,7 +42,7 @@ public sealed partial class GraphTools
     public static async Task<object> CallArguments(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
-        [Description(CodeTools.FunctionPlace + " Give it or callSite.")] string? address = null,
+        [Description(CodeTools.FunctionPlace + " For an import, xref_address from imports. Give it or callSite.")] string? address = null,
         [Description(
             "The address of one call instruction to read alone, a call through a register or memory among them, e.g. " +
             "0x401023; give it or address. An instruction that is no call is refused.")]
@@ -147,9 +147,8 @@ public sealed partial class GraphTools
         if (read.Total == 0)
         {
             return read.OtherReferences > 0
-                ? $"no recorded call reaches it, and {read.OtherReferences} other references do, such as a pointer to it in data, " +
-                  "which is how an import is called through its slot: anchors gives an import's call sites, and xrefs " +
-                  "with direction 'to' lists the references."
+                ? $"no recorded call reaches it, and {read.OtherReferences} other references do, such as a pointer to it in data: xrefs " +
+                  "with direction 'to' lists them."
                 : "no recorded call or reference reaches it. A call through a register or a pointer that analysis did not " +
                   "resolve is not recorded: unresolved_call_sites in function counts those in each caller.";
         }

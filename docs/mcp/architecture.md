@@ -265,7 +265,8 @@ A function count has one meaning in every reply (D36): the functions this progra
 A function is identified by its entry address, and a name is for reading. `call_graph` walks entries, and a read given a
 name several functions have refuses it with their entries (B14). Every tool that acts on a function reads the `address` it
 is given one way, in `CodeTools.ResolveFunctionAsync`: a value that starts with 0x is an address, and any other is looked
-up as a name first, then read as an address (D228). The walk is `CallEdges`, built from one `ListFunctions`
+up as a name first, then read as an address (D228). A name no function has is looked for among the imports before it is
+refused, so the refusal gives the import's `xref_address` or, for one that is no function, the tools that take it (D273). The walk is `CallEdges`, built from one `ListFunctions`
 and tested without Ghidra: breadth-first, each function expanded once, every edge reached in a paged row. A row and the reply
 say what the walk left out and why, so an empty answer is never just empty (D56). A search's `target` is looked up among functions
 and imports both: a stub's name means its import, and a name that still stands for several is refused (D58).

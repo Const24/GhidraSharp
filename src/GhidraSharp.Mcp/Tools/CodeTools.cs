@@ -533,34 +533,85 @@ public sealed class CodeTools
         {
             return await lookup().ConfigureAwait(false);
         }
-        catch (GhidraException e) when (e is not (AmbiguousFunctionNameException or GhidraServerDiedException) && IsAddressShaped(asked))
+        catch (GhidraException e) when (e is not (AmbiguousFunctionNameException or GhidraServerDiedException) && (triedAsName || IsAddressShaped(asked)))
         {
             failed = ExceptionDispatchInfo.Capture(e);
         }
 
-        AddressDescription? at = null;
-        try
+        // Only imports knows that a name, or the address it gives beside one, is an import's, and only a refusal pays for
+        // the list (D273).
+        var imports = triedAsName ? await ImportsOrNoneAsync(client, ct).ConfigureAwait(false) : [];
+        var named = imports.Where(i => i.Name == asked).ToList();
+        if (named.Count > 0)
         {
-            at = await client.DescribeAddressAsync(asked, ct).ConfigureAwait(false);
+            throw new McpException(NamedByAnImport(asked, named));
         }
-        catch (GhidraException e) when (e is not GhidraServerDiedException)
+
+        AddressDescription? at = null;
+        if (IsAddressShaped(asked))
         {
-            // Not an address the server can read, which the first failure says better.
+            try
+            {
+                at = await client.DescribeAddressAsync(asked, ct).ConfigureAwait(false);
+            }
+            catch (GhidraException e) when (e is not GhidraServerDiedException)
+            {
+                // Not an address the server can read, which the first failure says better.
+            }
         }
         if (at is null || at.FunctionName is not null)
         {
             failed.Throw();
         }
-        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null, ownAsEntry));
+        throw new McpException(NoFunctionHolds(at, triedAsName ? asked : null, ownAsEntry, imports.FirstOrDefault(i => i.ExternalAddress == at.Address)));
     }
+
+    private static async Task<IReadOnlyList<GhidraImport>> ImportsOrNoneAsync(GhidraClient client, CancellationToken ct)
+    {
+        try
+        {
+            return await client.ListImportsAsync(null, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // The first failure is the answer then.
+            return [];
+        }
+    }
+
+    // An import that is no function gets words of its own: call_graph and call_arguments refuse its address too.
+    private static string NamedByAnImport(string name, List<GhidraImport> named)
+    {
+        var none = $"no function of this program is named '{name}', and ";
+        if (named is [var one])
+        {
+            return $"{none}an import is: from {one.Library}, at {one.ExternalAddress}. " + (one.IsFunction
+                ? "Its code is not in this program: give that address, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors."
+                : NoFunctionMadeOfIt);
+        }
+        var shown = named.Take(GraphTools.TargetsShown).Select(i => $"from {i.Library}, at {i.ExternalAddress}{(i.IsFunction ? "" : ", no function")}");
+        var more = named.Count > GraphTools.TargetsShown ? $" and {named.Count - GraphTools.TargetsShown} more, which imports shows" : "";
+        return $"{none}{named.Count} imports are: {string.Join("; ", shown)}{more}. " +
+            "Their code is not in this program: give the address of one, its xref_address, to call_graph or call_arguments for its callers, or the name to anchors." +
+            (named.TrueForAll(i => i.IsFunction)
+                ? ""
+                : " Ghidra made no function of one marked so, so no call edge reaches it: xrefs on its address, or anchors on the name, lists what refers to it.");
+    }
+
+    private const string NoFunctionMadeOfIt =
+        "Ghidra made no function of it, so no call edge reaches it: xrefs on that address, or anchors on the name, lists what refers to it.";
 
     // A name tried first is named too: "dead" meant as a name reads the refusal of address 0xdead otherwise.
     // Where the refusing tool takes asEntry, that comes first: it reads the code on a read-only program too, and
     // define_function, the only way on these refusals named before, needs a writable one (D178).
-    internal static string NoFunctionHolds(AddressDescription at, string? triedName, bool ownAsEntry = false)
+    internal static string NoFunctionHolds(AddressDescription at, string? triedName, bool ownAsEntry = false, GhidraImport? import = null)
     {
         var name = triedName is null ? "" : $"no function is named '{triedName}', and ";
         var where = $"{name}no function holds {at.Address}";
+        if (import is not null)
+        {
+            return $"{where}, the import '{import.Name}' from {import.Library}. {NoFunctionMadeOfIt}";
+        }
         if (at.MemoryBlock is null)
         {
             return $"{where}, and nothing is there: no memory block holds that address. memory_map lists the blocks.";

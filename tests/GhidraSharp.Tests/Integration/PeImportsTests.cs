@@ -1,4 +1,6 @@
+using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Tools;
+using ModelContextProtocol;
 using static Const24.GhidraSharp.Tests.ToolReply;
 
 namespace Const24.GhidraSharp.Tests.Integration;
@@ -182,6 +184,61 @@ public sealed class PeImportsTests : IEngineGated
             Rows(page).Where(row => !(bool)Field(row, "is_function")!).Select(row => (string)Field(row, "name")!).Order(StringComparer.Ordinal));
         Assert.Equal(3, Field(await bench.OpenToolAsync(), "external_functions"));
         Assert.Equal(3, Field(await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct), "external_function_count"));
+    }
+
+    // The refusal is worth its words only if the next call, made with what it gives, answers. The guide said that a call
+    // through the slot is on no record there, and it is.
+    [Fact]
+    public async Task The_address_a_refusal_gives_for_an_import_is_taken()
+    {
+        await using var bench = await OpenAsync();
+
+        var refused = await Assert.ThrowsAsync<McpException>(
+            () => GraphTools.CallGraph(bench.Sessions, bench.ProgramId, PeWithImports.Called, "up", ct: Ct));
+        Assert.Contains($"from {PeWithImports.Library}, at ", refused.Message, StringComparison.Ordinal);
+        var address = Regex.Match(refused.Message, @", at ([0-9A-Za-z:]+)\.").Groups[1].Value;
+
+        var edge = Assert.Single(Items(await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, address, "up", ct: Ct)));
+        Assert.Equal(PeWithImports.CallsTheSlot, Field(edge, "from_entry"));
+        var arguments = await GraphTools.CallArguments(bench.Sessions, bench.ProgramId, address, ct: Ct);
+        Assert.Equal(PeWithImports.CallsTheSlot, Field(Assert.Single(Items(arguments)), "address"));
+        Assert.Null(Field(arguments, "notice"));
+    }
+
+    // call_graph refuses such an import's address too, and said of it that no memory block holds it.
+    [Theory]
+    [InlineData(PeWithImports.Datum)]
+    [InlineData(PeWithImports.Jumped)]
+    [InlineData(PeWithImports.Unused)]
+    public async Task An_import_that_is_no_function_is_refused_with_xrefs_and_anchors(string name)
+    {
+        await using var bench = await OpenAsync();
+        var address = (await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct))).Single(i => i.Name == name).ExternalAddress;
+
+        foreach (var (asked, opens) in new[]
+        {
+            (name, $"no function of this program is named '{name}', and an import is: from {PeWithImports.Library}, at {address}. "),
+            (address, $"no function is named '{address}', and no function holds {address}, the import '{name}' from {PeWithImports.Library}. "),
+        })
+        {
+            foreach (var read in new Func<Task<object>>[]
+            {
+                () => GraphTools.CallGraph(bench.Sessions, bench.ProgramId, asked, "up", ct: Ct),
+                () => GraphTools.CallArguments(bench.Sessions, bench.ProgramId, asked, ct: Ct),
+            })
+            {
+                var refused = await Assert.ThrowsAsync<McpException>(read);
+                Assert.Equal(
+                    opens + "Ghidra made no function of it, so no call edge reaches it: xrefs on that address, or anchors on the name, lists what refers to it.",
+                    refused.Message);
+            }
+        }
+
+        // Both ways on answer, with the slot at least.
+        var slot = PeWithImports.SlotOf(name);
+        Assert.Contains(slot, Rows(await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, ct: Ct)).Select(row => (string)Field(row, "from")!));
+        var matches = (IEnumerable<object>)Field(await GraphTools.Anchors(bench.Sessions, bench.ProgramId, [name], ct: Ct), "matches")!;
+        Assert.Contains(slot, matches.Select(row => (string)Field(row, "call_site")!));
     }
 
     private static List<object> CallsOf(object function) => [.. (IEnumerable<object>)Field(function, "calls")!];
