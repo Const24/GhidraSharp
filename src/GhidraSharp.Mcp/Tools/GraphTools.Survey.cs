@@ -14,8 +14,9 @@ public sealed partial class GraphTools
         "where no function starts, places code flows to whose bytes the language decodes to nothing, with the languages and the " +
         "context settings that decode them, flows that land inside an instruction, and instructions off the alignment " +
         "the program's instructions keep. flow_gaps lists every one by kind. undefined_code_runs counts runs of undefined " +
-        "bytes that decode as code no flow reached, a lead that find_undefined_code lists. Call this first for triage instead of " +
-        "chaining list_functions and imports. A program with no function adds decode_sample, as its import did: " +
+        "bytes that decode as code no flow reached, a lead that find_undefined_code lists. instructions_outside_functions counts " +
+        "the instructions the listing holds in no function's body, a lead too, and code_outside_functions gives their runs and " +
+        "where the lowest ten start. Call this first for triage instead of chaining list_functions and imports. A program with no function adds decode_sample, as its import did: " +
         "places spread over the image's bytes, how many were fill, and how many start eight instructions in a row " +
         "under its language. Runs point at the entry, none at the language, and either is a lead.")]
     public static async Task<object> SurveyProgram(
@@ -72,6 +73,8 @@ public sealed partial class GraphTools
             flows_into_instruction_samples = Samples(gaps.FlowsIntoInstructionSamples),
             misaligned_instructions = gaps.MisalignedInstructions,
             misaligned = Misaligned(gaps),
+            instructions_outside_functions = gaps.InstructionsOutsideFunctions,
+            code_outside_functions = CodeOutsideFunctions(gaps),
             undefined_code_runs = undefinedCode.Total,
             undefined_code = UndefinedCode(undefinedCode),
             decode_sample = sample is null ? null : ImportLeads.Reply(sample, language),
@@ -127,6 +130,20 @@ public sealed partial class GraphTools
                "where most do not: a flow sent decoding to an address no instruction of this processor starts at, whatever " +
                "alignment the language declares. What was decoded there is likely not code as read.",
     };
+
+    // Null, which the transport drops, when functions hold every instruction.
+    internal static object? CodeOutsideFunctions(FlowGaps gaps) => gaps.InstructionsOutsideFunctions is null or 0 ? null : new
+    {
+        runs = gaps.RunsOutsideFunctions,
+        samples = gaps.RunsOutsideFunctionsSamples,
+        note = CodeOutsideFunctionsNote,
+    };
+
+    internal const string CodeOutsideFunctionsNote =
+        "A lead, not a verdict: each run is instructions the listing holds one after another in no function's body. A routine " +
+        "nothing calls at a known address looks like this, and so does data something decoded as code. listing reads a run " +
+        "from its start, define_function there makes it a function, and until then decompile_all, function_fingerprints and " +
+        "list_functions leave it out.";
 
     internal const string UndecodableNote =
         "Code flows on to each of these places and stops: its bytes decode to no instruction of this language, so the " +

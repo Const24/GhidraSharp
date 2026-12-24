@@ -88,6 +88,8 @@ public sealed partial class GhidraClient
         {
             throw new GhidraException($"GetFlowGaps failed: {reply.Error}");
         }
+        // Over functions these say nothing of the program, and 0 would read as a count nobody made.
+        var whole = request.Addresses.Count == 0;
         return new FlowGaps
         {
             UnresolvedComputedJumps = checked((int)reply.UnresolvedComputedJumps),
@@ -117,6 +119,9 @@ public sealed partial class GhidraClient
             CallsIntoNoFunction = checked((int)reply.CallsIntoNoFunction),
             CallsIntoNoFunctionSamples = [.. reply.CallsIntoNoFunctionSamples],
             ContextTriedTargets = checked((int)reply.ContextTriedTargets),
+            InstructionsOutsideFunctions = whole ? checked((int)reply.InstructionsOutsideFunctions) : null,
+            RunsOutsideFunctions = whole ? checked((int)reply.RunsOutsideFunctions) : null,
+            RunsOutsideFunctionsSamples = whole ? [.. reply.RunsOutsideFunctionsSamples] : null,
         };
     }
 

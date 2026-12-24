@@ -2,6 +2,7 @@ package io.github.const24.ghidrasharp.server.engine;
 
 import ghidra.app.util.PseudoDisassembler;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressRange;
 import ghidra.program.model.address.AddressSetView;
 import ghidra.program.model.lang.Language;
 import ghidra.program.model.listing.Data;
@@ -59,6 +60,8 @@ final class FlowGapCounter {
     private final TreeSet<Address> undecodable = new TreeSet<>();
     private final TreeSet<Address> intoInstruction = new TreeSet<>();
     private int unattributedCallRefs;
+    private int outsideFunctions;
+    private final Lowest runsOutsideFunctions = new Lowest();
 
     FlowGapCounter(Program program) {
         this.program = program;
@@ -67,10 +70,27 @@ final class FlowGapCounter {
     }
 
     void countWholeProgram() {
+        // The body range the last instruction looked up lies in: one more that starts in it needs no look-up.
+        AddressRange held = null;
+        // The last address of the last instruction no function holds: one that starts right after it goes on its run.
+        Address runEnd = null;
         for (Instruction instruction : listing.getInstructions(true)) {
             visit(instruction, this::tally);
-            if (instruction.getFlowType().isCall()
-                    && program.getFunctionManager().getFunctionContaining(instruction.getMinAddress()) == null) {
+            Address at = instruction.getMinAddress();
+            if (held != null && held.contains(at)) {
+                continue;
+            }
+            Function holder = program.getFunctionManager().getFunctionContaining(at);
+            if (holder != null) {
+                held = holder.getBody().getRangeContaining(at);
+                continue;
+            }
+            outsideFunctions++;
+            if (runEnd == null || !runEnd.isSuccessor(at)) {
+                runsOutsideFunctions.add(at);
+            }
+            runEnd = instruction.getMaxAddress();
+            if (instruction.getFlowType().isCall()) {
                 for (Reference reference : instruction.getReferencesFrom()) {
                     if (reference.getReferenceType().isCall()) {
                         unattributedCallRefs++;
@@ -231,7 +251,8 @@ final class FlowGapCounter {
         return new FlowGapsResult(true, "", jumps.tally(), callSites.tally(), unattributedCallRefs,
                 lowest(undecodable), undecodable.size() - witnesses.size(),
                 VariantDecoding.decodedBy(program, witnesses, named), ContextDecoding.decodedUnder(program, tried),
-                lowest(intoInstruction), misaligned.tally(), alignment().width(), noFunction.tally(), tried.size());
+                lowest(intoInstruction), misaligned.tally(), alignment().width(), noFunction.tally(), tried.size(),
+                outsideFunctions, runsOutsideFunctions.tally());
     }
 
     private static Tally lowest(TreeSet<Address> places) {

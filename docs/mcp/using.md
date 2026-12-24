@@ -364,6 +364,13 @@ up to there. `stopped_at` lies at or past `next_start`, past it when the sweep m
 `next_start` and go on counting from `stopped_at`. `survey_program` counts this way once in every call, and its `undefined_code`
 says `complete` false and `stopped_at` when the count is of a part of the program, a count of 0 included.
 
+`instructions_outside_functions` on `survey_program` counts code that is decoded already and in no function's body. Above zero,
+`code_outside_functions` says in `runs` how many runs those instructions make, one after another with nothing between them, and
+gives in `samples` where the lowest ten start. It is a lead: a routine nothing calls at a known address looks like this, and so
+does data something decoded as code. `list_functions`, `decompile_all` and `function_fingerprints` go by functions and leave it
+out, so on a program with many such instructions what they give is not all of its code. `listing` reads a run from its start,
+and `define_function` there makes it a function (D266).
+
 A raw image's import says two more things where its numbers read two ways. `entry.decoded` says only whether an instruction of the
 language decodes at the entry: false on a defaulted entry means data at the base or another language's code, and true is no proof
 of code, since a dense encoding decodes a table of addresses too. An

@@ -969,11 +969,12 @@ public interface GhidraEngine {
     record FlowGapsResult(boolean success, String error, Tally unresolvedComputedJumps, Tally unresolvedCallSites, int unattributedCallRefs,
                           Tally undecodableFlowTargets, int undecodableFillTargets, List<VariantDecodes> decodedByVariants,
                           List<ContextDecodes> decodedUnderContext, Tally flowsIntoInstructions, Tally misalignedInstructions,
-                          int instructionAlignment, Tally callsIntoNoFunction, int contextTriedTargets) {
+                          int instructionAlignment, Tally callsIntoNoFunction, int contextTriedTargets,
+                          int instructionsOutsideFunctions, Tally runsOutsideFunctions) {
 
         public static FlowGapsResult failure(String error) {
             return new FlowGapsResult(false, error, Tally.NONE, Tally.NONE, 0, Tally.NONE, 0, List.of(), List.of(), Tally.NONE,
-                    Tally.NONE, 0, Tally.NONE, 0);
+                    Tally.NONE, 0, Tally.NONE, 0, 0, Tally.NONE);
         }
     }
 

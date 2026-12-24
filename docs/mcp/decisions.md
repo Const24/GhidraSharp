@@ -7217,7 +7217,7 @@ a home where no Ghidra ran.
 
 ## D266 — `survey_program` counts the decoded instructions no function holds, by run, and says they are a lead
 
-**Proposed (adds to D199 and D201, by D224's rule).** `survey_program` counted undefined bytes that decode as code
+**Accepted (adds to D199 and D201, by D224's rule).** `survey_program` counted undefined bytes that decode as code
 (D201), and nothing counted the code the listing holds in no function's body. `decompile_all`, `function_fingerprints` and
 `list_functions` go by functions, so such code is in none of their replies, and none of them says that any was left out. The
 count could be had only by taking the instructions of every fingerprint row from those `instruction_census` counts.
@@ -7234,6 +7234,10 @@ count could be had only by taking the instructions of every fingerprint row from
 - Rejected: ten sampled instructions with no runs, as above.
 - Rejected for now: a kind of `flow_gaps` that lists every run. Nobody has asked for more than the lowest ten, and a kind can
   join later and breaks nothing.
+- **What holds it:** `GraphToolsTests` holds the fields, the note and their absence at 0, red with the object given at 0.
+  `FlowWalkImageTests` holds the note's last sentence on a run beside one function: `listing` reads it from its start,
+  `list_functions`, `function_fingerprints` and `decompile_all` have the one function, and after `define_function` at the run
+  each has both; red with the run made a function by the fixture. The counts themselves are B73's.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

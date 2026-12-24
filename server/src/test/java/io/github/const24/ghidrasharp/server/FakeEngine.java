@@ -73,7 +73,7 @@ class FakeEngine implements GhidraEngine {
                         java.util.stream.Stream.of(new VariantDecodes("SuperH:BE:32:SH-2A", 3)),
                         languageIds.stream().map(id -> new VariantDecodes(id, 0))).toList(),
                 List.of(new ContextDecodes("TMode", 1, 6)), new Tally(7, List.of("00001021")), new Tally(8, List.of("00002001")), 2,
-                new Tally(9, List.of("00002012")), 10);
+                new Tally(9, List.of("00002012")), 10, 11, new Tally(12, List.of("00002020", "00002040")));
     }
 
     @Override

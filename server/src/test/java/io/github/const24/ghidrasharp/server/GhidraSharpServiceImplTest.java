@@ -771,6 +771,9 @@ class GhidraSharpServiceImplTest {
         assertEquals(9, reply.getCallsIntoNoFunction());
         assertEquals(List.of("00002012"), reply.getCallsIntoNoFunctionSamplesList());
         assertEquals(10, reply.getContextTriedTargets());
+        assertEquals(11, reply.getInstructionsOutsideFunctions());
+        assertEquals(12, reply.getRunsOutsideFunctions());
+        assertEquals(List.of("00002020", "00002040"), reply.getRunsOutsideFunctionsSamplesList());
     }
 
     @Test

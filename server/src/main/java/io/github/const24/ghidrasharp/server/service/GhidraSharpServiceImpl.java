@@ -1088,6 +1088,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setCallsIntoNoFunction(r.callsIntoNoFunction().count())
                 .addAllCallsIntoNoFunctionSamples(r.callsIntoNoFunction().samples())
                 .setContextTriedTargets(r.contextTriedTargets())
+                .setInstructionsOutsideFunctions(r.instructionsOutsideFunctions())
+                .setRunsOutsideFunctions(r.runsOutsideFunctions().count())
+                .addAllRunsOutsideFunctionsSamples(r.runsOutsideFunctions().samples())
                 .build());
         responseObserver.onCompleted();
     }

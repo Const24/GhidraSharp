@@ -1962,7 +1962,7 @@ servers so. D259 gave the two folders to the test suite's home and left the prod
 
 ## B73 — `GetFlowGaps` counts the instructions outside every function, for the whole program alone
 
-**Proposed (adds three fields to B56's `FlowGapsReply` under wire revision 2, and changes no meaning an older peer reads).**
+**Accepted (adds three fields to B56's `FlowGapsReply` under wire revision 2, and changes no meaning an older peer reads).**
 The wire behind D266 of `docs/mcp/decisions.md`. A count over the whole program already walks every instruction the listing
 holds, and asked which function holds one only where it is a call, for `unattributed_call_refs`.
 
@@ -1974,8 +1974,18 @@ holds, and asked which function holds one only where it is a call, for `unattrib
 - **Over functions a request names, the count is not made, and the client answers null.** The instructions it reads there are
   in functions, so a 0 would say of the program what nobody counted (B8). The server leaves the three fields unset, and the
   client goes by whether it named any address.
-- **The cost is one more look-up an instruction,** of the function holding it, in a walk that reads the instruction's flows
-  and references already.
+- **The function holding an instruction is looked up once a range of its body, not once an instruction.** Functions' bodies do
+  not overlap, so every instruction that starts in the range of the last one found has the same holder. Asked at every
+  instruction, the first survey of a system library of 16,108 functions on a JVM just started took about a quarter longer
+  than before the count; asked once a range, the times before and after lay among each other, on a machine doing other work.
 - Rejected: a walk of the instructions outside the union of every body. It asks for no function's holder, and builds a set of
   every body in every survey for a second walk beside one that is made.
 - Rejected: a kind of `ListFlowGapSites` with a row a run. The need is a count; a kind can join later and breaks no caller.
+- **What holds it:** `FlowWalkImageTests` on an image of twelve such runs, 36 instructions, two of the runs parted by a
+  function alone, one of the two between the ranges of its body, and two by a word of defined data alone: the samples are the
+  starts of the lowest ten, and the count is that of a census of the listing less the two functions' instructions. Red with a
+  run never closed, with a run opened at every instruction, and with the whole span of a body taken for its range.
+  `FlowGapsIntegrationTests` counts four instructions in one run, and none once `define_function` made it a function, nor
+  any on an image whose functions hold every instruction; both red with the look-up of the holder taken out.
+  `MappingContractTests` holds null over named functions, red with the client giving what came, the Java
+  `GhidraSharpServiceImplTest` the three fields, and `WireRevisionTests` the pair pinned to the proto again.

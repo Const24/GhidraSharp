@@ -257,6 +257,32 @@ public sealed class GraphToolsTests
         Assert.Null(ToolReply.Field(none, "unresolved_computed_jump_samples"));
     }
 
+    // Code the listing holds and no function does is in no reply that goes by functions, and none said so (D266).
+    [Fact]
+    public async Task A_survey_words_code_no_function_holds_as_a_lead_and_drops_it_at_zero()
+    {
+        await using var server = await FakeServer.StartAsync<UndecodableSurveyFake>();
+
+        var survey = await GraphTools.SurveyOf(server.Client, null, Ct);
+
+        Assert.Equal(9, ToolReply.Field(survey, "instructions_outside_functions"));
+        var outside = ToolReply.Field(survey, "code_outside_functions")!;
+        Assert.Equal(2, ToolReply.Field(outside, "runs"));
+        Assert.Equal(["00001100", "00001140"], (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
+        Assert.Equal(
+            "A lead, not a verdict: each run is instructions the listing holds one after another in no function's body. A routine " +
+            "nothing calls at a known address looks like this, and so does data something decoded as code. listing reads a run from " +
+            "its start, define_function there makes it a function, and until then decompile_all, function_fingerprints and " +
+            "list_functions leave it out.",
+            ToolReply.Field(outside, "note"));
+
+        // The control: functions hold every instruction, and the count alone says so.
+        await using var quiet = await FakeServer.StartAsync<SectionedSurveyFake>();
+        var none = await GraphTools.SurveyOf(quiet.Client, null, Ct);
+        Assert.Equal(0, ToolReply.Field(none, "instructions_outside_functions"));
+        Assert.Null(ToolReply.Field(none, "code_outside_functions"));
+    }
+
     // survey_program's fields as 0.7.0 answered them: a user updating from it learns the rest from the two documents.
     private static readonly string[] SurveyFieldsOf070 = ["memory", "function_count", "symbol_count", "import_libraries", "top_functions_by_size", "note"];
 
@@ -1356,6 +1382,9 @@ internal sealed class UndecodableSurveyFake : SurveyFake
             CallsIntoNoFunctionSamples = { "00001012" },
             UnresolvedComputedJumps = 1,
             UnresolvedComputedJumpSamples = { "00001030" },
+            InstructionsOutsideFunctions = 9,
+            RunsOutsideFunctions = 2,
+            RunsOutsideFunctionsSamples = { "00001100", "00001140" },
         };
         reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
         return Task.FromResult(reply);

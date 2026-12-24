@@ -895,6 +895,14 @@ message FlowGapsReply {
   // undecodable_fill_targets, at most 1024, which bounds what the trial costs. 0 where the language has no context
   // register.
   uint32 context_tried_targets = 20;
+
+  // Instructions the listing holds in no function's body, and how many runs they make: such instructions one after
+  // another are one run, and a function, data or a byte the listing holds as nothing between two of them parts it. A
+  // routine nothing calls at a known address is one, and so is data something decoded as code. The samples are the
+  // starts of the lowest runs, at most 10. Counted for the whole program alone, and unset over functions.
+  uint32 instructions_outside_functions = 21;
+  uint32 runs_outside_functions = 22;
+  repeated string runs_outside_functions_samples = 23;
 }
 
 message VariantDecodes {

@@ -41,6 +41,9 @@ internal sealed class EveryFlowGapFake : CurrentWireFake
             CallsIntoNoFunction = 9,
             CallsIntoNoFunctionSamples = { "00002012" },
             ContextTriedTargets = 10,
+            InstructionsOutsideFunctions = 11,
+            RunsOutsideFunctions = 12,
+            RunsOutsideFunctionsSamples = { "00002020", "00002040" },
         };
         reply.DecodedByVariants.AddRange(request.LanguageIds.Select(id => new Protocol.VariantDecodes { LanguageId = id, FlowTargets = 0 }));
         return Task.FromResult(reply);

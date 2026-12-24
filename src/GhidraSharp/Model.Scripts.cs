@@ -127,6 +127,23 @@ public sealed record FlowGaps
 
     /// <summary>The lowest instructions of <see cref="UnresolvedCallSites"/>, at most 10.</summary>
     public IReadOnlyList<string> UnresolvedCallSiteSamples { get; init; } = [];
+
+    /// <summary>
+    /// Instructions the listing holds in no function's body: a routine nothing calls at a known address, or data
+    /// something decoded as code. Counted for the whole program alone; <c>null</c> where the call named addresses.
+    /// </summary>
+    public int? InstructionsOutsideFunctions { get; init; }
+
+    /// <summary>
+    /// How many runs <see cref="InstructionsOutsideFunctions"/> make, one after another with nothing between them;
+    /// <c>null</c> where the call named addresses.
+    /// </summary>
+    public int? RunsOutsideFunctions { get; init; }
+
+    /// <summary>
+    /// The starts of the lowest of <see cref="RunsOutsideFunctions"/>, at most 10; <c>null</c> where the call named addresses.
+    /// </summary>
+    public IReadOnlyList<string>? RunsOutsideFunctionsSamples { get; init; }
 }
 
 /// <summary>How many of the places flow could not decode a language decodes, under its default context.</summary>

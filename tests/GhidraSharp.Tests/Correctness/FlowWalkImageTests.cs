@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -249,6 +250,94 @@ public sealed class FlowWalkImageTests : IEngineGated
         var edge = Assert.Single((IEnumerable<object>)ToolReply.Field(edges, "items")!);
         Assert.Equal(Callee, ToolReply.Field(edge, "to_entry"));
         Assert.Equal(0, ToolReply.Field(edges, "calls_into_no_function"));
+    }
+
+    // Instructions the listing holds and no function does were counted nowhere, and the lowest ten of them would be ten
+    // neighbors of one routine (D266).
+    [Fact]
+    public async Task Code_no_function_holds_is_counted_by_run_and_the_samples_are_the_starts_of_the_lowest_ten()
+    {
+        var image = FlowImage.Of(
+            0x200,
+            (0x000, [0x000B, 0x0009]),                          // rts; nop: the entry's function
+            (0x100, [0xE001, 0x000B, 0x0009]),                  // mov #1,r0; rts; nop, parted from the next run
+            (0x106, [0xE102, 0xA003, 0x0009]),                  // by a function alone: mov #2,r1; bra 0x2112; nop
+            (0x10C, [0xE003, 0x000B, 0x0009]),                  // that run, between the two ranges of the function's body
+            (0x112, [0x000B, 0x0009]),                          // rts; nop: the second range
+            (0x120, [0x9001, 0x000B, 0x0009, 0x7001]),          // mov.w @(0x2126),r0; rts; nop, and the word it reads, 7001:
+            (0x128, [0xE004, 0x000B, 0x0009]),                  // the word alone parts it from this run
+            (0x140, [0xE005, 0x000B, 0x0009]),                  // eight more, each with undefined bytes on both sides
+            (0x150, [0xE006, 0x000B, 0x0009]),
+            (0x160, [0xE007, 0x000B, 0x0009]),
+            (0x170, [0xE008, 0x000B, 0x0009]),
+            (0x180, [0xE009, 0x000B, 0x0009]),
+            (0x190, [0xE00A, 0x000B, 0x0009]),
+            (0x1A0, [0xE00B, 0x000B, 0x0009]),
+            (0x1B0, [0xE00C, 0x000B, 0x0009]));
+        string[] runs =
+        [
+            "00002100", "0000210c", "00002120", "00002128", "00002140", "00002150", "00002160", "00002170", "00002180", "00002190",
+            "000021a0", "000021b0",
+        ];
+        await using var bench = await Bench.OpenAsync(
+            image, seeds: "00002106\tfunction\n" + string.Concat(runs.Select(run => $"{run}\tcode\n")));
+        // The fixture's premises: two functions, one of them in two ranges, and a word of defined data between two runs.
+        Assert.Equal(
+            ["00002000: 00002000-00002003", "00002106: 00002106-0000210b 00002112-00002115"],
+            (await bench.WithClientAsync(c => c.ListFunctionsAsync(ct: Ct))).Select(f =>
+                $"{f.EntryPoint}: {string.Join(' ', f.Body.Select(range => $"{range.Start}-{range.End}"))}"));
+        Assert.Equal((true, 2), await bench.WithClientAsync(async c => await c.GetDataAtAsync("00002126", Ct) is { } word ? (word.Defined, word.Length) : default));
+
+        var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+
+        Assert.Equal((36, 12), (gaps.InstructionsOutsideFunctions, gaps.RunsOutsideFunctions));
+        Assert.Equal(runs[..10], gaps.RunsOutsideFunctionsSamples!);
+        // The same count taken the long way round: every instruction of the listing, less those of the two functions.
+        var census = await bench.WithClientAsync(c => c.GetInstructionCensusAsync(ct: Ct));
+        Assert.Equal(census.Instructions - 7, (long)gaps.InstructionsOutsideFunctions!);
+        Assert.Equal(36, ToolReply.Field(survey, "instructions_outside_functions"));
+        var outside = ToolReply.Field(survey, "code_outside_functions")!;
+        Assert.Equal(12, ToolReply.Field(outside, "runs"));
+        Assert.Equal(runs[..10], (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
+    }
+
+    // What the survey's note says of a run: listing reads it, the tools that go by functions leave it out, and
+    // define_function makes it one they hold (D266).
+    [Fact]
+    public async Task Code_no_function_holds_is_in_the_listing_and_in_no_fingerprint_and_no_decompile_all()
+    {
+        const string Run = "00002040";
+        var image = FlowImage.Of(
+            0x50,
+            (0x00, [0xE001, 0x000B, 0x0009]),   // mov #1,r0; rts; nop: the entry's function
+            (0x40, [0xE05A, 0x000B, 0x0009]));  // mov #0x5a,r0; rts; nop, in no function
+        await using var bench = await Bench.OpenAsync(image, writable: true, seeds: $"{Run}\tcode\n");
+
+        async Task<(string Listed, string Fingerprinted, string Decompiled)> HeldAsync()
+        {
+            var functions = await NavigationTools.ListFunctions(bench.Sessions, bench.ProgramId, ct: Ct);
+            var fingerprints = await GraphTools.FunctionFingerprints(bench.Sessions, bench.Options, bench.ProgramId, ct: Ct);
+            var all = await CodeTools.DecompileAll(bench.Sessions, bench.Options, bench.ProgramId, Ct);
+            Assert.Equal(0, ToolReply.Field(all, "failed"));
+            var code = await File.ReadAllLinesAsync((string)ToolReply.Field(all, "path")!, Ct);
+            static string Entries(object page) => string.Join(' ', ToolReply.Rows(page).Select(row => ToolReply.Field(row, "entry")));
+            return (
+                Entries(functions),
+                Entries(fingerprints),
+                string.Join(' ', code.Where(line => line.StartsWith("// -- fn @", StringComparison.Ordinal)).Select(line => line[10..18])));
+        }
+
+        var listing = await CodeTools.Listing(bench.Sessions, bench.ProgramId, Run, count: 3, ct: Ct);
+        var before = await HeldAsync();
+        await bench.DefineAsync(Run);
+        var after = await HeldAsync();
+
+        Assert.Equal(
+            ["00002040 mov", "00002042 rts", "00002044 _nop"],
+            ToolReply.Rows(listing).Select(row => $"{ToolReply.Field(row, "Address")} {ToolReply.Field(row, "Mnemonic")}"));
+        Assert.Equal(("00002000", "00002000", "00002000"), before);
+        Assert.Equal(("00002000 00002040", "00002000 00002040", "00002000 00002040"), after);
     }
 
     // Three handlers a table would reach sat undefined in an executable block, and nothing pointed at them (D201).
@@ -554,15 +643,22 @@ public sealed class FlowWalkImageTests : IEngineGated
             string baseAddress = Sh2Image.Base,
             bool writable = false,
             IReadOnlyList<MemoryPlanEntry>? plan = null,
-            string? entry = AtTheBase)
+            string? entry = AtTheBase,
+            string? seeds = null)
         {
             var bench = new Bench();
             var path = Path.Combine(bench._work, "image.bin");
             await File.WriteAllBytesAsync(path, image, Ct);
+            string? seedFile = null;
+            if (seeds is not null)
+            {
+                seedFile = Path.Combine(bench._work, "seeds.tsv");
+                await File.WriteAllTextAsync(seedFile, seeds, Ct);
+            }
             // An image opened with no entry holds no instruction.
             var opened = await ProgramTools.OpenProgram(
                 bench.Sessions, bench.Journal, path, writable, language, baseAddress, entry == AtTheBase ? baseAddress : entry,
-                memoryPlan: plan, ct: Ct);
+                memoryPlan: plan, seedFile: seedFile, ct: Ct);
             bench.ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return bench;
         }
@@ -570,6 +666,9 @@ public sealed class FlowWalkImageTests : IEngineGated
         public SessionManager Sessions { get; }
 
         public MarkupJournal Journal { get; }
+
+        public McpOptions Options =>
+            new() { ExportDir = Path.Combine(_work, "exports"), StoreDir = Path.Combine(_work, "store"), JournalDir = Path.Combine(_work, "markup") };
 
         public string ProgramId { get; private set; } = "";
 

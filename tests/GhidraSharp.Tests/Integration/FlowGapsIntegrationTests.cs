@@ -13,6 +13,7 @@ public sealed class FlowGapsIntegrationTests : IEngineGated
     private const string CallsThroughARegister = "00002000";
     private const string JumpsThroughARegister = "00002010";
     private const string CalledFromNowhere = "00002040";
+    private const string InNoFunction = "00002020";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -94,7 +95,7 @@ public sealed class FlowGapsIntegrationTests : IEngineGated
         return image;
     }
 
-    private static string Seeds => $"{JumpsThroughARegister}\tfunction\n00002020\tcode\n{CalledFromNowhere}\tfunction\n";
+    private static string Seeds => $"{JumpsThroughARegister}\tfunction\n{InNoFunction}\tcode\n{CalledFromNowhere}\tfunction\n";
 
     [Fact]
     public async Task The_whole_program_counts_each_kind_of_gap_once()
@@ -126,6 +127,41 @@ public sealed class FlowGapsIntegrationTests : IEngineGated
         var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
 
         Assert.Equal((0, 0, 0), (gaps.UnresolvedComputedJumps, gaps.UnresolvedCallSites, gaps.UnattributedCallRefs));
+    }
+
+    // decompile_all and the fingerprints go by functions, and nothing said that code outside them was left out (D266).
+    [Fact]
+    public async Task Instructions_no_function_holds_are_counted_as_a_run_until_a_function_holds_them()
+    {
+        await using var bench = await Bench.OpenAsync(ImageWithEveryGap(), Seeds);
+
+        var before = await bench.WithClientAsync(c => GraphTools.SurveyOf(c, null, Ct));
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, InNoFunction, null, Ct);
+        var after = await bench.WithClientAsync(c => GraphTools.SurveyOf(c, null, Ct));
+
+        // bsr; nop; rts; nop, and every other instruction of the image is a function's.
+        Assert.Equal(4, ToolReply.Field(before, "instructions_outside_functions"));
+        var outside = ToolReply.Field(before, "code_outside_functions")!;
+        Assert.Equal(1, ToolReply.Field(outside, "runs"));
+        Assert.Equal([InNoFunction], (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
+        Assert.Equal(0, ToolReply.Field(after, "instructions_outside_functions"));
+        Assert.Null(ToolReply.Field(after, "code_outside_functions"));
+    }
+
+    [Fact]
+    public async Task An_image_whose_functions_hold_every_instruction_counts_none_outside()
+    {
+        await using var bench = await Bench.OpenAsync(Sh2Image.Build());
+
+        var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
+        var survey = await bench.WithClientAsync(c => GraphTools.SurveyOf(c, null, Ct));
+
+        // The fixture's premise: the listing holds instructions to count.
+        Assert.NotEqual(0, (await bench.WithClientAsync(c => c.GetInstructionCensusAsync(ct: Ct))).Instructions);
+        Assert.Equal((0, 0), (gaps.InstructionsOutsideFunctions, gaps.RunsOutsideFunctions));
+        Assert.Empty(gaps.RunsOutsideFunctionsSamples!);
+        Assert.Equal(0, ToolReply.Field(survey, "instructions_outside_functions"));
+        Assert.Null(ToolReply.Field(survey, "code_outside_functions"));
     }
 
     [Fact]

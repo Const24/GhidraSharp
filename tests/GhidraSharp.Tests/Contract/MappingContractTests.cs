@@ -275,6 +275,12 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(["00002001"], gaps.MisalignedInstructionSamples);
         Assert.Equal(["00002012"], gaps.CallsIntoNoFunctionSamples);
         Assert.Equal(10, gaps.ContextTriedTargets);
+        // Counted for the whole program alone: over functions what the server says of it is no count, and null says so.
+        Assert.Equal((null, null, null), (gaps.InstructionsOutsideFunctions, gaps.RunsOutsideFunctions, gaps.RunsOutsideFunctionsSamples));
+
+        var whole = await server.Client.GetFlowGapsAsync(ct: TestContext.Current.CancellationToken);
+        Assert.Equal((11, 12), (whole.InstructionsOutsideFunctions, whole.RunsOutsideFunctions));
+        Assert.Equal(["00002020", "00002040"], whole.RunsOutsideFunctionsSamples!);
     }
 
     [Fact]

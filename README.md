@@ -203,7 +203,8 @@ each pointer, and `Analyze` the counts.
 - `RunScript` — run any GhidraScript, capture its output and what the program's change events said it did
 - `GetFlowGaps` — count unresolved computed jumps, unresolved call sites, calls from code in no function, calls to an address
   where no function starts, flows into the middle of an instruction, misaligned instructions and places a flow goes on to
-  that do not decode, with the languages and the context settings that decode them, over functions or the whole program
+  that do not decode, with the languages and the context settings that decode them, over functions or the whole program, and
+  over the whole program the decoded instructions no function holds
 - `ListFlowGapSites` — the instructions behind six of those counts by kind, each with its function and, where a call lands
   in the middle of one, that function, a page at a time over a range
 - `FindUndefinedCode` — runs of undefined bytes in executable blocks that decode as code no flow reached, a lead, a page at
