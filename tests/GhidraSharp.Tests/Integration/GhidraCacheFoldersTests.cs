@@ -19,7 +19,10 @@ public sealed class GhidraCacheFoldersTests
     [InlineData("XDG_CACHE_HOME")]
     public async Task A_start_makes_the_folders_of_Ghidra_s_file_cache_before_any_import(string variable)
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows() || variable != "LOCALAPPDATA", "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
+        if (variable == "LOCALAPPDATA")
+        {
+            Assert.SkipUnless(OperatingSystem.IsWindows(), "Ghidra reads its cache folder from LOCALAPPDATA on Windows alone");
+        }
         var options = TestEngine.Real();
         var home = FreshHome();
         // Unset for the first row, as Ghidra asks it before the platform's place; the second row sets it to the home.
