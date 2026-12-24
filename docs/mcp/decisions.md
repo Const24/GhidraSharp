@@ -7429,6 +7429,32 @@ types as a call, and it types a jump to an import as a jump (B75). So a caller c
 - **`call_graph` gains no edge.** Its edges are Ghidra's own list of what a function calls, which holds no such jump (B13 in the
   bridge log), and its texts say that a jump into another function is none.
 
+## D273 — a name that is an import's is refused with its `xref_address`, and the texts say what `external_functions` leaves out
+
+**Proposed (adds to D104, which says what is at an address no function holds, to D228, and to D33's two counts).** `imports`
+hands out a name, and a tool that takes a function's name answered it with `no function found at name X`, as if the name were
+nobody's: an import whose stub has its name was found through the stub, and the rest were not. `call_graph` and
+`call_arguments` do take an import, by its `xref_address`, and the refusal did not say so. At the `xref_address` of an import
+that is no function the refusal spoke of memory blocks and pointed at `memory_map`, which holds no import.
+
+- **The refusal looks for the name among the imports, by exact name,** where a name was tried and no function has it. It costs
+  one `ListImports`, on a refusal alone; where that call fails the first refusal stands. All six tools that take a function's
+  name share the one place, so all six say it (D228).
+- **An import that is a function is refused with the address `call_graph` and `call_arguments` take,** its library, and `anchors`
+  as the way by name.
+- **An import that is none is refused with `xrefs` and `anchors`,** as no call edge reaches it and `call_graph` would refuse
+  its address too. The same words answer at that address, in place of those about a memory block.
+- **Several imports of one name are each named** with library and address, 20 at most, as a path search names them (D58).
+- **Rejected: `call_graph` and `call_arguments` taking the name and going on,** as a path search's `target` does. It saves a
+  call, and gives up D228's one way of reading a function's place, while the other four would have to refuse anyway.
+- **`external_functions` counts the rows of `imports` whose `is_function` is true, and `total` there counts them all.** Neither
+  count is wrong and neither text said so, and what `is_function` false means was said nowhere. On a PE written for the tests
+  the rows without a function are the datum the code reads, the import nothing uses and the import the code only jumps to.
+- **Rejected: a count of every import beside `external_functions`,** a field in two replies for what `imports` says at once.
+- **An import called through its slot has its calls on record on an analyzed PE.** The notice of `call_arguments` and the guide
+  said it has none, and the reply they stood beside gives the call and its caller there. Both now say what a reply with no call
+  shows.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
