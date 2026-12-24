@@ -1924,7 +1924,7 @@ refusal, and named the temp folder in the last alone.
 
 ## B72 — the server makes the two folders of Ghidra's file cache as Ghidra loads
 
-**Proposed.** A JVM builds Ghidra's file cache on its first import, and the cache makes its folder, `fscache2` in Ghidra's
+**Accepted.** A JVM builds Ghidra's file cache on its first import, and the cache makes its folder, `fscache2` in Ghidra's
 user cache folder, and `new` in it by a check and then a make. A JVM whose check finds no folder and whose make finds the
 one another JVM made in between fails that import, `CreateProject failed: RuntimeException: Failed to init global cache`;
 [D259](../mcp/decisions.md) has Ghidra's lines and the measures. So servers started at once on a machine where Ghidra has
@@ -1948,3 +1948,10 @@ servers so. D259 gave the two folders to the test suite's home and left the prod
 - Rejected: a retry, Ghidra's file system service asked for at the start until it answers. It copies no name, but it starts
   the cache's cleaning and its timer at every start, cannot tell a lost race from a cache that cannot be written, and leaves
   no test that turns red on demand.
+- **What holds it:** `FileCacheFoldersTest` in the server, six threads that meet at a barrier and make the folders on a
+  fresh folder, 200 rounds, none refused: red with the body replaced by a check and then a make, where 995 of the 1,200
+  makes threw. `GhidraCacheFoldersTests` on real Ghidra: after a start alone, on a home no JVM has used, both folders stand
+  in the one folder Ghidra made there, with the home named by `LOCALAPPDATA` and by `XDG_CACHE_HOME`; red in both rows with
+  the call taken out, and in the second alone with the platform's folder written into the server. And a first import on such
+  a home makes no folder of the cache beside those of the start but `packed-db-cache`, which Ghidra makes race-safely: red
+  with `new` renamed in the server, naming the `new` that Ghidra made.

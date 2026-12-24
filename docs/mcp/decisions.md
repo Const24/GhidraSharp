@@ -7198,7 +7198,7 @@ covers the folder, by the public call there was, and what D258 rejected, a new m
 
 ## D265 — the suite's home is given no folder of Ghidra's cache
 
-**Proposed (supersedes D259's bullets "The suite's fixture makes `ghidra\fscache2\new` in the home" and "The tests change
+**Accepted (supersedes D259's bullets "The suite's fixture makes `ghidra\fscache2\new` in the home" and "The tests change
 alone", and in its "What holds it" the fixture's record of what it made and the homes given the folders).** The server makes
 the two folders itself now ([B72](../bridge/decisions.md)), so the duty has one home, and the suite runs on what a user has:
 a home where no Ghidra ran.
@@ -7212,3 +7212,5 @@ a home where no Ghidra ran.
   seen red on demand, and its comment says so.
 - The one server the suite starts that makes no such folders is release 0.7.0's, in the serial core, where no other start
   meets it.
+- **What holds it:** `GhidraCacheFoldersTests`, as B72 has it, each test on a home given nothing, and `SuiteTempTests`,
+  whose JVM keeps Ghidra's cache in the suite's home as before.
