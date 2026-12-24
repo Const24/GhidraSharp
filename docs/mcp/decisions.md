@@ -7539,7 +7539,7 @@ answered with the error, what the pass had written before it was in no report, a
 
 ## D277 — a replay's applied line that replaces a standing value has a row, dry as wet
 
-**Proposed (amends D84's paragraph "Everything is compared before anything is written, by one rule" on what is said, not
+**Accepted (amends D84's paragraph "Everything is compared before anything is written, by one rule" on what is said, not
 on what is written).** By D84 a value the journal itself held earlier is written over with no conflict. Where the
 journal's last word on a place is an edit no save reached, a pass so replaces a value a save did reach, and it counted the
 line `applied` with no row, dry and wet: what a wet pass would replace could not be read before it. A field report.
@@ -7571,6 +7571,21 @@ line `applied` with no row, dry and wet: what a wet pass would replace could not
   line of the journal holds as its `old`, would still go untold.
 - **Known limit: two bookmarks at one address in two categories have two rows alike,** as a conflict's row names no
   category either.
+- **What holds it:** `ReplayIntegrationTests` saves a value of each kind, loses a later one of each with a forced close,
+  and reads five rows with exact values, dry as wet, and none for a comment on a bare place nor in a dry run after: red
+  with the row dropped for any one of the kinds. It holds the note's sentence and the order of the rows, a conflict before
+  the replaced name and the `no_symbol` row of an applied line where it was, red with either taken off and with the rows
+  ordered by outcome; that a type over twelve saved values names each, as an applied line's row and as a conflict's, red with
+  the items cut at eight; that a type which takes what the same pass laid replaces nothing; and that a clear on a rebuilt
+  project names the `pointer` analysis typed there, where the test read no row before.
+  - `StructDefinitionIntegrationTests` holds the steps: a value at the line's place and one elsewhere, a replaced layout,
+    also where the line names a type the pass makes, and none for data the pass laid and took itself. Red with the row out
+    of the step and out of the type line, and with what the pass laid counted as what stood. Its live sequences have no row
+    on a rebuilt store, red by the same edit.
+  - And the values beside a conflict: one the conflict's line takes, one the line behind it takes where the program's
+    value is kept, one behind a line that a completed pass did not lay and a later line repeats, one beside data of a
+    struct no line explains, and two layouts one type line states, one of them changed by no line. Red with the conflict's
+    row made of the foreign value alone, or with the step's row out.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
