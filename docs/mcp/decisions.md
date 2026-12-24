@@ -7455,6 +7455,28 @@ that is no function the refusal spoke of memory blocks and pointed at `memory_ma
   said it has none, and the reply they stood beside gives the call and its caller there. Both now say what a reply with no call
   shows.
 
+## D274 — a callee where no instruction starts says what is there
+
+**Proposed (adds to D108's `calls`, to D112, which names such a function only where a search ran out of edges, and to D200).**
+Ghidra reads a pointer out of a table, takes the call through it as a call to what the pointer names, and makes a function there
+with no look at what the bytes are: the body is the one address. On a PE written for the tests a call through a pointer to a
+string does so. `function` listed that target among its `calls`, `call_graph` had an edge to it, `unresolved_call_sites`
+said 0, and no field told it from a call to code. Where no function was made, an empty walk advised `define_function` at it.
+
+- **A field on the row, present only where no instruction starts, `data` or `undefined`,** the words `find_values` has for a
+  code unit: `code_unit` on a row of `function`'s `calls` and of `call_graph`'s `path`, `to_code_unit` on an edge's row.
+- **An import has none, nor the placeholder an ELF loader makes for one,** which is an import over again, nor an address with no
+  memory, nor one inside an instruction.
+- **It is asked through the description of the address,** a short call a target: in `function` for the first 100 places, which
+  cost a call or two each already, and in `call_graph` for each target of the page that has no edge out, as one with a call out
+  of it has code. A place the server cannot describe loses this one field and not the reply.
+- **`unresolved_call_sites` stays as it is.** Ghidra has a target on record, and the count is of calls with none.
+- **The empty walk's notice says that a target that holds data makes no function,** as `define_function` refuses one there.
+- **Rejected: what stands at each entry carried by `ListFunctions`.** It costs a wire field and a look at the listing for every
+  function of the program, and does not serve `function`, whose target may start none.
+- **Rejected: a count and a kind of `flow_gaps` for calls to no instruction.** It names call sites, and the question is what the
+  callee is.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
