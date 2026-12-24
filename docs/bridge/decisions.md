@@ -1967,7 +1967,8 @@ The wire behind D266 of `docs/mcp/decisions.md`. A count over the whole program 
 holds, and asked which function holds one only where it is a call, for `unattributed_call_refs`.
 
 - **`instructions_outside_functions`** is how many instructions lie in no function's body, **`runs_outside_functions`** how
-  many runs they make, and **`runs_outside_functions_samples`** the starts of the lowest ten runs.
+  many runs they make, and **`runs_outside_functions_samples`** the starts of the ten longest runs, by their instructions, the
+  longest first and of two as long the one at the lower address.
 - **A run is such instructions one after another.** An instruction opens one unless the instruction before it in the listing
   was counted too and ended where this one starts. So a function between two of them parts a run, and so do data and bytes
   the listing holds as nothing.
