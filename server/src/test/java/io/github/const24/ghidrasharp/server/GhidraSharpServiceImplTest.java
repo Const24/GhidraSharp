@@ -205,6 +205,17 @@ class GhidraSharpServiceImplTest {
         assertEquals(4, r.getNextSkip());
     }
 
+    // One read for the other names an address that is not in the program, which nothing refers to.
+    @Test
+    void listImports_gives_the_slot_and_the_recorded_address_apart() {
+        ListImportsReply r = stub.listImports(ListImportsRequest.newBuilder().build());
+        assertTrue(r.getSuccess());
+        ImportInfo row = r.getImports(0);
+        assertEquals("EXTERNAL:00000001", row.getExternalAddress());
+        assertEquals("00002090", row.getResolvedAddress());
+        assertEquals("00402004", row.getSlotAddress());
+    }
+
     @Test
     void listComments_carries_the_range_and_maps_the_page() {
         ListCommentsReply r = stub.listComments(ListCommentsRequest.newBuilder()

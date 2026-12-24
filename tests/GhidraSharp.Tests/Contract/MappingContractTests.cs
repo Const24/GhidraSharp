@@ -781,6 +781,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("CryptDecrypt", imp.Name);
         Assert.Equal("KERNEL32.dll", imp.Library);
         Assert.Equal("EXTERNAL:00000001", imp.ExternalAddress);
+        Assert.Equal("00002090", imp.ResolvedAddress);
+        Assert.Equal("00402004", imp.SlotAddress);
         Assert.True(imp.IsFunction);
     }
 

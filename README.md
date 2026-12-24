@@ -156,7 +156,8 @@ unless its line names the client's methods in parentheses after the RPC.
 - `ListReferences` — every reference into an address range or made from one, a page at a time
 - `GetFunctionReferences` — every reference out of a function's body, its table data-refs included
 - `ListImports` / `ListExports` — the import table grouped by library, and the exports; each import
-  carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites
+  carries the EXTERNAL-space address that `GetReferencesTo` resolves to its call sites, and the address of its slot
+  where it has one
 - `FindStrings` — defined strings whose decoded text matches, each with its charset, its length in memory and its
   xrefs — the concept → code loop; it says
   how many defined strings it read and which loaded blocks hold none

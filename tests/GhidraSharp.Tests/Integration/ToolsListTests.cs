@@ -395,6 +395,21 @@ public sealed class ToolsListTests
         Assert.Contains("true is no proof of code", description, StringComparison.Ordinal);
     }
 
+    // Both told a caller that the slot answers nothing, which was true of the number the field held and of no slot (D271).
+    [Fact]
+    public async Task Imports_and_xrefs_say_what_xrefs_on_a_slot_gives()
+    {
+        var tools = await ToolsAsync();
+
+        foreach (var name in new[] { "imports", "xrefs" })
+        {
+            var description = tools.Single(t => t.Name == name).Description;
+            Assert.Contains("xrefs on it gives the instructions that read it, and not the calls through a stub", description, StringComparison.Ordinal);
+            Assert.DoesNotContain("returns nothing", description, StringComparison.Ordinal);
+            Assert.DoesNotContain("no incoming references", description, StringComparison.Ordinal);
+        }
+    }
+
     // Every other test of these options calls the C# method, which a parameter the SDK left out of the schema still
     // reaches, while a client knows only what tools/list says (D166, D167, D171).
     [Theory]

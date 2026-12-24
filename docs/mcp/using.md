@@ -465,7 +465,8 @@ A few are worth knowing about before you need them:
   says how many of those rows the size of the reply kept out, the ones that count least: a narrower range, a lower `limit` or a
   higher `valueBits` brings a list whole.
 - **`anchors`** — takes an API name and returns its call sites *with the calling function named*. An
-  import's call sites are not reachable from its IAT slot, which is the usual dead end. `targets` accounts for each name
+  import's call sites are at its `xref_address`; its `iat_slot`, the address of the pointer the program reaches it through where
+  it has one, answers `xrefs` with the instructions that read it, and not the calls through a stub (D271). `targets` accounts for each name
   it looked at, and says where to go for what one reply could not hold. A row with no function can still be a call, from
   code no function covers. A row found under targets of two replies comes in both, so a sum over replies counts it twice.
   Bytes nothing has decoded make no reference and so no row, and neither does a call through a value analysis did not

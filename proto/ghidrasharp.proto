@@ -1405,10 +1405,15 @@ message ImportInfo {
   // Placeholder address in Ghidra's EXTERNAL space — ALWAYS set. This is the address
   // GetReferencesTo takes to find the import's call sites inside this program.
   string external_address = 3;
-  string resolved_address = 4;  // resolved address in the external library, or empty if unknown
+  // What Ghidra records as the import's address in its library, or empty. For a PE that is not bound it is what the
+  // file holds in the import's slot, the offset of the entry with its name, and no address: slot_address is the slot.
+  string resolved_address = 4;
   bool is_function = 5;        // imported function vs data import
   string original_name = 6;    // original imported name before any rename, or empty
   int32 ordinal = 7;           // stable index within this reply
+  // Address of the slot the program reaches the import through, as a PE's import table gives it one, or empty where it
+  // has none; the lowest where it has several. GetReferencesTo on it gives the instructions that read it.
+  string slot_address = 8;
 }
 
 message ListImportsReply {

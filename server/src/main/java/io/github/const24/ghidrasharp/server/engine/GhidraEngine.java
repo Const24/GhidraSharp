@@ -1263,7 +1263,8 @@ public interface GhidraEngine {
             String resolvedAddress,
             boolean isFunction,
             String originalName,
-            int ordinal) {
+            int ordinal,
+            String slotAddress) {
     }
 
     /** Result of an imports query. */

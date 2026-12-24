@@ -3473,7 +3473,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             ExternalLocation loc = em.getExternalLocation(child);
             if (loc != null) {
                 Address external = loc.getExternalSpaceAddress();  // placeholder, always present
-                Address resolved = loc.getAddress();               // real address, may be null
+                Address resolved = loc.getAddress();               // of a PE that is not bound, what the file has in the slot; may be null
+                Address slot = external != null ? slotOfImport(external) : null;
                 out.add(new ImportInfo(
                         prefix + nz(loc.getLabel()),
                         nz(loc.getLibraryName()),
@@ -3481,11 +3482,33 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         resolved != null ? resolved.toString() : "",
                         loc.isFunction(),
                         nz(loc.getOriginalImportedName()),
-                        out.size()));
+                        out.size(),
+                        slot != null ? slot.toString() : ""));
             } else if (child.getObject() instanceof Namespace nested) {
                 collectImports(nested, prefix + child.getName() + Namespace.DELIMITER, out);
             }
         }
+    }
+
+    // The loader refers from each slot it fills to the import by a data reference, and code that reaches the import
+    // refers to it from an instruction (B74).
+    private Address slotOfImport(Address external) {
+        Address lowest = null;
+        for (Reference ref : program.getReferenceManager().getReferencesTo(external)) {
+            Address from = ref.getFromAddress();
+            if (ref.getReferenceType() == RefType.DATA && from.isMemoryAddress() && !inInstruction(from)
+                    && (lowest == null || from.compareTo(lowest) < 0)) {
+                lowest = from;
+            }
+        }
+        return lowest;
+    }
+
+    // The unit at the address first: Ghidra has it in its cache, and the search for an instruction that contains the
+    // address, which only an address inside a unit needs, took most of the time of a walk over the imports.
+    private boolean inInstruction(Address address) {
+        CodeUnit unit = program.getListing().getCodeUnitAt(address);
+        return unit != null ? unit instanceof Instruction : program.getListing().getInstructionContaining(address) != null;
     }
 
     @Override

@@ -206,6 +206,7 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
     - `FindStringsResult`: `searchedStrings` and `blocksWithoutStrings`.
     - `ScriptResult`: `stack` and `effects`.
     - `ApplyDataTypeResult`: `resolved` and `displaced`.
+    - `ImportInfo`: `slotAddress`.
   - These keep their 0.7.0 constructor, so an engine that still calls it compiles and gives each new component a default, an
     empty list, `false`, or `-1` for `skippedBytes`; pass the new components to answer with them:
     - `DecompileResult`: `ambiguousEntries`, `noFunction` and `inputs`.
@@ -332,6 +333,12 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   loader's placeholder for an import is left out. ([D33, D36](docs/mcp/decisions.md))
 - **`imports` lists an import that sits in a namespace,** as demangled C++ imports do, which it left out, with the namespaces in
   its `name`: `std::ostream::put`. ([D35](docs/mcp/decisions.md))
+- **`iat_slot` in `imports` is the address of the import's slot, and is left out where an import has none.** For a PE it held
+  what the file has in the slot, the offset of the entry with the import's name or its ordinal, and it was `""` where Ghidra
+  records no such value, as for an ELF import. Now it is the address of the pointer the program reaches the import through, the
+  lowest where there are several, and `xrefs` on it gives the instructions that read it, and not the calls through a stub; the
+  texts of `imports` and `xrefs` said it gives nothing. Test for an absent field where you tested for `""`; the old value is the
+  client's `GhidraImport.ResolvedAddress`. ([D271](docs/mcp/decisions.md))
 - **`listing` with no `count` reads the whole function, whichever address names it,** and reads only in that address's own space.
   ([D37](docs/mcp/decisions.md))
 - **`function` with `detail: "full"` drops `decompilation` when the decompiler fails,** and carries `decompile_error`.
@@ -676,6 +683,10 @@ below says what an older server answers, it is one that reports this client's wi
   bytes holding it, and the result says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
   does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
+- **`GhidraImport.SlotAddress`** is the address of the slot the program reaches an import through, as a PE's import table gives
+  it one, the lowest of several, or null where it has none; `GetReferencesToAsync` on it gives the instructions that read it.
+  `ResolvedAddress` keeps its value, and its documentation says what it is: for a PE that is not bound, what the file holds in
+  that slot. ([B74](docs/bridge/decisions.md))
 - **`GetCallArgumentsAsync(address, offset, limit)`** gives, for a page of the recorded calls to a function, the caller and each
   argument as the decompiler passes it: its type, its name, and its value where it folds to a constant. **`Decompilation.Inputs`**
   names the registers and stack locations a function reads before it writes, leaving out the stack pointer, a register only
@@ -1408,9 +1419,6 @@ below says what an older server answers, it is one that reports this client's wi
 - **`replay_markup` gives no row for an applied line that replaces a saved value.** Where the journal's last word on
   a place is an edit no save reached, the replay writes it over the older saved value and counts it under `applied`
   with no row for it, in a dry run too: its reply does not say what it replaces.
-- **For a PE, `imports` gives in `iat_slot` what the file holds in the slot, not the slot's address,** and the texts
-  of `imports` and `xrefs` say that `xrefs` on the slot returns nothing, where the slot's own address answers with
-  its read references. 0.7.0 behaves the same.
 - **`define_function` on code that only jumps away can make two functions and name one.** The stub becomes a thunk,
   and Ghidra makes a function of its target as well; neither the reply nor the journal names the second, and
   `define_pointed_functions` counts one less than were made. A replay makes both again. A name given with the call

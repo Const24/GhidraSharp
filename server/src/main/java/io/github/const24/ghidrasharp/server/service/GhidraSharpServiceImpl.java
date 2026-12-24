@@ -952,6 +952,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                     .setIsFunction(i.isFunction())
                     .setOriginalName(nullToEmpty(i.originalName()))
                     .setOrdinal(i.ordinal())
+                    .setSlotAddress(nullToEmpty(i.slotAddress()))
                     .build());
         }
         responseObserver.onNext(reply.build());

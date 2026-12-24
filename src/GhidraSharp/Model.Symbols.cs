@@ -119,8 +119,18 @@ public sealed record GhidraImport
     /// </summary>
     public required string ExternalAddress { get; init; }
 
-    /// <summary>The resolved address in the external library, or empty if unknown.</summary>
+    /// <summary>
+    /// What Ghidra records as the import's address in its library, or empty. For a PE that is not bound it is what the file
+    /// holds in the import's slot, the offset of the entry with its name, and no address: <see cref="SlotAddress"/> is the slot.
+    /// </summary>
     public required string ResolvedAddress { get; init; }
+
+    /// <summary>
+    /// The address of the slot the program reaches the import through, as a PE's import table gives it one, the lowest where
+    /// it has several, or null where it has none. <see cref="GhidraClient.GetReferencesToAsync"/> on it gives the instructions
+    /// that read it, and not the calls through a stub.
+    /// </summary>
+    public string? SlotAddress { get; init; }
 
     /// <summary>Whether this is an imported function (vs. a data import).</summary>
     public required bool IsFunction { get; init; }

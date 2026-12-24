@@ -183,6 +183,7 @@ public sealed partial class GhidraClient
             Library = i.Library,
             ExternalAddress = i.ExternalAddress,
             ResolvedAddress = i.ResolvedAddress,
+            SlotAddress = NullIfEmpty(i.SlotAddress),
             IsFunction = i.IsFunction,
             OriginalName = i.OriginalName,
             Ordinal = i.Ordinal,

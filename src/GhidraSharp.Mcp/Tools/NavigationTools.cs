@@ -364,9 +364,10 @@ public sealed partial class NavigationTools
         "List imported functions/symbols with their library attribution; optionally filtered by library. " +
         "Paginated. To reach an import's CALL SITES give xrefs its xref_address, which also finds calls " +
         "through a stub analysis made a thunk of the import, as it does most PLT entries. A call through any " +
-        "other stub stops at the stub, and xrefs on the stub's address goes on from there. xrefs on the IAT " +
-        "slot returns nothing. For 'who calls " +
-        "this API' in one step, anchors takes the name and returns the call sites with their functions.")]
+        "other stub stops at the stub, and xrefs on the stub's address goes on from there. " +
+        "iat_slot is the address of the pointer the program reaches the import through, where it has one, as a PE's " +
+        "import table gives, the lowest of several; xrefs on it gives the instructions that read it, and not the calls through a stub. " +
+        "For 'who calls this API' in one step, anchors takes the name and returns the call sites with their functions.")]
     public static async Task<object> Imports(
         SessionManager sessions,
         [Description("The program_id to query.")] string programId,
@@ -383,9 +384,9 @@ public sealed partial class NavigationTools
             {
                 name = i.Name,
                 library = i.Library,
-                // Named for what each is for: xrefs on the slot finds nothing, and reads as an import no code calls.
+                // Named for what each is for: xrefs on the first gives the call sites, on the second what reads the slot (D271).
                 xref_address = i.ExternalAddress,
-                iat_slot = i.ResolvedAddress,
+                iat_slot = i.SlotAddress,
                 is_function = i.IsFunction,
             })
             .ToList();
@@ -412,8 +413,10 @@ public sealed partial class NavigationTools
     [Description(
         "Cross-references for an address: direction 'to' (who points here), 'from' (what this points to), " +
         "or 'function' (all refs in the containing function). Paginated. For an IMPORT, pass the " +
-        "xref_address from imports — its IAT slot has no incoming references; a call through a stub analysis " +
+        "xref_address from imports — a call through a stub analysis " +
         "made a thunk of the import comes back with the stub in 'to' — or use anchors, which does the lookup by name. " +
+        "Its iat_slot is the address of the pointer the program reaches it through: xrefs on it gives the instructions that " +
+        "read it, and not the calls through a stub. " +
         "A row names from_function with its from_function_entry, the function whose body holds from; a row without " +
         "them comes from outside every function, as a pointer in data does. to_function and to_function_entry name the " +
         "function whose body holds to in the same way. tail_call true marks a call made by a jump, " +

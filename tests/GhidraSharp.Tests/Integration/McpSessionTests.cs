@@ -63,15 +63,16 @@ public sealed class McpSessionTests : IEngineGated
         var opened = await ProgramTools.OpenProgram(sessions, journal, binary, ct: ct);
         Assert.Equal(imports.Count(i => i.IsFunction), ToolReply.Field(opened, "external_functions"));
 
-        // An import's call sites are reachable from the address the import reports for that purpose —
-        // and NOT from its IAT slot, which is what a reader naturally tries first. Reported as a gap
-        // ("no path from an import to its callers") when the wrong one of the two was fed to xrefs.
-        var withRefs = imports.First(i => !string.IsNullOrEmpty(i.ExternalAddress));
+        // An import's call sites are reachable from the address the import reports for that purpose. Its slot, which is
+        // what a reader naturally tries first, answers with what reads it: this test once held that it answers nothing,
+        // of the number the file keeps in the slot (D271). Windows' binary is the one with an import table.
+        var withRefs = imports.First(i => i.IsFunction);
         var viaExternal = await session.Client.GetReferencesToAsync(withRefs.ExternalAddress, ct);
         Assert.NotEmpty(viaExternal);
-        if (!string.IsNullOrEmpty(withRefs.ResolvedAddress))
+        if (OperatingSystem.IsWindows())
         {
-            Assert.Empty(await session.Client.GetReferencesToAsync(withRefs.ResolvedAddress, ct));
+            Assert.NotNull(withRefs.SlotAddress);
+            Assert.NotEmpty(await session.Client.GetReferencesToAsync(withRefs.SlotAddress, ct));
         }
 
         // EXPORTS — the RPC round-trips a well-formed list (an .exe may export nothing; don't require any).

@@ -477,7 +477,7 @@ class FakeEngine implements GhidraEngine {
     @Override
     public ImportsResult listImports(String libraryFilter) {
         return new ImportsResult(true,
-                List.of(new ImportInfo("CryptDecrypt", "KERNEL32.dll", "EXTERNAL:00000001", "", true, "", 0)), "");
+                List.of(new ImportInfo("CryptDecrypt", "KERNEL32.dll", "EXTERNAL:00000001", "00002090", true, "", 0, "00402004")), "");
     }
 
     @Override
