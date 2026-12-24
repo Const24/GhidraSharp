@@ -700,7 +700,9 @@ public sealed partial class AnnotationTools
         "after its markup was made, and as a check: on a program that already carries its journal, a dry run should " +
         "find everything existing but the lines in another form. A pass with completed true counts every line under applied, existing, conflict, " +
         "failed, unmapped, refused or other_form, per kind, or under journal.records, journal.damaged or journal.superseded, and only what was not " +
-        "clean has a row. conflict means the place holds another value than the journal's line wants there, on a " +
+        "clean, or replaced a value that stood, has a row. An applied row of reason value_replaced gives in current what stood " +
+        "before the pass and in wanted what the journal lays, in a dry run as in a wet one; those rows come after all the " +
+        "others. conflict means the place holds another value than the journal's line wants there, on a " +
         "journal these tools wrote, one it never recorded, or that a type's bytes " +
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +

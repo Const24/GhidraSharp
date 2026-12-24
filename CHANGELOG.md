@@ -742,7 +742,9 @@ below says what an older server answers, it is one that reports this client's wi
   to another build. It defaults to a dry run, which is the pass itself, played on the program and rolled back at its end: its counts
   and rows are what writing gives, of every kind of line, and it takes the program's write turn and as long as writing does. It
   reports every line under a count, leaves script runs unexecuted, and answers `baseline`, comparing the functions and
-  instructions of the last two imports. A dry run on a program carrying its journal is the check to run before deleting a store.
+  instructions of the last two imports. A line that is not clean has a row, and so has an applied line that replaces a value
+  standing in the program, of reason `value_replaced` with that value in `current`, in a dry run as in a wet one. A dry run on a
+  program carrying its journal is the check to run before deleting a store.
   Where the journal refuses the lines holding what a pass displaced, the pass is rolled back whole, with `completed` false and
   `notice` saying so, and where it refuses the pass's own line alone, `notice` says what the journal lacks. `prior_markup`'s
   `unsaved` and `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
@@ -751,7 +753,7 @@ below says what an older server answers, it is one that reports this client's wi
   without it, and `engine_refused` where the engine refused a type it has. A call the engine refuses on a line of any kind
   makes that line a `failed` row of reason `engine_refused`, and the pass goes on, where a refused write of a function, a
   comment or a bookmark, or a refused read of what stands at a place, ended the whole pass.
-  ([D84, D86, D87, D119, D120, D214, D219, D275, D281, D282](docs/mcp/decisions.md))
+  ([D84, D86, D87, D119, D120, D214, D219, D275, D277, D281, D282](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))
@@ -1448,13 +1450,10 @@ below says what an older server answers, it is one that reports this client's wi
   seen where the code also masks the processor's status register with the register that holds `M`. Both are Ghidra's
   decompiler, seen on SuperH code under Ghidra 12.1.2 and 12.2; `listing` shows every access and the address the mask is
   loaded from, where `read_bytes` gives its value. ([D263, D278](docs/mcp/decisions.md))
-- **`replay_markup` gives no row for an applied line that replaces a saved value.** Where the journal's last word on
-  a place is an edit no save reached, the replay writes it over the older saved value and counts it under `applied`
-  with no row for it, in a dry run too: its reply does not say what it replaces.
 - **`replay_markup` can take data a save holds, where a session was lost before it.** In a journal with a `define_struct`
   line, the lines a session left unsaved are replayed where they were written, among lines a later session took without them.
-  A struct one of them makes longer, or lays, can so take data typed since and saved, in a dry run as in a wet one, and no
-  row says so.
+  A struct one of them makes longer, or lays, can so take data typed since and saved. A row of reason `value_replaced` names
+  that data, in a dry run too, so read those rows before a wet pass.
 - **A call through a table that analysis resolved into data counts as resolved:** `unresolved_call_sites` leaves it
   out. Two builds of the same code can differ there, which `transfer_markup` then reports as `shape_differs`.
 

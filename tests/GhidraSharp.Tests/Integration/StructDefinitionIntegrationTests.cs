@@ -233,9 +233,129 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
 
         Assert.Empty(Bucket(report, "failed"));
         Assert.Empty(Bucket(report, "conflict"));
+        // Nothing stood that a line replaces: what a step takes of the pass's own is no such value (D277).
+        Assert.Empty(ToolReply.Rows(ToolReply.Field(dry, "rows")!));
+        Assert.Empty(ToolReply.Rows(ToolReply.Field(report, "rows")!));
         Assert.Equal(Bucket(dry, "applied"), Bucket(report, "applied"));
         Assert.Equal(live, await StandingAsync(bench, types));
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
+    }
+
+    // Beside data no line explains: the journal's own value that the conflict's line takes with it stands in that row, and
+    // where the program keeps its value the line behind takes it and has a row of its own. A line a completed pass did not lay
+    // and a later line repeats: the repeat lays nothing, so the value it stands for goes with the first. A type line of two
+    // types, one of them changed by no line: both layouts go. And a struct no line explains, kept and longer than the line of
+    // its data knew it: the data reaches the int behind it. Each went with no row, dry as wet (D277).
+    [Theory]
+    [InlineData("behind a conflict", "keep_journal", "conflict set_type 20a0: short, int at 20a4 -> int[2]")]
+    [InlineData("behind a conflict", "keep_program", "conflict set_type 20a0: short -> int[2]; applied set_type 20a4: int -> short")]
+    [InlineData("behind a conflict past the place", "keep_program", "conflict set_type 20a0: float at 20a8 -> int[4]; applied set_type 20a4: int -> short")]
+    [InlineData("repeated since", "keep_journal", "applied set_type 20a0: int at 20a4 -> Rec")]
+    [InlineData("two types", "keep_journal", "conflict define_struct : A: Structure of 1 bytes: 0 char q; B: Structure of 4 bytes: 0 int y -> A, B")]
+    [InlineData("a struct kept", "keep_program", "conflict define_struct : Rec: Structure of 8 bytes: 0 double d -> Rec; applied set_type 20a0: int at 20a4 -> Rec")]
+    public async Task No_saved_value_goes_without_a_row_that_names_it(string how, string onConflict, string rows)
+    {
+        const string Beside = "0x20a4";
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        Task SaveAsync() => AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        Task ByNoLineAsync(string type, string at = TableAt) => bench.WithClientAsync(client => client.ApplyDataTypeAsync(at, type, Ct));
+        async Task LoseAsync()
+        {
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        if (how == "two types")
+        {
+            await DefineAsync(bench, cSource: "struct A { int x; }; struct B { int y; };");
+            await SaveAsync();
+            await DefineAsync(bench, cSource: "struct A { int x; int z; }; struct B { int y; int w; };", replace: true);
+            await LoseAsync();
+            await bench.WithClientAsync(client => client.DefineTypesFromSourceAsync("struct A { char q; };", replace: true, checkOnly: false, [], Ct));
+        }
+        else if (how == "a struct kept")
+        {
+            await DefineAsync(bench, "Rec", [new(0, "int", "a")]);
+            await SetTypeAsync(bench, Beside, "int");
+            await SaveAsync();
+            await SetTypeAsync(bench, TableAt, "Rec");
+            await LoseAsync();
+            await bench.WithClientAsync(client => client.DefineTypesFromSourceAsync("struct Rec { double d; };", replace: true, checkOnly: false, [], Ct));
+        }
+        else
+        {
+            await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+            await SetTypeAsync(bench, Beside, "int");
+            await SaveAsync();
+            var past = how == "behind a conflict past the place";
+            await SetTypeAsync(bench, TableAt, how == "repeated since" ? "Rec" : past ? "int[4]" : "int[2]");
+            if (how != "repeated since")
+            {
+                await SetTypeAsync(bench, Beside, "short");
+            }
+            await LoseAsync();
+            await (past ? ByNoLineAsync("float", NextToTable) : ByNoLineAsync("short"));
+        }
+        if (how == "repeated since")
+        {
+            await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: false, onConflict: "keep_program", ct: Ct);
+            await SetTypeAsync(bench, Beside, "int");
+            await ByNoLineAsync("undefined");
+            await SaveAsync();
+        }
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var report = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, onConflict, ct: Ct);
+            Assert.Equal(rows, string.Join("; ", ToolReply.Rows(ToolReply.Field(report, "rows")!).Cast<ReplayRow>()
+                .Select(row => $"{row.Outcome} {row.Kind} {row.Address}: {row.Current} -> {row.Wanted}")));
+        }
+    }
+
+    // A step's row gives the values that stood before the pass and it takes, at its place and elsewhere, and a type line's the
+    // layout, on the last line that states the type; what the pass laid itself and took again has none (D277). Where the
+    // line names a type the pass makes, no check of it before the pass gives the layout that stands, and the engine's answer to it does.
+    // With a line taken since the loss the lost ones come after it, and the store before the pass cannot say that Rec, once
+    // it has grown again, reaches the short at 20a8, as its line says it did.
+    [Theory]
+    [InlineData(false, false, "Rec: Structure of 8 bytes: 0 int a, 4 int b")]
+    [InlineData(false, true, "Rec: Structure of 8 bytes: 0 int a, 4 int b")]
+    [InlineData(true, false, "Rec: Structure of 8 bytes: 0 int a, 4 int b")]
+    public async Task A_step_names_what_stood_before_the_pass(bool namesATypeThePassMakes, bool aLineTakenSince, string layout)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, PastTable, "int");
+        await SetTypeAsync(bench, NextToTable, "short");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await SetTypeAsync(bench, PastTable, "short");
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "short", "b"), new(8, "int", "c")], replace: true);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await SetTypeAsync(bench, TableAt, "int");
+        await DefineAsync(bench, "Own", [new(0, "int", "x")]);
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, namesATypeThePassMakes ? "Own" : "int", "b"), new(8, "int", "c")], replace: true);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        if (aLineTakenSince)
+        {
+            await SetTypeAsync(bench, "0x20c0", "int");
+        }
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal(
+                [("set_type", PastTable[2..], "int", "short"), ("set_type", TableAt[2..], "short at 20a8", "Rec"), ("define_struct", null, layout, "Rec")],
+                ToolReply.Rows(ToolReply.Field(report, "rows")!).Cast<ReplayRow>().Select(row =>
+                {
+                    Assert.Equal(("applied", "value_replaced", null), (row.Outcome, row.Reason, row.Kept));
+                    return (row.Kind, row.Address, row.Current, row.Wanted);
+                }));
+        }
+        Assert.Empty(ToolReply.Rows(ToolReply.Field(await bench.ReplayAsync(), "rows")!));
     }
 
     public static TheoryData<string> LiveSequences => [.. Sequences];

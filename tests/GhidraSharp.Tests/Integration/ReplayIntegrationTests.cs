@@ -493,6 +493,137 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal("island", await bench.PrimaryNameAsync(Sh2Image.Island));
     }
 
+    // Each kind's value reached a save, and a later one no save reached is the journal's last word there: the pass writes it over
+    // the saved one, and counted it applied with no row, dry and wet (D277). The comment on a bare place replaces nothing.
+    [Fact]
+    public async Task An_applied_line_that_replaces_a_saved_value_names_it_dry_as_wet()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        async Task MarkAsync(string name, string words, string plate, string note, string type)
+        {
+            var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+            await AnnotationTools.Rename(sessions, journal, id, "0x" + Sh2Image.LeafOne, name, Ct);
+            await AnnotationTools.Comment(sessions, journal, id, Sh2Image.LeafOne, words, "Pre", Ct);
+            await AnnotationTools.Comment(sessions, journal, id, Sh2Image.LeafTwo, plate, "Plate", Ct);
+            await AnnotationTools.Bookmark(sessions, journal, id, Sh2Image.LeafTwo, note, "cat", Ct);
+            await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerOne, type, Ct);
+        }
+        await MarkAsync("saved_name", "saved words", "saved plate", "saved note", "dword");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await MarkAsync("later_name", "later words", "", "later note", "float");
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x2008", "nothing stood here", ct: Ct);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        (string, string?, string?, string?, string?)[] replaced =
+        [
+            ("set_type", "2050", null, "dword", "float"),
+            ("rename", "2020", null, "saved_name", "later_name"),
+            ("comment", "2020", "Pre", "saved words", "later words"),
+            ("comment", "2030", "Plate", "saved plate", ""),
+            ("bookmark", "2030", null, "saved note", "later note"),
+        ];
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal(replaced, Rows(report).Select(row => (row.Kind, row.Address, row.Slot, row.Current, row.Wanted)));
+            Assert.All(Rows(report), row => Assert.Equal(("applied", "value_replaced", null), (row.Outcome, row.Reason, row.Kept)));
+            Assert.Equal(6, Total(report, "applied"));
+        }
+        Assert.Empty(Rows(await bench.ReplayAsync(dryRun: true)));
+    }
+
+    // The int was laid with the array lost, so both lines stand in a journal with no type line, and on a rebuilt project the
+    // int takes the array this pass laid: no value that stood, and a dry run, which lays nothing, could not name it (D277).
+    [Fact]
+    public async Task A_type_that_takes_what_the_same_pass_laid_replaces_no_standing_value()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerOne, "int[2]", Ct);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x2054", "int", Ct);
+        await bench.RebuildAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(("applied set_type 2", "applied set_type 2"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal("int", (await bench.WithClientAsync(c => c.GetDataAtAsync("0x2054", Ct))).DataType);
+        Assert.Equal("existing set_type 2", ToolReply.Replayed(await bench.ReplayAsync(dryRun: true)));
+    }
+
+    // Names replay before comments, so the row of the name the pass replaces would stand above the conflict. The label's row is
+    // an applied line's too, which asks for something, and stays where the pass counted it (D277).
+    [Fact]
+    public async Task Rows_that_are_not_clean_come_first_and_the_note_counts_what_is_replaced()
+    {
+        const string Counted = " 1 applied lines replace a value that stands: each has a row of reason value_replaced, with that value in current.";
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "saved_name", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + Sh2Image.LeafOne, "later_name", Ct);
+        await bench.Journal.AppendRenameAsync(bench.Sha, "2048", null, "a_label");
+        await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafTwo, "from the journal", "Pre", Ct);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafTwo, CommentType.Pre, "from elsewhere", Ct));
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        foreach (var report in new[] { dry, wet })
+        {
+            Assert.Equal(
+                "applied rename 2; conflict comment 1; row applied rename at 2048: no_symbol; row conflict comment at 2030: value_differs; "
+                + "row applied rename at 2020: value_replaced",
+                ToolReply.Replayed(report));
+            Assert.Contains(Counted, (string)ToolReply.Field(report, "note")!, StringComparison.Ordinal);
+        }
+        Assert.DoesNotContain("value_replaced", (string)ToolReply.Field(await bench.ReplayAsync(dryRun: true), "note")!, StringComparison.Ordinal);
+    }
+
+    // The engine's words for what a type takes name eight items and count the rest, and a row made of them left the ninth saved
+    // value untold (D277). With no type line in the journal the array's line has taken the places it covers, and what stands there
+    // is no line's: a conflict. With one, each line is a step of its own and explains what it laid.
+    [Theory]
+    [InlineData(false, "conflict", "data_in_range")]
+    [InlineData(true, "applied", "value_replaced")]
+    public async Task A_type_over_more_than_eight_saved_values_names_each(bool withATypeLine, string outcome, string reason)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        if (withATypeLine)
+        {
+            await AnnotationTools.DefineStruct(sessions, journal, id, "Rec", [new(0, "int", "a")], ct: Ct);
+        }
+        var places = Enumerable.Range(0, 12).Select(i => (0x2080 + (2 * i)).ToString("x", System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        foreach (var at in places)
+        {
+            await AnnotationTools.SetType(sessions, journal, id, "0x" + at, "short", Ct);
+        }
+        await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        await AnnotationTools.SetType(sessions, journal, id, "0x2080", "int[6]", Ct);
+        await sessions.CloseAsync(id, force: true, Ct);
+        await bench.OpenAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        var each = string.Join(", ", places.Select(at => at == "2080" ? "short" : $"short at {at}"));
+        Assert.All([dry, wet], report =>
+        {
+            var row = Assert.Single(Rows(report));
+            Assert.Equal((outcome, reason, each, "int[6]"), (row.Outcome, row.Reason, row.Current, row.Wanted));
+        });
+    }
+
     [Fact]
     public async Task A_function_Ghidra_named_with_its_space_in_the_name_comes_back_under_its_own_name()
     {
@@ -593,8 +724,9 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.True((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
         var report = await bench.ReplayAsync(dryRun: false, onConflict: "keep_program");
 
-        Assert.Empty(Rows(report));
-        Assert.Equal(1, Count(report, "applied", "set_type"));
+        Assert.Equal("applied set_type 1; row applied set_type at 2014: value_replaced", ToolReply.Replayed(report));
+        var row = Assert.Single(Rows(report));
+        Assert.Equal(("pointer", "undefined"), (row.Current, row.Wanted));
         Assert.False((await bench.WithClientAsync(c => c.GetDataAtAsync(Pool, Ct))).Defined);
     }
 

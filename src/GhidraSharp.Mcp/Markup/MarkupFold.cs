@@ -457,7 +457,7 @@ internal static partial class MarkupFold
 
     private static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
 
-    private static ulong Offset(string address)
+    internal static ulong Offset(string address)
     {
         var digits = address[(address.LastIndexOf(':') + 1)..];
         return ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset) ? offset : 0;

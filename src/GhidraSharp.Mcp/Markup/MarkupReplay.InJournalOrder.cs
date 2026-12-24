@@ -37,7 +37,7 @@ internal sealed partial class MarkupReplay
         var holds = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var edit in placeOf.Keys)
         {
-            holds[edit.Address] = await DataNameAsync(placeOf[edit]).ConfigureAwait(false);
+            holds[edit.Address] = (await DataAtAsync(placeOf[edit]).ConfigureAwait(false))?.DataType;
         }
         // Code a clear took, which analysis decodes again on every import: it stands where the clear left nothing (D187).
         foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && holds[edit.Address] is null))
@@ -46,7 +46,7 @@ internal sealed partial class MarkupReplay
         }
         foreach (var cleared in placeOf.Keys.SelectMany(edit => edit.ClearedAt ?? []).Where(at => !holds.ContainsKey(at)).ToList())
         {
-            holds[cleared] = await DataNameAsync(cleared).ConfigureAwait(false);
+            holds[cleared] = (await DataAtAsync(cleared).ConfigureAwait(false))?.DataType;
         }
 
         var checks = new Dictionary<(int Line, string Kept), DefineStructOutcome?>();
@@ -71,6 +71,11 @@ internal sealed partial class MarkupReplay
         var suffix = steps.Skip(held).ToList();
         var foreignTypes = await ForeignTypesAsync().ConfigureAwait(false);
         var recordedTypes = new HashSet<string>(StringComparer.Ordinal);
+        // By path, the layout in words that stood before a line of this pass replaced it, the types the pass made or completed
+        // itself, which replaced none, and the last line to state each.
+        var replacedLayouts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var made = new HashSet<string>(StringComparer.Ordinal);
+        var statedBy = new Dictionary<string, FoldedType>(StringComparer.Ordinal);
         foreach (var step in suffix)
         {
             caller.ThrowIfCancellationRequested();
@@ -166,33 +171,54 @@ internal sealed partial class MarkupReplay
             return foreign;
         }
 
+        // The layouts a line's types stood with that are gone at the pass's end, told on the last line of the pass that states each,
+        // refused or not. One laid again as it stood is not gone.
+        IEnumerable<string> LayoutsGone(FoldedType type) => type.Types
+            .Where(path => replacedLayouts.ContainsKey(path)
+                && suffix.FindLast(step => step.Type?.Types.Contains(path) == true)!.Type == type
+                && !StoodAsStated(statedBy[path], path))
+            .Select(path => replacedLayouts[path]);
+
+        // From the checks made before the first write.
+        bool StoodAsStated(FoldedType type, string path) => checks.Any(check => check.Key.Line == type.Line
+            && !check.Key.Kept.Split('\n').Contains(path)
+            && check.Value?.Types.FirstOrDefault(stated => stated.Path == path)?.Outcome == "unchanged");
+
         async Task StateTypeAsync(FoldedType type)
         {
             const string Kind = MarkupEntry.DefineStructKind;
             var wanted = string.Join(", ", type.Types.Select(TypeDefinition.NameOf));
             var foreign = type.Types.Where(foreignTypes.ContainsKey).ToList();
-            var conflict = foreign.Count == 0
-                ? null
-                : new ReplayRow
-                {
-                    Kind = Kind,
-                    Outcome = Conflict,
-                    Reason = ReplayReason.ValueDiffers,
-                    Current = string.Join("; ", foreign.Select(path => foreignTypes[path])),
-                    Wanted = wanted,
-                    Kept = keepJournal ? "journal" : "program",
-                };
             // A superseded line is counted nowhere: a line after it that needed what it makes fails on its own.
-            void Counted(string bucket, ReplayRow? row = null)
+            void Counted(string bucket, Func<List<string>, ReplayRow?> row)
             {
                 if (!type.Superseded)
                 {
-                    Count(bucket, Kind, row);
+                    CountOnceLaid(bucket, Kind, () => row([.. LayoutsGone(type)]));
                 }
             }
-            if (conflict is not null && !keepJournal)
+            ReplayRow ConflictRow(List<string> gone) => new()
             {
-                Counted(Conflict, conflict);
+                Kind = Kind,
+                Outcome = Conflict,
+                Reason = ReplayReason.ValueDiffers,
+                // Where the line is laid, the layouts of the journal's own that go with it too.
+                Current = string.Join("; ", foreign.Select(path => foreignTypes[path]).Union(gone)),
+                Wanted = wanted,
+                Kept = keepJournal ? "journal" : "program",
+            };
+            ReplayRow FailedRow(string reason, string? detail, List<string> gone) => new()
+            {
+                Kind = Kind,
+                Outcome = Failed,
+                Reason = reason,
+                Current = gone.Count == 0 ? null : string.Join("; ", gone),
+                Wanted = wanted,
+                Detail = detail,
+            };
+            if (foreign.Count > 0 && !keepJournal)
+            {
+                Counted(Conflict, _ => ConflictRow([]));
                 return;
             }
             DefineStructOutcome stated;
@@ -202,24 +228,40 @@ internal sealed partial class MarkupReplay
             }
             catch (GhidraException e) when (e is not GhidraServerDiedException)
             {
-                Counted(Failed, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = ReplayReason.EngineRefused, Wanted = wanted, Detail = e.Message });
+                Counted(Failed, gone => FailedRow(ReplayReason.EngineRefused, e.Message, gone));
                 return;
             }
             if (stated.Refusal is not null)
             {
-                Counted(Failed, new ReplayRow { Kind = Kind, Outcome = Failed, Reason = stated.Refusal, Wanted = wanted, Detail = stated.Reason });
+                Counted(Failed, gone => FailedRow(stated.Refusal, stated.Reason, gone));
                 return;
             }
             if (stated.Changed)
             {
                 NoteWrite();
             }
+            foreach (var row in stated.Types)
+            {
+                statedBy[row.Path] = type;
+                if (row.Outcome is "created" or "completed")
+                {
+                    made.Add(row.Path);
+                }
+                else if (row.Outcome == "replaced" && !made.Contains(row.Path))
+                {
+                    replacedLayouts.TryAdd(row.Path, $"{row.Name}: {row.Stood}");
+                }
+            }
             var displaced = foreign.Where(recordedTypes.Add).ToList();
             if (displaced.Count > 0)
             {
                 _displaced.Add(new DisplacedValue(null, type, string.Join("; ", displaced.Select(path => foreignTypes[path])), null));
             }
-            Counted(conflict is null ? Applied : Conflict, conflict);
+            Counted(foreign.Count == 0 ? Applied : Conflict, gone => foreign.Count > 0
+                ? ConflictRow(gone)
+                : gone.Count == 0
+                    ? null
+                    : new ReplayRow { Kind = Kind, Outcome = Applied, Reason = ReplayReason.ValueReplaced, Current = string.Join("; ", gone), Wanted = wanted });
         }
 
         async Task TypePlaceAsync(FoldedEdit edit)
@@ -232,18 +274,19 @@ internal sealed partial class MarkupReplay
             }
             var place = placeOf[edit];
             var spelled = edit.Wanted!;
-            ReplayRow? row = null;
+            DataTypePreview? taking = null;
             try
             {
-                row = ConflictWith(await _client.PreviewDataTypeAsync(place, spelled, ct).ConfigureAwait(false), edit);
+                taking = await _client.PreviewDataTypeAsync(place, spelled, ct).ConfigureAwait(false);
             }
             catch (GhidraException e) when (e is not GhidraServerDiedException)
             {
                 // The write below meets the same refusal and says so.
             }
-            if (row is not null && !keepJournal)
+            var met = taking is null ? null : MetNotTheJournals(taking, edit);
+            if (met is not null && !keepJournal)
             {
-                Count(Conflict, edit, row);
+                Count(Conflict, edit, ConflictRow(edit, met));
                 return;
             }
             AppliedDataType applied;
@@ -257,45 +300,32 @@ internal sealed partial class MarkupReplay
                 return;
             }
             NoteWrite();
-            if (row is not null)
+            if (met is not null)
             {
                 _displaced.Add(new DisplacedValue(
-                    edit, null, row.Reason == ReplayReason.InstructionInRange ? applied.Replaced ?? applied.Displaced : row.Current, spelled));
+                    edit, null, met.Reason == ReplayReason.InstructionInRange ? applied.Replaced ?? applied.Displaced : Worded(edit, met.Data), spelled));
             }
-            Count(row is null ? Applied : Conflict, edit, row);
+            CountLaid(edit, taking, met);
         }
 
         // A value at the place that no line of the journal explains there, code in the bytes, or such a value past the place, as
         // the program stands at the step's turn: null where the step takes only what is the journal's.
-        ReplayRow? ConflictWith(DataTypePreview taking, FoldedEdit edit)
+        MetByAType? MetNotTheJournals(DataTypePreview taking, FoldedEdit edit)
         {
-            var wanted = TypeName(edit.ResolvedType ?? edit.Wanted!);
-            var taken = taking.Taken.Select(item => (Address: AddressForm.Normalize(item.Address)!, item.DataType)).ToList();
-            var foreign = taken.Where(item => !Explains(item.Address, item.DataType)).ToList();
+            var foreign = Items(taking.Taken).Where(item => !Explains(item.Address, item.Type)).ToLookup(item => item.Address == edit.Address);
             // A size with no claim about what the bytes hold is no value where it stands at the line's own place.
-            if (foreign.Find(item => item.Address == edit.Address && !ClaimsNothing(item.DataType)) is { Address: not null } own)
+            if (foreign[true].Where(item => !ClaimsNothing(item.Type)).ToList() is { Count: > 0 } own)
             {
-                return ConflictRow(edit, ReplayReason.ValueDiffers, own.DataType, wanted);
+                return new MetByAType(ReplayReason.ValueDiffers, own, null);
             }
             // A clear's own code is the journal's past, as analysis decodes it again on every import (D187).
             if (taking.FirstInstruction is { } code && !(Clears(edit) && edit.TookCode && AddressForm.Normalize(code) == edit.Address))
             {
-                return ConflictRow(edit, ReplayReason.InstructionInRange, null, wanted) with { Detail = $"keeping the journal clears the code from {code}" };
+                return new MetByAType(ReplayReason.InstructionInRange, [], $"keeping the journal clears the code from {code}");
             }
-            var past = foreign.Where(item => item.Address != edit.Address).Select(item => $"{item.DataType} at {item.Address}").ToList();
-            return past.Count == 0 ? null : ConflictRow(edit, ReplayReason.DataInRange, string.Join(", ", past), wanted);
+            return foreign[false].ToList() is { Count: > 0 } past ? new MetByAType(ReplayReason.DataInRange, past, null) : null;
         }
 
-        ReplayRow ConflictRow(FoldedEdit edit, string reason, string? current, string wanted) => new()
-        {
-            Kind = edit.Kind,
-            Outcome = Conflict,
-            Address = edit.Address,
-            Reason = reason,
-            Current = current,
-            Wanted = wanted,
-            Kept = keepJournal ? "journal" : "program",
-        };
     }
 
     // A set_type line naming a type no line before it states, which a later line does, was taken on a type made outside
@@ -368,13 +398,13 @@ internal sealed partial class MarkupReplay
         return where.Address;
     }
 
-    // The type of the data that starts at the address, undefined4 among them, or null where none does.
-    private async Task<string?> DataNameAsync(string address)
+    // The data that starts at the address, undefined4 among it, or null where none does.
+    private async Task<DataItem?> DataAtAsync(string address)
     {
         try
         {
             var data = await _client.GetDataAtAsync(address, ct).ConfigureAwait(false);
-            return data.Defined ? data.DataType : null;
+            return data.Defined ? data : null;
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {

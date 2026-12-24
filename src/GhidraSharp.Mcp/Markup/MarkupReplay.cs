@@ -29,7 +29,7 @@ internal sealed record ReplayRow
     /// <summary>A comment's type, on a comment's row.</summary>
     [JsonPropertyName("slot")] public string? Slot { get; init; }
 
-    /// <summary>What the program holds there.</summary>
+    /// <summary>What the program holds there; on an applied line that replaces it, what stood there before the pass.</summary>
     [JsonPropertyName("current")] public string? Current { get; init; }
 
     /// <summary>What the journal wants there.</summary>
@@ -74,6 +74,7 @@ internal static class ReplayReason
     public const string OtherBase = "other_base";
     public const string UnknownSlot = "unknown_slot";
     public const string EngineRefused = "engine_refused";
+    public const string ValueReplaced = "value_replaced";
 }
 
 /// <summary>
@@ -114,7 +115,9 @@ internal sealed partial class MarkupReplay(
         [InOtherForm] = [],
     };
 
-    private readonly List<ReplayRow> _rows = [];
+    // Null where a row is told once every type is laid, in the place it stands among the others.
+    private readonly List<ReplayRow?> _rows = [];
+    private readonly List<(int At, Func<ReplayRow?> Row)> _toldAfterTheTypes = [];
     // Each type the journal places, spelled as the engine names it where it stands, with the journal line that placed it last.
     private readonly Dictionary<string, int> _journalTypes = fold.Edits
         .Where(edit => edit.Kind == MarkupEntry.SetTypeKind)
@@ -123,6 +126,13 @@ internal sealed partial class MarkupReplay(
     private int _scriptsMentioningChange;
     // The comments at each address, read before any of them is written.
     private readonly Dictionary<string, GhidraComments> _comments = new(StringComparer.Ordinal);
+    // The data each place held before a set_type line of this pass took it, the last line to take it, and what lines of the pass
+    // laid at a place: data none of them laid stood before the pass, and so did a value they laid again (D277).
+    private readonly Dictionary<string, string> _stood = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FoldedEdit> _takenBy = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _laid = new(StringComparer.Ordinal);
+    // By the line that took them last, the values that stood, claimed something and do not stand once every type is laid.
+    private readonly Dictionary<FoldedEdit, List<(string Address, string Type)>> _gone = new(ReferenceEqualityComparer.Instance);
     // What this pass took that no line of the journal holds, for the lines a pass kept leaves.
     private readonly List<DisplacedValue> _displaced = [];
     private int _writes;
@@ -172,14 +182,14 @@ internal sealed partial class MarkupReplay(
         }
         // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
         // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
-        var typesReplayed = !fold.InJournalOrder;
+        var typesReplayed = false;
         foreach (var edit in fold.Edits)
         {
             caller.ThrowIfCancellationRequested();
-            if (!typesReplayed && edit.Kind != MarkupEntry.DefineFunctionKind)
+            if (!typesReplayed && edit.Kind != MarkupEntry.DefineFunctionKind && (fold.InJournalOrder || edit.Kind != MarkupEntry.SetTypeKind))
             {
                 typesReplayed = true;
-                await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
+                await EndTypesAsync().ConfigureAwait(false);
             }
             if (fold.InJournalOrder && edit.Kind == MarkupEntry.SetTypeKind)
             {
@@ -189,12 +199,43 @@ internal sealed partial class MarkupReplay(
         }
         if (!typesReplayed)
         {
-            await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
+            await EndTypesAsync().ConfigureAwait(false);
         }
         foreach (var script in fold.Scripts)
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
+
+        async Task EndTypesAsync()
+        {
+            if (fold.InJournalOrder)
+            {
+                await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
+            }
+            await TellWhatTheTypesReplacedAsync().ConfigureAwait(false);
+        }
+    }
+
+    // Asked once every type is laid: a pass takes data and lays the same again on its way, which replaces nothing (D277).
+    private async Task TellWhatTheTypesReplacedAsync()
+    {
+        foreach (var (at, stood) in _stood.Where(value => !ClaimsNothing(value.Value)))
+        {
+            if ((await DataAtAsync(at).ConfigureAwait(false))?.DataType != stood)
+            {
+                var line = _takenBy[at];
+                if (!_gone.TryGetValue(line, out var values))
+                {
+                    _gone[line] = values = [];
+                }
+                values.Add((at, stood));
+            }
+        }
+        foreach (var (at, row) in _toldAfterTheTypes)
+        {
+            _rows[at] = row();
+        }
+        _rows.RemoveAll(row => row is null);
     }
 
     /// <summary>Whether what the pass wrote is in the program: never of a dry run, nor where <see cref="Unrecorded"/> says why.</summary>
@@ -232,7 +273,9 @@ internal sealed partial class MarkupReplay(
             refused = _counts[Refused],
             other_form = _counts[InOtherForm],
         };
-        var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, rows = _rows })));
+        // The replaced values' rows last, so that the many of a rebuild push no row that asks for something off the first page.
+        var rows = _rows.OfType<ReplayRow>().OrderBy(row => row.Reason == ReplayReason.ValueReplaced).ToList();
+        var digest = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, rows })));
         return (new
         {
             body.format,
@@ -252,7 +295,7 @@ internal sealed partial class MarkupReplay(
             body.other_form,
             baseline,
             report_sha256 = digest,
-            rows = Paginate.Of(_rows, offset, limit),
+            rows = Paginate.Of(rows, offset, limit),
             note = Note(),
             notice,
         }, digest);
@@ -263,6 +306,11 @@ internal sealed partial class MarkupReplay(
         var note = new StringBuilder(Kept
             ? "Written to this JVM: save_program keeps it."
             : "Nothing was written: the buckets say what writing would do.");
+        if (_rows.Count(row => row?.Reason == ReplayReason.ValueReplaced) is > 0 and var replaced)
+        {
+            note.Append(FormattableString.Invariant(
+                $" {replaced} applied lines replace a value that stands: each has a row of reason value_replaced, with that value in current."));
+        }
         if (fold.Scripts.Count > 0)
         {
             note.Append(FormattableString.Invariant(
@@ -429,22 +477,15 @@ internal sealed partial class MarkupReplay(
             return;
         }
         var onDataPastStart = !onCode && turnOfTaken is null && taking.Replaced?.Contains(" at ", StringComparison.Ordinal) == true;
-        var row = onCode || onDataPastStart || standing == Standing.Conflict
-            ? new ReplayRow
-            {
-                Kind = edit.Kind,
-                Outcome = Conflict,
-                Address = edit.Address,
-                Reason = onCode ? ReplayReason.InstructionInRange : onDataPastStart ? ReplayReason.DataInRange : ReplayReason.ValueDiffers,
-                Current = onDataPastStart ? taking.Replaced : current,
-                Wanted = wanted,
-                Kept = keepJournal ? "journal" : "program",
-                Detail = onCode ? $"keeping the journal clears the code from {taking.FirstInstruction}" : null,
-            }
+        var met = onCode || onDataPastStart || standing == Standing.Conflict
+            ? new MetByAType(
+                onCode ? ReplayReason.InstructionInRange : onDataPastStart ? ReplayReason.DataInRange : ReplayReason.ValueDiffers,
+                [.. Items(taking.Taken).Where(item => onDataPastStart || item.Address == edit.Address)],
+                onCode ? $"keeping the journal clears the code from {taking.FirstInstruction}" : null)
             : null;
-        if (row is not null && !keepJournal)
+        if (met is not null && !keepJournal)
         {
-            Count(Conflict, edit, row);
+            Count(Conflict, edit, ConflictRow(edit, met));
             return;
         }
         AppliedDataType applied;
@@ -462,8 +503,64 @@ internal sealed partial class MarkupReplay(
         {
             _displaced.Add(new DisplacedValue(edit, null, applied.Replaced ?? applied.Displaced, spelled));
         }
-        Count(row is null ? Applied : Conflict, edit, row);
+        CountLaid(edit, taking, met);
     }
+
+    // What a set_type line met that is not the journal's to take: why it is a conflict, the data, and the code in words.
+    private sealed record MetByAType(string Reason, IReadOnlyList<(string Address, string Type)> Data, string? Detail);
+
+    private static IEnumerable<(string Address, string Type)> Items(IEnumerable<TakenData> taken) =>
+        taken.Select(item => (AddressForm.Normalize(item.Address)!, item.DataType));
+
+    // Counts a set_type line laid, and keeps what it took for the row that is told once every type is.
+    private void CountLaid(FoldedEdit edit, DataTypePreview? took, MetByAType? met)
+    {
+        foreach (var (at, type) in Items(took?.Taken ?? []))
+        {
+            if (!_laid.TryGetValue(at, out var laid))
+            {
+                _stood.TryAdd(at, type);
+                _takenBy[at] = edit;
+            }
+            else if (_stood.TryGetValue(at, out var stood) && laid == stood)
+            {
+                _takenBy[at] = edit;
+            }
+        }
+        _laid[edit.Address] = TypeName(edit.ResolvedType ?? edit.Wanted!);
+        CountOnceLaid(met is null ? Applied : Conflict, edit.Kind, () => met is not null
+            ? ConflictRow(edit, met)
+            : _gone.TryGetValue(edit, out var gone) ? ReplacedRow(edit, Worded(edit, gone), TypeName(edit.ResolvedType ?? edit.Wanted!)) : null);
+    }
+
+    // Where the journal's value is kept, the line takes the journal's own values in its bytes too, which no other row names (D277).
+    private ReplayRow ConflictRow(FoldedEdit edit, MetByAType met) => new()
+    {
+        Kind = edit.Kind,
+        Outcome = Conflict,
+        Address = edit.Address,
+        Reason = met.Reason,
+        Current = Worded(edit, met.Data.Concat(_gone.GetValueOrDefault(edit, []))) is { Length: > 0 } current ? current : null,
+        Wanted = TypeName(edit.ResolvedType ?? edit.Wanted!),
+        Kept = keepJournal ? "journal" : "program",
+        Detail = met.Detail,
+    };
+
+    // The row of an applied line that replaces a value standing in the program (D277).
+    private static ReplayRow ReplacedRow(FoldedEdit edit, string current, string wanted) => new()
+    {
+        Kind = edit.Kind,
+        Outcome = Applied,
+        Address = edit.Address,
+        Reason = ReplayReason.ValueReplaced,
+        Current = current,
+        Wanted = wanted,
+    };
+
+    // As the engine words what a set_type takes, but every item: the data at the line's own place bare, the rest with where it stands.
+    private static string Worded(FoldedEdit edit, IEnumerable<(string Address, string Type)> data) => string.Join(", ", data.Distinct()
+        .OrderBy(item => MarkupFold.Offset(item.Address))
+        .Select(item => item.Address == edit.Address ? item.Type : $"{item.Type} at {item.Address}"));
 
     private async Task RenameAsync(FoldedEdit edit, string place)
     {
@@ -521,6 +618,8 @@ internal sealed partial class MarkupReplay(
             Count(Conflict, edit, row);
             return;
         }
+        // A name Ghidra computes is no value anyone chose.
+        var replaced = primary.Source == Placeholder ? null : ReplacedRow(edit, primary.Name, wanted);
         try
         {
             await _client.RenameSymbolAtAsync(place, wanted, ct).ConfigureAwait(false);
@@ -542,7 +641,7 @@ internal sealed partial class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.NameDidNotHold, Current = primary.Name, Wanted = wanted });
             return;
         }
-        Count(row is null ? Applied : Conflict, edit, row);
+        Count(row is null ? Applied : Conflict, edit, row ?? replaced);
     }
 
     // define_function keeps no caller's name on a stub that only jumps away, so the name its line holds is one Ghidra computed
@@ -615,7 +714,8 @@ internal sealed partial class MarkupReplay(
                 _displaced.Add(new DisplacedValue(edit, null, current, wanted));
             }
         }
-        Count(standing == Standing.Conflict ? Conflict : Applied, edit, row);
+        var replaced = current.Length == 0 ? null : ReplacedRow(edit, current, wanted) with { Slot = slot.ToString() };
+        Count(standing == Standing.Conflict ? Conflict : Applied, edit, row ?? replaced);
     }
 
     // The comments at one address are read once, before any of them is written: two lines that name one slot in two spellings
@@ -666,7 +766,8 @@ internal sealed partial class MarkupReplay(
                 _displaced.Add(new DisplacedValue(edit, null, match?.Comment, wanted));
             }
         }
-        Count(row is null ? Applied : Conflict, edit, row);
+        var replaced = match is { Comment.Length: > 0 } ? ReplacedRow(edit, match.Comment, wanted) : null;
+        Count(row is null ? Applied : Conflict, edit, row ?? replaced);
     }
 
     private async Task RefuseAsync(RecordedScript script)
@@ -720,6 +821,14 @@ internal sealed partial class MarkupReplay(
         {
             _rows.Add(row);
         }
+    }
+
+    // A line whose row, if it has one, waits for what the types after it leave.
+    private void CountOnceLaid(string bucket, string kind, Func<ReplayRow?> row)
+    {
+        Count(bucket, kind);
+        _toldAfterTheTypes.Add((_rows.Count, row));
+        _rows.Add(null);
     }
 
     // Only a type no name or spelling resolves is unresolved, as one a script made is on a rebuilt program; the engine's
