@@ -6,7 +6,8 @@ namespace Const24.GhidraSharp.Tests.Correctness;
 
 /// <summary>
 /// Code that only jumps away, of which Ghidra makes a stub and a function of what it jumps to: every function a call made is
-/// in its reply and in the journal, on an SH-2 image whose every instruction is written in the test.
+/// in its reply and in the journal, and a name given for the stub is the stub's own, on images whose every instruction is
+/// written here.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
@@ -93,6 +94,22 @@ public sealed class StubFunctionsTests : IEngineGated
             await LinesAsync(bench));
     }
 
+    // Past the image's end there is no memory, and Ghidra makes an external function for what the stub jumps to, which no
+    // count of a program's functions holds.
+    [Fact]
+    public async Task A_stub_that_jumps_out_of_memory_names_no_external_function()
+    {
+        var image = Sh2Image.FingerprintCases();
+        BinaryPrimitives.WriteUInt32BigEndian(image.AsSpan(0x88), 0xA0BA0009);  // bra 0x2200; nop
+        await using var bench = await OpenAsync(image);
+
+        var reply = await DefineAsync(bench, "00002088");
+
+        Assert.Equal("thunk_EXT_FUN_00002200", ToolReply.Field(reply, "name"));
+        Assert.Null(ToolReply.Field(reply, "also_made"));
+        Assert.Equal([("define_function", "2088", "thunk_EXT_FUN_00002200", null)], await LinesAsync(bench));
+    }
+
     [Fact]
     public async Task A_table_tells_every_function_it_made_and_journals_each()
     {
@@ -132,4 +149,119 @@ public sealed class StubFunctionsTests : IEngineGated
 
     private static (object? Created, object? Existing, object? Failed) Counts(object reply) =>
         (ToolReply.Field(reply, "created"), ToolReply.Field(reply, "existing"), ToolReply.Field(reply, "failed"));
+
+    // Ghidra makes a stub without the name it is given, so the name comes by a rename, which a replay applies as any.
+    [Fact]
+    public async Task A_name_given_for_a_stub_is_its_own_and_comes_back_on_a_rebuilt_store()
+    {
+        await using var bench = await OpenAsync();
+
+        var reply = await DefineAsync(bench, Stub, "own");
+
+        Assert.Equal((true, "own", null), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        Assert.Equal([(Target, TargetsName)], AlsoMade(reply));
+        await AnnotationTools.Rename(bench.Sessions, bench.Journal, bench.ProgramId, Target, "calc", Ct);
+        // It reads its target's name no more.
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryAsync(bench, Stub));
+        Assert.Equal(
+            [
+                ("define_function", "2030", ComputedName, null), ("define_function", "2040", TargetsName, "2030"),
+                ("rename", "2030", "own", null), ("rename", "2040", "calc", null),
+            ],
+            await LinesAsync(bench));
+        Assert.Equal(ComputedName, (await bench.EditLinesAsync())[2].Old);
+
+        await bench.RebuildAsync();
+        var first = await bench.ReplayAsync();
+        var second = await bench.ReplayAsync();
+
+        Assert.Equal("applied define_function 2, rename 2", ToolReply.Replayed(first));
+        Assert.Equal("existing define_function 2, rename 2", ToolReply.Replayed(second));
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryAsync(bench, Stub));
+        Assert.Equal(("calc", "USER_DEFINED"), await PrimaryAsync(bench, Target));
+    }
+
+    // There is no name of its own to make the caller's, and Ghidra refuses the rename that would try.
+    [Fact]
+    public async Task A_name_given_that_the_stub_already_reads_is_no_refusal()
+    {
+        await using var bench = await OpenAsync();
+        await DefineAsync(bench, Target, "calc");
+
+        var reply = await DefineAsync(bench, Stub, "calc");
+
+        Assert.Equal((true, "calc", null), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        Assert.Equal(("calc", "DEFAULT"), await PrimaryAsync(bench, Stub));
+        Assert.Equal([("define_function", "2040", "calc", null), ("define_function", "2030", "calc", null)], await LinesAsync(bench));
+    }
+
+    // A label that stood there becomes the thunk's name, so the name after the call is one somebody chose, and not the caller's.
+    [Fact]
+    public async Task A_name_given_for_a_stub_with_a_label_takes_the_labels_place()
+    {
+        await using var bench = await OpenAsync();
+        await bench.WithClientAsync(async c =>
+        {
+            await c.CreateLabelAsync(Stub, "labeled", Ct);
+            return true;
+        });
+
+        var reply = await DefineAsync(bench, Stub, "own");
+
+        Assert.Equal(("own", null), (ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        var symbol = Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Stub, Ct)));
+        Assert.Equal(("own", "USER_DEFINED"), (symbol.Name, symbol.Source));
+        Assert.Equal(
+            [("define_function", "2030", "labeled", null), ("define_function", "2040", TargetsName, "2030"), ("rename", "2030", "own", null)],
+            await LinesAsync(bench));
+        Assert.Equal("labeled", (await bench.EditLinesAsync())[2].Old);
+    }
+
+    // Analysis makes a function of each stub in a library's linkage table, so two are taken out first. One import stands in
+    // its library itself and one in a namespace there, and the stub's name is stored where the import's is.
+    [Fact]
+    public async Task A_name_given_for_a_stub_of_an_import_is_kept_over_a_save_and_a_reopen()
+    {
+        var (image, _) = ElfWithImports.Build();
+        await using var bench = await ToolBench.OpenAsync(image, writable: true, baseAddress: null, language: null);
+        await bench.RunScriptAsync("TakeTheStubsOut", """
+            import ghidra.app.script.GhidraScript;
+
+            public class TakeTheStubsOut extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    removeFunctionAt(toAddr(0x101010));
+                    removeFunctionAt(toAddr(0x101030));
+                }
+            }
+            """);
+        (string Stub, string Own)[] stubs = [("00101010", "own_baz"), ("00101030", "own_plain")];
+
+        foreach (var (stub, own) in stubs)
+        {
+            var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, stub, own, Ct);
+            Assert.Equal((stub, own, null), (ToolReply.Field(reply, "entry"), ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        }
+        Assert.Equal("saved", await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct));
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: false, Ct);
+        await bench.OpenToolAsync();
+
+        foreach (var (stub, own) in stubs)
+        {
+            var symbol = (await bench.ClientCallAsync(c => c.GetSymbolsAtAsync(stub, Ct))).Single(s => s.IsPrimary);
+            Assert.Equal((own, "USER_DEFINED"), (symbol.Name, symbol.Source));
+        }
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        Assert.Equal(
+            [
+                ("define_function", null, "baz"), ("rename", "baz", "own_baz"),
+                ("define_function", null, "plain_import"), ("rename", "plain_import", "own_plain"),
+            ],
+            (await bench.Journal.ReadAsync(lease.Session.StoreKey, Ct)).Where(line => line.IsEdit).Select(line => (line.Kind, line.Old, line.New)));
+    }
+
+    private static async Task<(string Name, string Source)> PrimaryAsync(PlacedBench bench, string address)
+    {
+        var symbol = (await bench.WithClientAsync(c => c.GetSymbolsAtAsync(address, Ct))).Single(s => s.IsPrimary);
+        return (symbol.Name, symbol.Source);
+    }
 }

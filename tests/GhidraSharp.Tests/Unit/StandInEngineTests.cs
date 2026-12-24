@@ -135,6 +135,43 @@ public sealed class StandInEngineTests
         await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
     }
 
+    // Ghidra makes a stub under a name of its own and takes the caller's by a rename after it. No input is known whose name
+    // passes the first screen and is refused there, so the engine is a stand-in.
+    [Fact]
+    public async Task A_name_the_engine_refuses_after_the_function_was_made_is_a_notice()
+    {
+        await using var bench = await Bench.StartAsync(new NamesItsOwnStubs { RenameRefusal = "that name is refused here" });
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+        var programId = (string)ToolReply.Field(opened, "program_id")!;
+
+        var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, programId, "0x1000", "wanted", Ct);
+
+        Assert.Equal((true, "thunk_FUN_00001002"), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "name")));
+        Assert.Equal(
+            "The function was made, but the name wanted was refused (RenameSymbol failed: that name is refused here): it is called thunk_FUN_00001002.",
+            ToolReply.Field(reply, "notice"));
+        var line = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct), line => line.IsEdit);
+        Assert.Equal(("define_function", "1000", "thunk_FUN_00001002"), (line.Kind, line.Address, line.New));
+    }
+
+    // The name stands then, as the reply gives it, and what is missing is the line that says who gave it.
+    [Fact]
+    public async Task A_journal_that_refuses_the_line_of_a_stubs_name_has_the_notice_say_which_line_it_is()
+    {
+        await using var bench = await Bench.StartAsync(new NamesItsOwnStubs());
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+        bench.Journal.RefuseLine = line => line.Kind == "rename" ? new IOException("the disk is full") : null;
+
+        var reply = await AnnotationTools.DefineFunction(
+            bench.Sessions, bench.Journal, (string)ToolReply.Field(opened, "program_id")!, "0x1000", "wanted", Ct);
+
+        Assert.Equal("wanted", ToolReply.Field(reply, "name"));
+        Assert.Equal(
+            "The journal did not take its rename line (the disk is full). The edit is in the program, but markup_history " +
+            "will not list it and replay_markup will not put it back.",
+            ToolReply.Field(reply, "notice"));
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;
@@ -180,6 +217,32 @@ public sealed class StandInEngineTests
             Journal.Dispose();
             await _engine.DisposeAsync();
         }
+    }
+
+    /// <summary>The same engine, but every function is made, a stub under the name Ghidra computes, and a rename is refused where it is told to.</summary>
+    private sealed class NamesItsOwnStubs : StandInEngine
+    {
+        public string RenameRefusal { get; init; } = "";
+
+        public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
+            Task.FromResult(new DefineFunctionReply
+            {
+                Success = true,
+                Entry = "00001000",
+                Name = "thunk_FUN_00001002",
+                Body = { new Protocol.AddressRange { Start = "00001000", End = "00001001" } },
+                InstructionCount = 1,
+            });
+
+        public override Task<RenameSymbolReply> RenameSymbol(RenameSymbolRequest request, ServerCallContext context) =>
+            Task.FromResult(new RenameSymbolReply
+            {
+                Success = RenameRefusal.Length == 0,
+                Error = RenameRefusal,
+                Address = request.Address,
+                NewName = request.NewName,
+                Replaced = "thunk_FUN_00001002",
+            });
     }
 
     /// <summary>An engine with one program, which refuses every function after decoding the code for it.</summary>

@@ -854,6 +854,21 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
         Assert.Equal(("calc", "USER_DEFINED"), await PrimaryNameAsync(bench, JumpTarget));
     }
 
+    // Ghidra makes the stub without the name, and one row of the file named a stub analysis found and not one it made itself.
+    [Fact]
+    public async Task A_name_stated_for_a_stub_the_seed_makes_is_the_name_it_gets()
+    {
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile($"{Stub}\tfunction\town\n")));
+
+        Assert.Equal(2, ToolReply.Field(import, "seeded"));
+        var seeds = ToolReply.Field(import, "seeds")!;
+        Assert.Equal(new Dictionary<string, int> { ["created"] = 1 }, (Dictionary<string, int>)ToolReply.Field(seeds, "function")!);
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryNameAsync(bench, Stub));
+        Assert.Equal(("FUN_00002040", "DEFAULT"), await PrimaryNameAsync(bench, JumpTarget));
+    }
+
     // In FingerprintCases: the stub, a bra and its delay slot, and where it lands.
     private const string Stub = "00002030";
     private const string JumpTarget = "00002040";

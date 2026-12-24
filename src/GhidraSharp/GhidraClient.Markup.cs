@@ -101,7 +101,11 @@ public sealed partial class GhidraClient
     /// Where the function starts. Under a language that keeps its instruction set in an address's low bit (ARM's Thumb),
     /// an odd address is the even one decoded under the set the bit names.
     /// </param>
-    /// <param name="name">Its name; <c>null</c> takes Ghidra's default.</param>
+    /// <param name="name">
+    /// Its name; <c>null</c> takes Ghidra's default. Code that only jumps away does not take it here: Ghidra makes a stub of it
+    /// without the name, <see cref="DefineFunctionOutcome.Name"/> says what the stub is called, and
+    /// <see cref="RenameSymbolAtAsync"/> at its entry gives it the name.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">The call itself failed. An address that cannot take a function is not
     /// an exception: <see cref="DefineFunctionOutcome.Refusal"/> says why.</exception>

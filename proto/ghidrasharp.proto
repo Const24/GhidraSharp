@@ -1590,7 +1590,9 @@ message DefineFunctionRequest {
   // Thumb), an odd address is the even one decoded under the set the bit names; elsewhere it is judged by the
   // language's declared alignment, as any address is.
   string address = 1;
-  string name = 2;     // empty = Ghidra's default name
+  // Empty = Ghidra's default name. Code that only jumps away does not take it: Ghidra makes a stub without the name, and
+  // RenameSymbol at its entry gives it one.
+  string name = 2;
 }
 
 // One field of a struct stated field by field.

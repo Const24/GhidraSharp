@@ -32,7 +32,7 @@ public sealed class NotAFunctionTests
         var session = Session();
 
         var reply = await AnnotationTools.AnswerDefineFunctionAsync(
-            session, journal, new DefineFunctionOutcome { Refusal = "not_a_function", Reason = "Unable to create function at 1000", Body = [] });
+            session, journal, new DefineFunctionOutcome { Refusal = "not_a_function", Reason = "Unable to create function at 1000", Body = [] }, given: null, Ct);
 
         Assert.Equal(false, ToolReply.Field(reply, "defined"));
         Assert.True(session.IsDirty);
@@ -59,7 +59,9 @@ public sealed class NotAFunctionTests
                 Name = "thunk_FUN_00002040",
                 Body = [new AddressRange { Start = "00002030", End = "00002033" }],
                 AlsoMade = [new MadeFunction { Entry = "00002040", Name = "FUN_00002040" }],
-            });
+            },
+            given: null,
+            Ct);
 
         Assert.Equal(true, ToolReply.Field(reply, "defined"));
         Assert.Equal(
@@ -76,7 +78,7 @@ public sealed class NotAFunctionTests
         var session = Session();
 
         var reply = await AnnotationTools.AnswerDefineFunctionAsync(
-            session, journal, new DefineFunctionOutcome { Refusal = "conflict", Reason = "runs over code", Body = [] });
+            session, journal, new DefineFunctionOutcome { Refusal = "conflict", Reason = "runs over code", Body = [] }, given: null, Ct);
 
         Assert.False(session.IsDirty);
         Assert.Null(ToolReply.Field(reply, "notice"));

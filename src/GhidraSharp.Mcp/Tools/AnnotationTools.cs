@@ -94,7 +94,7 @@ public sealed partial class AnnotationTools
         MarkupJournal journal,
         [Description("The program_id to edit.")] string programId,
         [Description("Where the function starts, hex.")] string address,
-        [Description("Its name; omit for Ghidra's default.")] string? name = null,
+        [Description("Its name, on a stub too; omit for Ghidra's default.")] string? name = null,
         CancellationToken ct = default)
     {
         using var lease = await sessions.LeaseAsync(programId, ct).ConfigureAwait(false);
@@ -102,7 +102,7 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
-        return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
+        return await AnswerDefineFunctionAsync(s, journal, outcome, name, turn.Closing).ConfigureAwait(false);
     }
 
     /// <summary>The most rows a list of one reply has; the counts are of every pointer.</summary>
@@ -266,9 +266,11 @@ public sealed partial class AnnotationTools
     /// <summary>Whether a refusal came after decoding, whose code stays in the program (D113).</summary>
     internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
 
-    internal static async Task<object> AnswerDefineFunctionAsync(ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome)
+    internal static async Task<object> AnswerDefineFunctionAsync(
+        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, string? given, CancellationToken ct)
     {
         string? notice = null;
+        var name = outcome.Name;
         if (outcome.Refusal is null)
         {
             s.NoteEdit();
@@ -278,6 +280,12 @@ public sealed partial class AnnotationTools
             {
                 var line = entry == outcome.Entry ? "its line" : $"the line of the function at {entry}";
                 notice = Joined(notice, await RecordAsync(append, EditUnrecorded, line).ConfigureAwait(false));
+            }
+            // Ghidra makes a stub without the name it is given, and takes one once the stub stands (D280).
+            if (given?.Trim() is { Length: > 0 } wanted && wanted != name)
+            {
+                (name, var unnamed) = await RenameMadeAsync(s, journal, outcome, wanted, ct).ConfigureAwait(false);
+                notice = Joined(notice, unnamed);
             }
         }
         else if (DecodedBeforeRefusing(outcome))
@@ -292,7 +300,7 @@ public sealed partial class AnnotationTools
             refusal = outcome.Refusal,
             reason = outcome.Reason,
             entry = outcome.Entry,
-            name = outcome.Name,
+            name,
             body = outcome.Body.Select(r => new { start = r.Start, end = r.End }).ToList(),
             instruction_count = outcome.InstructionCount,
             carved_from = outcome.CarvedFrom,
@@ -302,6 +310,24 @@ public sealed partial class AnnotationTools
                 : outcome.AlsoMade.Select(also => new { entry = also.Entry, name = also.Name }).ToList(),
             notice,
         };
+    }
+
+    // What the function is called afterwards, and what the reply has to say of the name given for it.
+    private static async Task<(string Name, string? Notice)> RenameMadeAsync(
+        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome made, string wanted, CancellationToken ct)
+    {
+        string? replaced;
+        try
+        {
+            replaced = await s.Client.RenameSymbolAtAsync(made.Entry!, wanted, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            return (made.Name!, $"The function was made, but the name {wanted} was refused ({e.Message}): it is called {made.Name}.");
+        }
+        s.NoteEdit();
+        return (wanted, await RecordAsync(
+            () => journal.AppendRenameAsync(s.StoreKey, made.Entry!, replaced, wanted), EditUnrecorded, "its rename line").ConfigureAwait(false));
     }
 
     // One line for the function asked for and one for each Ghidra made with it, which names the stub it came with (D279).
