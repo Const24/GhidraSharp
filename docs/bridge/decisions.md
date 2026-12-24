@@ -1876,7 +1876,7 @@ a java that records how it was started saw the launch folder as its working dire
 
 ## B71 — a start refuses a launch folder that cannot give a JVM a folder and a temp folder of its own
 
-**Proposed (supersedes B70's bullet "Two launches keep B69's shape" and its rule that `tmp` is handed to java only where its
+**Accepted (supersedes B70's bullet "Two launches keep B69's shape" and its rule that `tmp` is handed to java only where its
 path has at most 259 characters, and B55's clause that a folder which holds the jar "need not be writable"; the limit of 258
 characters B55 and B70 give a launch folder falls with them).** B69 gave each JVM a temp folder of its own because Ghidra's
 load deletes every cache file it finds in its temp folder, whichever JVM made it. Under some launch folders a start still
@@ -1891,7 +1891,11 @@ refusal, and named the temp folder in the last alone.
   every system one in which a new folder can be made. It refuses any other before java runs, by the `IOException` of B55,
   which names the folder, what chose it, what is wrong with it and the option that names another.
 - **234 is 259 less 25:** the longest `TMP` java reads whole (B69), less what a JVM's temp folder adds to the launch folder's
-  path, a separator, `jvm-` and 16 hex digits, a separator and `tmp`.
+  path, a separator, `jvm-` and 16 hex digits, a separator and `tmp`. Measured on real Ghidra 12.2 under a launch folder of
+  that length: a server loads, imports and analyzes an image, compiles and runs a script from a copy whose path is past 260
+  characters, reports the JVM's `tmp` as the parent of its temp folder, and leaves the launch folder with the jar alone. With
+  JDK 25 a `TMP` of 260 still names its folder and comes back without the separator `java.io.tmpdir` ends in at every shorter
+  length, and one of 261 falls back to the user's profile: 259 is the longest that keeps the property's form.
 - **The line always names the jar from the JVM's folder,** so what a start measures (B53) is the one line there is, and B69's
   two crash-file options leave: a crash report and a replay file go to the JVM's folder by HotSpot's own default (B70).
 - **A check and a start agree by construction.** `GhidraServer.PrepareLaunchFolder` takes the steps a start takes: the length
@@ -1908,3 +1912,12 @@ refusal, and named the temp folder in the last alone.
   runs, so that nothing absolute is on the line. By their sources Ghidra refuses a temp folder that is not absolute, and the
   JDK keeps the value it started with: the server would have to rewrite the property before Ghidra loads, and one JVM would
   hold two temp folders' names.
+- **What holds it:** `ServerLaunchTests` with a java that records its launch: under 234 characters it runs in the JVM's
+  folder with that folder's `tmp`, 259 characters, as `TMP`, and under 235 the start is refused with the folder, the numbers
+  and the option, and makes nothing; a launch folder that holds the jar and that an access rule keeps from taking a folder
+  is refused, java does not run, and the jar is left alone. `JvmFolderTests` on real Ghidra under the longest launch folder
+  a start takes. `JvmArgsTests` for the one line. Red, each for its cause: the limit raised by one; the start going on where
+  the folder was not made; and the two lines that set `TMP` and `TEMP` out, where Ghidra's temp folder was the suite's. And
+  what a start removes from the launch folder (B69) is held in literal days, six kept and eight removed, red with the week
+  at one day and at thirty; a held folder's files, not its name alone, are looked for after a start, red with the folder
+  read as not held, where the name still stood.

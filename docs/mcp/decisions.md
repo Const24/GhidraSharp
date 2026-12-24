@@ -7179,7 +7179,7 @@ code does.
 
 ## D264 — the `launch` check fails a launch folder a start refuses, and makes no folder itself
 
-**Proposed (supersedes D258).** D258's check made a JVM's folder in the launch folder itself, because the client answered for
+**Accepted (supersedes D258).** D258's check made a JVM's folder in the launch folder itself, because the client answered for
 the jar alone, and read `ok` over the two launches in which java ran in the launch folder. A start now refuses both, and
 `GhidraServer.PrepareLaunchFolder` makes a JVM's folder and removes it ([B71](../bridge/decisions.md)): so the client's answer
 covers the folder, by the public call there was, and what D258 rejected, a new member of the client, is not needed.
@@ -7189,3 +7189,9 @@ covers the folder, by the public call there was, and what D258 rejected, a new m
   `--launch-dir`, which on Windows names the length a start takes. Both `ok` texts for java in the launch folder leave.
 - **The tool decides by no limit of its own.** The remedy's 234 is in its words alone, as the MCP server sees the client's
   public surface only, and a test holds that number to the one a start's refusal gives.
+- **What holds it:** `ServerDiagnosticsTests`, each row compared with a start. A launch folder of 234 characters is `ok` and
+  the start runs java; one of 235 is `failed` in the words of the start's refusal, and the remedy names the length the
+  refusal names. A launch folder that holds the jar and that an access rule keeps from taking a folder is `failed` as the
+  start is refused, the same folder without the rule is `ok`, and each holds the jar alone after the check. Red, each for
+  its cause: the remedy's number left at 258; a check that passes any folder of up to 258 characters; and a
+  `PrepareLaunchFolder` that returns after the jar, where the check read `ok` over a start that was refused.
