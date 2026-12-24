@@ -2063,8 +2063,10 @@ without the name it was given.
   that gives the stub that name leaves the import standing, with an `existing` row and the source `DEFAULT`: red before this,
   the import failing in the words above. One that gives it another is a `named` row, and the name is the stub's: red with every
   function of source `DEFAULT` passed over. A seed that makes the stub gives it the stated name, red with that step out, where
-  the stub reads `thunk_FUN_` and its target's address. No kept test holds the wider `catch`: a recorded run with the check of
-  the source taken out and the `catch` in had the import standing and one `failed` row of reason `name_refused`.
+  the stub reads `thunk_FUN_` and its target's address. On an ELF whose stub has two names, a seed with the second one's is
+  a `created` row, counted in `seeded` with its target as the import gained them, and its refusal is told: red before this,
+  with `seeded` 0. No kept test holds the wider `catch`: a recorded run with the check of the source taken out and the
+  `catch` in had the import standing and one `failed` row of reason `name_refused`.
 
 ## B77 — the server names each function a definition made beside the one asked for
 
@@ -2092,7 +2094,8 @@ no stub (`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`)
   the second names the two others in the chain's order, red with the walk stopped after one link; a stub of a function that
   stood names none, red with the bound by the count taken out; and a stub that jumps out of memory, for which Ghidra makes an
   external function, names none, red with the check for one taken out. `PointedFunctionsIntegrationTests` has a Thumb stub
-  whose target comes back Thumb on a rebuilt store by the bit alone, as ARM code without it. The service tests and
+  whose target comes back Thumb on a rebuilt store by the bit alone, as ARM code without it, and a stub in each set of code
+  in the other, whose lines have each function's own bit: red with the stub's on its target's line. The service tests and
   `MappingContractTests` hold the mapping on both replies, red with a mapper's line out. No test holds the check for a loader's
   placeholder: on the ELF image of the tests, a stub whose import's placeholder and external function had been taken out was no
   thunk to Ghidra.

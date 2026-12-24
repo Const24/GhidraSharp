@@ -7621,8 +7621,10 @@ journal had no line for the target. A field report.
   `made_with_stub`: red with the server answering none, with its walk stopped after one link and with the table's lists
   dropped in the tool; a stub of a function that stood names none and has one line. `ImportPlanIntegrationTests` holds
   `import.seeded`, three for one seed, and the rows of `also_made`, red with the count of `created` rows alone;
-  `PointedFunctionsReplyTests` the cut and its total, red with the list given whole; `PointedFunctionsIntegrationTests` the bit
-  on the target's own line, without which a rebuilt store has ARM code there; `MarkupJournalTests` that a line without a stub
+  `PointedFunctionsReplyTests` the cut and its total, red with the list given whole, and `StandInEngineTests` that an import of
+  a thousand stubs answers within what a host shows whole, red alike; `PointedFunctionsIntegrationTests` the bit on the target's
+  own line, without which a rebuilt store has ARM code there, and the bit of the function and not of its stub, where the two
+  differ; `MarkupJournalTests` that a line without a stub
   has no such field, red with the field on every line; and `NotAFunctionTests` that a line the journal refuses is told by its
   function's address.
   - For the replay, `StubFunctionsTests` defines the stub of the stub and rebuilds the store: a dry and a wet pass count its three
@@ -7667,5 +7669,5 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
   the stub reads already is no refusal and has no `rename` line, red with the comparison out, where Ghidra's refusal is in the
   notice. A label on the stub gives way to the name, red with the rename made only over a name behind `thunk_`. Two stubs of
   imports, one import in its library and one in a namespace there, have their names after a save and a reopen, red with the
-  rename out. `StandInEngineTests` holds the notice of a refused name on an engine that refuses it, as no input is known that
-  brings Ghidra to that, red with the `catch` out.
+  rename out. The notice of a refused name is held on Ghidra, at a stub with two labels given the second one's name, and in
+  `StandInEngineTests` on an engine that refuses any name, both red with the `catch` out.
