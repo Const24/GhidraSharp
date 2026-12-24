@@ -788,7 +788,6 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal(1, Count(report, MarkupTransfer.Existing, "comment"));
     }
 
-    // Only the address an instruction starts at has an nth instruction to go to.
     private static List<string> MatchedRows(object report) =>
         [.. Rows(report).Where(r => r.Outcome == MarkupTransfer.Matched).Select(r => $"{r.Kind} {r.Function} {r.Source}>{r.Target}")];
 
@@ -893,6 +892,7 @@ public sealed class MarkupTransferTests : IDisposable
         Assert.Equal((20, true, 20), (few.Items.Count, few.HasMore, few.NextOffset));
     }
 
+    // Only the address an instruction starts at has an nth instruction to go to.
     [Fact]
     public async Task A_comment_inside_an_instruction_is_unmapped_and_one_outside_every_function_is_counted()
     {
