@@ -1915,12 +1915,16 @@ refusal, and named the temp folder in the last alone.
 - **What holds it:** `ServerLaunchTests` with a java that records its launch: under 234 characters it runs in the JVM's
   folder with that folder's `tmp`, 259 characters, as `TMP`, and under 235 the start is refused with the folder, the numbers
   and the option, and makes nothing; a launch folder that holds the jar and that an access rule keeps from taking a folder
-  is refused, java does not run, and the jar is left alone. `JvmFolderTests` on real Ghidra under the longest launch folder
-  a start takes. `JvmArgsTests` for the one line. Red, each for its cause: the limit raised by one; the start going on where
-  the folder was not made; and the two lines that set `TMP` and `TEMP` out, where Ghidra's temp folder was the suite's. And
-  what a start removes from the launch folder (B69) is held in literal days, six kept and eight removed, red with the week
-  at one day and at thirty; a held folder's files, not its name alone, are looked for after a start, red with the folder
-  read as not held, where the name still stood.
+  is refused, java does not run, and the jar is left alone. A launch folder named with a separator at its end is the same
+  folder: of 234 characters it runs java, and of 235 it is refused with that length. And where the JVM's folder is made and
+  its lock file or its `tmp` is refused, the start is refused before java runs, and the jar is alone there after a check of
+  the folder and after the start. `JvmFolderTests` on real Ghidra under the longest launch folder a start takes.
+  `JvmArgsTests` for the one line. Red, each for its cause: the limit raised by one; the start going on where the folder was
+  not made; the ending separator counted, where the folder of 234 was refused; the half-made folder not removed, where a
+  check left it beside the jar; and the two lines that set `TMP` and `TEMP` out, where Ghidra's temp folder was the suite's.
+  And what a start removes from the launch folder (B69) is held in literal days, six kept and eight removed, red with the
+  week at one day and at thirty; a held folder's files, not its name alone, are looked for after a start, red with the
+  folder read as not held, where the name still stood.
 
 ## B72 — the server makes the two folders of Ghidra's file cache as Ghidra loads
 
