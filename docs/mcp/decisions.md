@@ -7599,3 +7599,29 @@ journal had no line for the target. A field report.
   row in `markup_history`, and its return where the stub's line does not bring it.
 - **Known limit: a replay of a line written before the field makes a stub's target with no word of it.** The function comes
   back as it did.
+
+## D280 — a name given for a stub is the stub's, by a rename in the same call
+
+**Proposed (leaves D261 as it is).** `define_function` takes a name, and at code that only jumps away the name was lost: Ghidra
+looks for a thunk before it makes a function, and makes the thunk without the name it was given (D261). The reply's `name` was
+the one Ghidra computes, or that of a label which stood there, and nothing said that the caller's was gone. A field report.
+
+- **Where a name was given and the function reads another once it is made, the tool renames it** at its entry, in the same turn
+  of the write lock, and the reply's `name` is the caller's. The journal has the `define_function` line with the name that
+  stood, the lines of what was made with the stub (D279), and then a `rename` line as `rename` writes one, whose `old` is the
+  name that stood. A replay applies a `rename` line on a stub already, so neither the journal's form nor the replay changes, and
+  a `define_function` line on a stub still never holds a caller's name.
+- **Where the stub reads the given name already, as its target's, nothing is renamed:** there is no name of its own to pin, and
+  Ghidra refuses the pin (D261).
+- **A refused rename leaves the function made and journaled,** and `notice` says that the name was refused, in the engine's
+  words, and what the function is called.
+- **A stub of an import takes a name too,** and keeps it over a save.
+- **An import's seed does the same in the server** (B76 in [`docs/bridge/decisions.md`](../bridge/decisions.md)), where no
+  journal and no replay stand between.
+- **Rejected: the rename in the server's `DefineFunction`.** A replay hands that call the name its line holds, and on a stub
+  that is one Ghidra computed when the line was written: pinned, it would be the stub's own for good, the defect D261 closed. So
+  a caller of the client library names a stub by `RenameSymbolAtAsync`, which `DefineFunctionAsync` says.
+- **Rejected: a notice that the name was not kept.** It would send the caller to make the one call the tool can make itself, and
+  to say why, it would have to name the stub's target, which no reply gives where that function stood before.
+- **What it costs:** two lines for one call, and a stub that no longer follows its target's name, which is what a name of its
+  own means.
