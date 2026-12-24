@@ -182,7 +182,8 @@ public sealed class CodeTools
         "Function detail by name or address: 'summary' for the prototype and size, 'full' to also include parameters, " +
         "locals, callers and decompiled C (decompile false leaves the C out, and the decompiler is not run), 'calls' " +
         "for what its code calls, the data it refers to, with names, types " +
-        "and values, and the constants in its operands, without decompiling. size counts the addresses its body " +
+        "and values, and the constants in its operands, without decompiling. code_unit on a callee says that no " +
+        "instruction starts there: data or undefined bytes, a target read out of a table and not code. size counts the addresses its body " +
         "holds, which can lie in several runs. " +
         "An address no function holds is refused with what is there: an instruction, defined data, undefined bytes " +
         "or no memory. When the decompiler fails, 'full' still returns the rest, with " +
@@ -252,6 +253,11 @@ public sealed class CodeTools
         {
             names[to] = await PrimaryNameAsync(client, to, ct).ConfigureAwait(false);
         }
+        var units = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var to in calls.Select(t => t.To).Where(names.ContainsKey))
+        {
+            units[to] = await CodeUnitOfCalleeAsync(client, to, ct).ConfigureAwait(false);
+        }
         var items = new Dictionary<string, DataItem?>(StringComparer.Ordinal);
         foreach (var to in reads.Select(t => t.To).Where(names.ContainsKey))
         {
@@ -264,7 +270,13 @@ public sealed class CodeTools
             entry = fd.EntryPoint,
             signature = fd.Signature,
             size = fd.Size,
-            calls = calls.Select(t => new { to = t.To, name = names.GetValueOrDefault(t.To), from = t.From }).ToList(),
+            calls = calls.Select(t => new
+            {
+                to = t.To,
+                name = names.GetValueOrDefault(t.To),
+                code_unit = units.GetValueOrDefault(t.To),
+                from = t.From,
+            }).ToList(),
             data = reads.Select(t =>
             {
                 var item = items.GetValueOrDefault(t.To);
@@ -288,7 +300,7 @@ public sealed class CodeTools
             calls_into_no_function_samples = GraphTools.Samples(gaps.CallsIntoNoFunctionSamples),
             notice = places.Count > NamedPlacesAtMost
                 ? $"it calls or refers to {places.Count} places, and the first {NamedPlacesAtMost} are named: the rest " +
-                  "have no name, data_type or value here, which function and data_at give for each."
+                  "have no name, code_unit, data_type or value here, which function and data_at give for each."
                 : null,
             scope = CallsScope,
         };
@@ -309,6 +321,30 @@ public sealed class CodeTools
         catch (GhidraException)
         {
             // A place the server cannot read as an address, such as a register: unnamed, not the whole reply lost.
+            return null;
+        }
+    }
+
+    // Ghidra keeps the name EXTERNAL for the block its loaders make for imports, and what a call reaches there is one.
+    private const string ImportsBlock = "EXTERNAL";
+
+    /// <summary>
+    /// What a callee holds where no instruction is, <c>data</c> or <c>undefined</c>. Null for code, an import and an address
+    /// off the map, and for a place the server cannot describe, which loses this one field and not the reply (D274).
+    /// </summary>
+    internal static async Task<string?> CodeUnitOfCalleeAsync(GhidraClient client, string address, CancellationToken ct)
+    {
+        if (address.StartsWith("EXTERNAL:", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        try
+        {
+            var at = await client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
+            return at is { MemoryBlock: not (null or ImportsBlock), CodeUnit: "data" or "undefined" } ? at.CodeUnit : null;
+        }
+        catch (GhidraException)
+        {
             return null;
         }
     }

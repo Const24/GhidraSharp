@@ -958,6 +958,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **`function` takes `detail` `calls`:** what the code calls, the data it refers to, with names, types and values, so a string
   reads as its text, and the constants in its operands, without decompiling. An import a jump through its slot reaches is
   among the calls. The first 100 places are named. ([D108, D272](docs/mcp/decisions.md))
+- **`function`'s `calls` and `call_graph` say which callee holds no instruction.** `code_unit` on a row of `calls` and of a
+  search's `path`, and `to_code_unit` on an edge's row, is `data` or `undefined` where no instruction starts at the callee, as
+  where Ghidra read a call's target out of a table and it is not code; on any other row it is left out.
+  ([D274](docs/mcp/decisions.md))
 - **`listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`,** and its notice says what is at
   the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row gives in
   `stack_variables` each place in the stack frame its operands refer to: `frame_offset`, and the `name` and `storage` of the
@@ -1430,10 +1434,8 @@ below says what an older server answers, it is one that reports this client's wi
   and Ghidra makes a function of its target as well; neither the reply nor the journal names the second, and
   `define_pointed_functions` counts one less than were made. A replay makes both again. A name given with the call
   is not applied to such a stub: `rename` it after.
-- **A call through a table that analysis resolved into data counts as resolved.** `function` lists the computed
-  target among its `calls` with `unresolved_call_sites` 0; `call_graph` has an edge to it where a function starts
-  there, and `calls_into_no_function` counts the call where none does. Two builds of the same code can differ
-  there, which `transfer_markup` then reports as `shape_differs`.
+- **A call through a table that analysis resolved into data counts as resolved:** `unresolved_call_sites` leaves it
+  out. Two builds of the same code can differ there, which `transfer_markup` then reports as `shape_differs`.
 
 ## 0.7.0 — 2026-08-04
 

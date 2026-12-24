@@ -62,6 +62,9 @@ internal sealed class CallEdges
         return new CallEdges(callees, callers);
     }
 
+    /// <summary>Whether any edge leads on from this function, which says that it has code.</summary>
+    internal bool LeadOnFrom(string entry) => _callees.ContainsKey(entry);
+
     internal CallWalk Callees(CallNode root, int depth) => Run(root, depth, _callees, e => e.To, target: null);
 
     internal CallWalk Callers(CallNode root, int depth) => Run(root, depth, _callers, e => e.From, target: null);

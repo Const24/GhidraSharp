@@ -316,7 +316,8 @@ journal kept it, states nothing. To give such a binary its placement back, appen
 calls with no known target, and `calls_into_no_function`, their calls to a known address where no function starts, with the lowest
 call sites in `calls_into_no_function_samples`. Such a call is on record and is no edge until `define_function` makes its target a
 function, so read the three before believing an empty walk or an empty callers list. They count what is known to be missing, and
-zero does not mean complete. `survey_program` answers `calls_into_no_function` for the whole program and
+zero does not mean complete. Nor does a call with a target on record always reach code: a callee with `code_unit`, or `to_code_unit` on an
+edge's row, holds `data` or `undefined` bytes and no instruction, as a target Ghidra read out of a table can (D274). `survey_program` answers `calls_into_no_function` for the whole program and
 `unresolved_computed_jumps`: each jump may hide code behind it, and on a raw image a writable block is the first suspect. Each
 count comes with its lowest ten addresses, in `calls_into_no_function_samples` and `unresolved_computed_jump_samples`, and
 `flow_gaps` lists the instructions behind six of the counts, by kind and over a range, each with the function holding it as

@@ -243,6 +243,31 @@ public sealed class CallGraphRepliesTests : IEngineGated
         Assert.Equal([ReturnsOne, ReturnsTwo], refused.Entries);
     }
 
+    // Ghidra makes a function where a call it resolved goes, whatever is there, so an edge to a word of data read as one to
+    // code, and unresolved_call_sites, rightly 0, told nothing of it.
+    [Fact]
+    public async Task A_call_resolved_into_data_names_what_its_callee_holds()
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctionsAndTwoComputedCalls(), writable: true);
+        await bench.RunScriptAsync("CallIntoData", CallIntoData);
+
+        var down = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "down", depth: 2, ct: Ct);
+
+        Assert.Equal(
+            [$"{LoadsFirstGlobal} ", $"{LoadsSecondGlobal} ", $"{ReturnsOne} ", $"{ReturnsTwo} ", $"{HeldData} data", $"{HeldNothing} undefined"],
+            Items(down).Select(row => $"{ToolReply.Field(row, "to_entry")} {ToolReply.Field(row, "to_code_unit")}"));
+        Assert.Equal(0, ToolReply.Field(down, "unresolved_call_sites"));
+
+        var up = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, HeldData, "up", ct: Ct);
+        Assert.Equal("data", ToolReply.Field(Assert.Single(Items(up)), "to_code_unit"));
+
+        // And on the last row of a search that ends there, the only one with no call out of it.
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: HeldData, ct: Ct);
+        Assert.Equal(
+            [$"{Entry} ", $"{ReturnsTwo} ", $"{HeldData} data"],
+            ((IEnumerable<object>)ToolReply.Field(path, "path")!).Select(step => $"{ToolReply.Field(step, "entry")} {ToolReply.Field(step, "code_unit")}"));
+    }
+
     private const string DirectCall = "UNCONDITIONAL_CALL";
 
     private static string AddressPlus(string address, int offset) =>

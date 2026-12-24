@@ -390,6 +390,68 @@ public sealed class CodeToolsTests
         Assert.Equal(CodeTools.NamedPlacesAtMost, ManyCalleesFake.SymbolLookups);
         Assert.Contains($"{ManyCalleesFake.Callees} places", (string)ToolReply.Field(reply, "notice")!, StringComparison.Ordinal);
     }
+
+    // A place the server cannot read as an address loses the one field, as it does its name, and not the reply.
+    [Fact]
+    public async Task A_callee_nothing_is_known_of_has_no_code_unit()
+    {
+        await using var server = await FakeServer.StartAsync<HalfDescribedFake>();
+
+        var function = await CodeTools.CallsOf(server.Client, HalfDescribedFake.Caller, Ct);
+        Assert.Equal(
+            [$"{HalfDescribedFake.Described} data", $"{HalfDescribedFake.Undescribed} "],
+            ((IEnumerable<object>)ToolReply.Field(function, "calls")!).Select(row => $"{ToolReply.Field(row, "to")} {ToolReply.Field(row, "code_unit")}"));
+
+        var graph = await GraphTools.CallGraphOf(server.Client, HalfDescribedFake.Caller, "down", depth: null, target: null, offset: 0, limit: 100, Ct);
+        Assert.Equal(
+            [$"{HalfDescribedFake.Described} data", $"{HalfDescribedFake.Undescribed} "],
+            ToolReply.Items(graph).Select(row => $"{ToolReply.Field(row, "to_entry")} {ToolReply.Field(row, "to_code_unit")}"));
+    }
+}
+
+/// <summary>A function with two calls into data, where the server can say of one place alone what is there.</summary>
+internal sealed class HalfDescribedFake : CurrentWireFake
+{
+    public const string Caller = "00001000";
+    public const string Described = "00002000";
+    public const string Undescribed = "00003000";
+
+    public override Task<FlowGapsReply> GetFlowGaps(FlowGapsRequest request, ServerCallContext context) =>
+        Task.FromResult(new FlowGapsReply { Success = true });
+
+    public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+        Task.FromResult(new FunctionDetailReply { Success = true, Function = new Protocol.FunctionDetail { Name = "fn", EntryAddress = Caller } });
+
+    public override Task<ReferencesReply> GetFunctionReferences(ReferencesRequest request, ServerCallContext context) =>
+        Task.FromResult(new ReferencesReply
+        {
+            Success = true,
+            References =
+            {
+                new Reference { FromAddress = Caller, ToAddress = Described, ReferenceType = "COMPUTED_CALL", IsCall = true },
+                new Reference { FromAddress = "00001002", ToAddress = Undescribed, ReferenceType = "COMPUTED_CALL", IsCall = true },
+            },
+        });
+
+    public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new InstructionsReply { Success = true });
+
+    public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+        Task.FromResult(new ListFunctionsReply
+        {
+            Success = true,
+            Functions =
+            {
+                new FunctionInfo { Name = "fn", EntryAddress = Caller, Calls = { "a", "b" }, CallEntries = { Described, Undescribed } },
+                new FunctionInfo { Name = "a", EntryAddress = Described },
+                new FunctionInfo { Name = "b", EntryAddress = Undescribed },
+            },
+        });
+
+    public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+        Task.FromResult(request.Address == Described
+            ? new DescribeAddressReply { Success = true, Address = Described, MemoryBlock = ".text", CodeUnit = "data", CodeUnitStart = Described }
+            : new DescribeAddressReply { Success = false, Error = "bad address" });
 }
 
 /// <summary>A function that calls more places than <c>calls</c> names, each by its own address.</summary>

@@ -44,6 +44,8 @@ public sealed partial class GraphTools
         "function, which have no caller to show, unresolved_call_sites counts their calls with no known target, and " +
         "calls_into_no_function counts their calls to a known address where no function starts, with the lowest call " +
         "sites: such a call is no edge until define_function makes its target one, and flow_gaps lists every one. " +
+        "code_unit on a callee, to_code_unit on an edge's row, says that no instruction starts there: data or undefined bytes, a target " +
+        "read out of a table and not code. " +
         "They are counts of what is known to be missing, and zero does not mean the graph is complete.")]
     public static async Task<object> CallGraph(
         SessionManager sessions,
@@ -112,6 +114,8 @@ public sealed partial class GraphTools
                 why = "not_disassembled";
             }
             var searched = await GapsAroundAsync(client, search, root, ct).ConfigureAwait(false);
+            var route = search.Route ?? [];
+            var held = await UnitsOfCalleesAsync(client, edges, route, ct).ConfigureAwait(false);
             return new
             {
                 direction,
@@ -125,7 +129,7 @@ public sealed partial class GraphTools
                     _ => "unknown",
                 },
                 stopped_by = why,
-                path = (search.Route ?? []).Select(Row).ToList(),
+                path = route.Select(node => new { name = node.Name, entry = node.Entry, code_unit = held.GetValueOrDefault(node.Entry) }).ToList(),
                 explored = new
                 {
                     nodes = search.NodesSeen,
@@ -146,14 +150,15 @@ public sealed partial class GraphTools
         var stoppedBy = direction == "down"
             ? await WhyTheWalkEndedAsync(client, walk, root, defined, ct).ConfigureAwait(false)
             : walk.StoppedBy;
-        var page = Paginate.Of(walk.Edges.Select(EdgeRow).ToList(), offset, limit);
+        var page = Paginate.Of(walk.Edges, offset, limit);
+        var units = await UnitsOfCalleesAsync(client, edges, page.Items.Select(row => row.Edge.To), ct).ConfigureAwait(false);
         var gaps = await GapsAroundAsync(client, walk, root, ct).ConfigureAwait(false);
         return new
         {
             direction,
             depth = limitDepth,
             root = Row(root),
-            items = page.Items,
+            items = page.Items.Select(row => EdgeRow(row, units)).ToList(),
             offset = page.Offset,
             limit = page.Limit,
             total = page.Total,
@@ -176,13 +181,26 @@ public sealed partial class GraphTools
 
     private static object Row(CallNode node) => new { name = node.Name, entry = node.Entry };
 
+    // A call a function that no edge leads on from: one with a call out of it has code (D274).
+    private static async Task<Dictionary<string, string?>> UnitsOfCalleesAsync(
+        GhidraClient client, CallEdges edges, IEnumerable<CallNode> callees, CancellationToken ct)
+    {
+        var units = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var entry in callees.Select(c => c.Entry).Where(e => !edges.LeadOnFrom(e)).Distinct(StringComparer.Ordinal))
+        {
+            units[entry] = await CodeTools.CodeUnitOfCalleeAsync(client, entry, ct).ConfigureAwait(false);
+        }
+        return units;
+    }
+
     // Null, which the transport drops, wherever there is nothing to say: most rows are plain calls.
-    private static object EdgeRow(WalkedEdge row) => new
+    private static object EdgeRow(WalkedEdge row, Dictionary<string, string?> units) => new
     {
         from = row.Edge.From.Name,
         from_entry = row.Edge.From.Entry,
         to = row.Edge.To.Name,
         to_entry = row.Edge.To.Entry,
+        to_code_unit = units.GetValueOrDefault(row.Edge.To.Entry),
         level = row.Level,
         thunk = row.Edge.IsThunk ? true : (bool?)null,
         edges_past_depth = row.EdgesPastDepth > 0 ? row.EdgesPastDepth : (int?)null,
@@ -245,7 +263,8 @@ public sealed partial class GraphTools
             $"no call into a function is recorded out of this function, and {gaps.CallsIntoNoFunction} of its calls go to an address " +
             $"where no function starts, the first from {gaps.CallsIntoNoFunctionSamples[0]}: each is on record and no edge. function " +
             "with detail 'calls' lists them, and flow_gaps names the function whose body holds a target, when one does: " +
-            "define_function at a target makes its edge, and splits that function where the target lies inside one.",
+            "define_function at a target makes its edge, and splits that function where the target lies inside one; a target that holds " +
+            "data makes no function.",
         _ => CalleesScope,
     };
 

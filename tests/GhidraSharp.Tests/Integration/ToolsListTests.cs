@@ -427,6 +427,21 @@ public sealed class ToolsListTests
             StringComparison.Ordinal);
     }
 
+    // A field on a row alone tells a reader nothing of why it is there (D274).
+    [Theory]
+    [InlineData("function")]
+    [InlineData("call_graph")]
+    public async Task What_a_callee_with_no_instruction_carries_is_in_the_description(string tool)
+    {
+        var description = (await ToolsAsync()).Single(t => t.Name == tool).Description;
+
+        Assert.Contains("code_unit on a callee", description, StringComparison.Ordinal);
+        Assert.Contains(
+            "says that no instruction starts there: data or undefined bytes, a target read out of a table and not code",
+            description,
+            StringComparison.Ordinal);
+    }
+
     // Every other test of these options calls the C# method, which a parameter the SDK left out of the schema still
     // reaches, while a client knows only what tools/list says (D166, D167, D171).
     [Theory]

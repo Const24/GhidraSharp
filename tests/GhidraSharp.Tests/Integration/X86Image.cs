@@ -36,6 +36,40 @@ internal static class X86Image
         return image;
     }
 
+    internal const string HeldData = "00401900";
+    internal const string HeldNothing = "00401a00";
+
+    // Its last leaf makes two computed calls. A script then resolves both, makes a function at each target, as analysis does
+    // with one it read out of a table, and defines a dword at one of them.
+    internal static byte[] FiveFunctionsAndTwoComputedCalls()
+    {
+        var image = FiveFunctions();
+        new byte[] { 0xFF, 0xD0, 0xFF, 0xD1, 0xC3 }.CopyTo(image, 0x50);   // CALL EAX; CALL ECX; RET
+        return image;
+    }
+
+    internal const string CallIntoData = """
+        import ghidra.app.script.GhidraScript;
+        import ghidra.program.model.address.AddressSet;
+        import ghidra.program.model.symbol.RefType;
+        import ghidra.program.model.symbol.SourceType;
+
+        public class CallIntoData extends GhidraScript {
+            @Override protected void run() throws Exception {
+                long[][] calls = { { 0x401050L, 0x401900L }, { 0x401052L, 0x401a00L } };
+                for (long[] call : calls) {
+                    var target = toAddr(call[1]);
+                    currentProgram.getReferenceManager().addMemoryReference(
+                        toAddr(call[0]), target, RefType.COMPUTED_CALL, SourceType.ANALYSIS, 0);
+                    currentProgram.getFunctionManager().createFunction(
+                        "at_" + target, target, new AddressSet(target), SourceType.USER_DEFINED);
+                }
+                // After its function: Ghidra makes none on data that is defined already.
+                createDWord(toAddr(0x401900L));
+            }
+        }
+        """;
+
     // In one namespace Ghidra refuses a duplicate, so the second moves into its own, which is also how a
     // real program gets one: C++ methods and thunks.
     internal const string ShareAName = """

@@ -196,5 +196,59 @@ public sealed class FunctionRepliesTests : IEngineGated
         Assert.False(reply.TryGetProperty("decompilation", out _));
     }
 
+    [Fact]
+    public async Task Function_calls_says_which_callee_holds_no_instruction()
+    {
+        await using var bench = await ToolBench.OpenAsync(FiveFunctionsAndTwoComputedCalls(), writable: true);
+        await bench.RunScriptAsync("CallIntoData", CallIntoData);
+
+        var entry = await CodeTools.Function(bench.Sessions, bench.ProgramId, Entry, "calls", ct: Ct);
+        Assert.Equal([$"{LoadsFirstGlobal} ", $"{LoadsSecondGlobal} ", $"{ReturnsOne} ", $"{ReturnsTwo} "], CalleesOf(entry));
+
+        var made = await CodeTools.Function(bench.Sessions, bench.ProgramId, ReturnsTwo, "calls", ct: Ct);
+        Assert.Equal([$"{HeldData} data", $"{HeldNothing} undefined"], CalleesOf(made));
+        Assert.Equal((0, 0), (ToolReply.Field(made, "unresolved_call_sites"), ToolReply.Field(made, "calls_into_no_function")));
+
+        // With no function there the calls are the same, each on record and into no function.
+        await bench.RunScriptAsync("RemoveBoth", $$"""
+            import ghidra.app.script.GhidraScript;
+
+            public class RemoveBoth extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    removeFunctionAt(toAddr("{{HeldData}}"));
+                    removeFunctionAt(toAddr("{{HeldNothing}}"));
+                }
+            }
+            """);
+        var none = await CodeTools.Function(bench.Sessions, bench.ProgramId, ReturnsTwo, "calls", ct: Ct);
+        Assert.Equal([$"{HeldData} data", $"{HeldNothing} undefined"], CalleesOf(none));
+        Assert.Equal((0, 2), (ToolReply.Field(none, "unresolved_call_sites"), ToolReply.Field(none, "calls_into_no_function")));
+
+        // The walk that is empty for it named define_function as the way on, which the data refuses.
+        var walk = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, ReturnsTwo, "down", ct: Ct);
+        Assert.EndsWith("a target that holds data makes no function.", (string)ToolReply.Field(walk, "notice")!, StringComparison.Ordinal);
+        var refused = await bench.ClientCallAsync(c => c.DefineFunctionAsync(HeldData, ct: Ct));
+        Assert.Equal("defined_data", refused.Refusal);
+    }
+
+    // An ELF's stub jumps to the placeholder the loader made for the import, whose bytes nothing defines, and that is no
+    // target read out of a table.
+    [Fact]
+    public async Task An_imports_placeholder_among_the_calls_has_no_code_unit()
+    {
+        await using var bench = await ToolBench.OpenAsync(ElfWithImports.Build().Image, writable: false, baseAddress: null, language: null);
+        var (_, _, placeholder) = await bench.FunctionShapesAsync();
+
+        var calls = await Task.WhenAll((await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct)))
+            .Where(f => f.IsThunk)
+            .Select(async stub => CalleesOf(await CodeTools.Function(bench.Sessions, bench.ProgramId, stub.EntryPoint, "calls", ct: Ct))));
+
+        Assert.Contains($"{placeholder} ", calls.SelectMany(c => c));
+        Assert.All(calls.SelectMany(c => c), callee => Assert.EndsWith(" ", callee, StringComparison.Ordinal));
+    }
+
+    private static List<string> CalleesOf(object function) =>
+        [.. ((IEnumerable<object>)ToolReply.Field(function, "calls")!).Select(call => $"{ToolReply.Field(call, "to")} {ToolReply.Field(call, "code_unit")}")];
+
     private static List<string> Strings(JsonElement array) => [.. array.EnumerateArray().Select(e => e.GetString()!)];
 }

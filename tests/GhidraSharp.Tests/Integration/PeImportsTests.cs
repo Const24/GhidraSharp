@@ -241,5 +241,24 @@ public sealed class PeImportsTests : IEngineGated
         Assert.Contains(slot, matches.Select(row => (string)Field(row, "call_site")!));
     }
 
+    // The shape as Ghidra makes it, with no script: it reads the pointer, and makes a function of the text it leads to.
+    [Fact]
+    public async Task A_call_through_a_table_that_holds_the_address_of_a_string_is_told_as_one_to_data()
+    {
+        await using var bench = await OpenAsync();
+
+        var function = await CodeTools.Function(bench.Sessions, bench.ProgramId, PeWithImports.CallsThroughTheTable, "calls", ct: Ct);
+        var call = Assert.Single(CallsOf(function));
+        Assert.Equal((PeWithImports.TheString, "data"), (Field(call, "to"), Field(call, "code_unit")));
+        Assert.Equal(0, Field(function, "unresolved_call_sites"));
+
+        var edge = Assert.Single(Items(await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, PeWithImports.CallsThroughTheTable, "down", ct: Ct)));
+        Assert.Equal((PeWithImports.TheString, "data"), (Field(edge, "to_entry"), Field(edge, "to_code_unit")));
+
+        // An import is no such target, called or jumped to.
+        var jump = CallsOf(await CodeTools.Function(bench.Sessions, bench.ProgramId, PeWithImports.JumpsThroughTheSlot, "calls", ct: Ct));
+        Assert.All(jump, row => Assert.Null(Field(row, "code_unit")));
+    }
+
     private static List<object> CallsOf(object function) => [.. (IEnumerable<object>)Field(function, "calls")!];
 }
