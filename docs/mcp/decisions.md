@@ -7215,6 +7215,26 @@ a home where no Ghidra ran.
 - **What holds it:** `GhidraCacheFoldersTests`, as B72 has it, each test on a home given nothing, and `SuiteTempTests`,
   whose JVM keeps Ghidra's cache in the suite's home as before.
 
+## D266 — `survey_program` counts the decoded instructions no function holds, by run, and says they are a lead
+
+**Proposed (adds to D199 and D201, by D224's rule).** `survey_program` counted undefined bytes that decode as code
+(D201), and nothing counted the code the listing holds in no function's body. `decompile_all`, `function_fingerprints` and
+`list_functions` go by functions, so such code is in none of their replies, and none of them says that any was left out. The
+count could be had only by taking the instructions of every fingerprint row from those `instruction_census` counts.
+
+- **`instructions_outside_functions` is in every survey,** 0 included, and above 0 **`code_outside_functions`** stands beside
+  it with `runs`, `samples` and `note`, as `misaligned` does beside its count (D199).
+- **The count is of instructions, and the samples are the starts of runs.** Ten sampled instructions would be ten neighbors
+  of one routine. A run is instructions one after another that no function holds (B73), `runs` says how many there are, and
+  `samples` gives the lowest ten starts, each an address `listing` reads from.
+- **It is a lead, and the note says so.** A routine nothing calls at a known address looks like this, and so does data
+  something decoded as code. The count is of what Ghidra's listing holds, with no judgment of ours on which it is (D224).
+- **The import's reply does not carry the count,** though it makes the same walk: the survey is where a program is taken
+  stock of.
+- Rejected: ten sampled instructions with no runs, as above.
+- Rejected for now: a kind of `flow_gaps` that lists every run. Nobody has asked for more than the lowest ten, and a kind can
+  join later and breaks nothing.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the

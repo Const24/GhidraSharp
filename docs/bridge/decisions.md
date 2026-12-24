@@ -1959,3 +1959,23 @@ servers so. D259 gave the two folders to the test suite's home and left the prod
   the call taken out, and in the second alone with the platform's folder written into the server. And a first import on such
   a home makes no folder of the cache beside those of the start but `packed-db-cache`, which Ghidra makes race-safely: red
   with `new` renamed in the server, naming the `new` that Ghidra made.
+
+## B73 — `GetFlowGaps` counts the instructions outside every function, for the whole program alone
+
+**Proposed (adds three fields to B56's `FlowGapsReply` under wire revision 2, and changes no meaning an older peer reads).**
+The wire behind D266 of `docs/mcp/decisions.md`. A count over the whole program already walks every instruction the listing
+holds, and asked which function holds one only where it is a call, for `unattributed_call_refs`.
+
+- **`instructions_outside_functions`** is how many instructions lie in no function's body, **`runs_outside_functions`** how
+  many runs they make, and **`runs_outside_functions_samples`** the starts of the lowest ten runs.
+- **A run is such instructions one after another.** An instruction opens one unless the instruction before it in the listing
+  was counted too and ended where this one starts. So a function between two of them parts a run, and so do data and bytes
+  the listing holds as nothing.
+- **Over functions a request names, the count is not made, and the client answers null.** The instructions it reads there are
+  in functions, so a 0 would say of the program what nobody counted (B8). The server leaves the three fields unset, and the
+  client goes by whether it named any address.
+- **The cost is one more look-up an instruction,** of the function holding it, in a walk that reads the instruction's flows
+  and references already.
+- Rejected: a walk of the instructions outside the union of every body. It asks for no function's holder, and builds a set of
+  every body in every survey for a second walk beside one that is made.
+- Rejected: a kind of `ListFlowGapSites` with a row a run. The need is a count; a kind can join later and breaks no caller.
