@@ -7214,3 +7214,34 @@ a home where no Ghidra ran.
   meets it.
 - **What holds it:** `GhidraCacheFoldersTests`, as B72 has it, each test on a home given nothing, and `SuiteTempTests`,
   whose JVM keeps Ghidra's cache in the suite's home as before.
+
+## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
+
+**Proposed (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
+rest of D263 stands).** D263 left the mask out of the tool's text for want of a test: a register byte read, masked with a
+value from the pool and written back prints the mask whole. What cuts it is the code around that access.
+
+- **The routine, on a hand-written SH-2 image under Ghidra 12.2.** The condition bit is set by a test of a register. A loop
+  reads a byte of the volatile range, by a displacement from a base the pool holds, and repeats on that bit. A 16-bit mask is
+  loaded from the pool, which lies in a read-only range, ANDed into the byte read, and the result written back to the byte.
+  The status register is copied out, ANDed with the register that holds the mask, and written back. A second loop with
+  nothing in it repeats while the condition bit is clear. The status register is copied out again, and its low byte goes to
+  the stack and back into the return register. The mask `0x55` is printed as `x & 1`, and `0x54` as `0` with the read gone
+  from the C.
+- **Seven controls print `x & 0x55`,** each the same routine with one thing changed: the same mask moved as an immediate; the
+  status register masked by another register; no write to the status register; no first loop; no second loop; a long word
+  through the stack in place of the byte; nothing through the stack.
+- **`listing` gives the address the mask is loaded from, not the mask.** The known issue said that `listing` shows the mask.
+  The row of the load names the address in the pool and not what is there, which `read_bytes` at that address gives.
+- **It is Ghidra's decompiler.** A script that makes a `DecompInterface` of its own, with Ghidra's default options, gets the
+  same C at the store. The options have to be handed over: a `DecompInterface` given none does not read the pool's bytes as
+  constants, so its C has neither the mask nor the register's address and says nothing of this.
+- **The texts name the mask again:** the tool's text and `using.md` say that a mask loaded from memory can read as its lowest
+  bit and where to read it, and the known issue also says where the cut was seen and under which Ghidra.
+- **Not claimed:** that the range has to be volatile, that the code the report came from prints so for the same reason, that
+  a processor other than SuperH shows it, or what Ghidra 12.1 prints.
+- **What holds it:** `VolatileMaskTests`, on an image of its own: the routine, its twin with the even mask, and the seven
+  controls. The cut is asserted under Ghidra 12.2 and later; what `listing` and `read_bytes` give, and the controls, under
+  every version.
+- **What turns it red, and what leaves then.** A later Ghidra that prints the mask whole does, and the failure says so: the
+  test of the cut, the mask's part of the known issue, and its sentences in the tool's text and `using.md` then leave.
