@@ -7410,6 +7410,25 @@ told a caller not to try the one address that does answer.
 - **Rejected: the slot found in the MCP layer** from the references to each import: a call per row of `imports`, which D21
   declined.
 
+## D272 — a jump through an import's slot is a tail call, and counts among the calls
+
+**Proposed (adds to D132, which put `tail_call` on the rows of `xrefs` and `anchors`, and to D183's groups).** A function
+that ends in a jump through an import's slot hands control to the import and does not come back, as one that ends in a jump to a
+function of the program does. The second read `tail_call` true and the first false: `tail_call` was asked of a reference Ghidra
+types as a call, and it types a jump to an import as a jump (B75). So a caller counting who calls an import by `is_call` and
+`tail_call` missed every such function, and `function` with `detail` `calls` did not list the import at all.
+
+- **`tail_call` is true of it, and `is_call` stays false,** as `type` and `is_call` are Ghidra's own. The text of `xrefs` says
+  both cases and what is true of both, that control does not come back.
+- **A stub that is one jump through the slot is a tail call too.** One rule, and the row says the truth. The call to the stub
+  stays a plain call.
+- **The grouped `xrefs` counts a reference among `calls` when it is a call or a tail call,** so `tail_calls` stays a part of
+  `calls`, and such a jump leaves `jumps`.
+- **`function` with `detail` `calls` lists what a tail call reaches,** and the import behind a stub so stands in the stub's own
+  `calls`.
+- **`call_graph` gains no edge.** Its edges are Ghidra's own list of what a function calls, which holds no such jump (B13 in the
+  bridge log), and its texts say that a jump into another function is none.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the

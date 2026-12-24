@@ -2008,3 +2008,16 @@ MCP log).
 - **`resolved_address` and `ResolvedAddress` keep their value,** and their comments say what it is: what Ghidra records as the
   import's address in its library, which for a PE that is not bound is what the file holds in the slot.
 - **Every caller of `ListImports` pays for the walk over the references to each import,** `open_program` and a batch among them.
+
+## B75 — `tail_call` is true of a jump to an import, whose reference Ghidra types as a jump
+
+**Proposed (amends B38, where `tail_call` is true only of a reference typed as a call).** Ghidra gives a jump to a function's
+entry a flow override, and the override gives its reference the type of a call. It does so for a target in memory, and for the
+`EXTERNAL` block an ELF loader makes. A PE's import is in neither: its address is in Ghidra's external space, no override is
+set, and `JMP dword ptr [slot]` keeps a reference of type `COMPUTED_JUMP` to the import.
+
+- **`tail_call` is true of a reference typed as a call, or of one typed as a jump whose target is an external address,** where
+  the instruction's prototype flows as a jump (B38) and its override is not `CALL` (B42), as before.
+- **The reference's type, `is_call` and `is_jump` stay as Ghidra recorded them:** `COMPUTED_JUMP`, false and true.
+- **Rejected: a jump to any function's entry told as a tail call.** One inside a program that keeps the type of a jump is one
+  Ghidra gave no override, a thunk's own among them, and whether it leaves for good is Ghidra's to say.
