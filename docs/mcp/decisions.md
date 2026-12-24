@@ -7239,6 +7239,27 @@ count could be had only by taking the instructions of every fingerprint row from
   `list_functions`, `function_fingerprints` and `decompile_all` have the one function, and after `define_function` at the run
   each has both; red with the run made a function by the fixture. The counts themselves are B73's.
 
+## D267 — an `anchors` reply with no row says what it looked in, and a call from code no function holds is a row
+
+**Proposed (adds to D62, by D31's second rule; D59 stands).** An `anchors` reply with no row had `matched_targets` and the
+targets' counts, and no word of what a reference is made of. Whether nothing calls the API, or its callers sit where no
+reference is recorded, was the reader's to know, where `xrefs`, `find_strings`, `find_bytes` and `find_values` each say in
+`absence` what they looked in. A field report asked whether undecoded code took part: it does not.
+
+- **`absence` with `scope`, in one of two texts,** as `find_strings` has two. Where no name matched, no reference was looked
+  up, and the names are what was searched. Where names matched and nothing refers to them, the references the program records
+  are, and the text says what makes none: bytes nothing has decoded, which `find_undefined_code` sweeps for code, and a call
+  through a value analysis did not resolve, which `flow_gaps` lists as `unresolved_call_site`.
+- **A call from code no function holds is a row,** with no `containing_function`, and the text says so: a reader who hears
+  that references come from decoded code must not take that for code in functions (D59).
+- **Only a reply that looked at every match says it,** the first with nothing more to come. On a later page, or with targets
+  still to look at, the rows can be in another reply.
+- **The description says what makes no reference,** for a reply with rows can lack callers for the same two reasons, and such
+  a reply carries nothing more (D31).
+- Rejected: the two counts themselves in every reply. They cost a sweep of the undefined bytes and a walk of the listing a
+  call, and `survey_program` has both.
+- Rejected: a count of the rows with no `containing_function`. Nobody has asked for one.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
