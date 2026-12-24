@@ -2102,7 +2102,7 @@ no stub (`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`)
 
 ## B78 — a pass holds a client's writes in one transaction, and keeps them or rolls them back whole
 
-**Proposed (amends B1, narrows B58).** Each write was committed as its call ended, so a client that wanted to see what a row
+**Accepted (amends B1, narrows B58).** Each write was committed as its call ended, so a client that wanted to see what a row
 of edits comes to had to make them, and could not take them back. A replay of a markup journal is such a client: each of its
 steps lands on what the steps before it left, and what its dry run says was worked out from the program as it stood before
 the first of them.
@@ -2143,10 +2143,21 @@ the first of them.
   else reads the program meanwhile. Of the second, analysis alone listens, by a queue of its own: the events are let out before
   the roll back, while what they name still stands, and functions made and rolled back left an analysis afterwards as it was
   without them. `GetFlowBody` stays as B58 has it: it writes nothing, and needs no turn.
+- **What holds it:** `PassIntegrationTests`, through the client on real Ghidra. A pass with a write of each kind rolled back
+  reads as the program did before it, at once, after a save and after a new open, a comment made before it and not saved among
+  what is read, and Ghidra's own flag says of changes what it said; a pass kept is the program, and a save holds it; the same on
+  a program opened read-only and on one imported with no project; a client that goes takes its pass with it, and the call behind
+  it is answered; another caller's read waits, and its sweep between two functions, while the pass's own go on; and each refused
+  call is refused, and the pass goes on. Red with the pass made an entry nested in the outer transaction, where the save loses
+  the comment made before it; with a keep for the roll back, and a roll back for the keep; with the pass's own transaction left
+  out; with the stream's cancel unheard; with the turn out of the interceptor, and out of the sweep; and with a save, and with a
+  script, let into a pass. `PassTurnTest` holds the order of the turns with no Ghidra, `GhidraSharpServiceImplTest` the stream, its
+  cancel and what an end carries, `MappingContractTests` and `ErrorContractTests` what the client sends and throws, and
+  `CallLimitContractTests` a pass held open past the limit and a stuck call inside one.
 
 ## B79 — a preview gives each item it would take, and the data that holds a type back
 
-**Proposed (adds to B29 and to D215's refusal).** `PreviewDataType` said what a type would take in the words a reply and a
+**Accepted (adds to B29 and to D215's refusal).** `PreviewDataType` said what a type would take in the words a reply and a
 journal line hold: the first eight items by name and place, then a count. And where data cut short holds a type back, it said
 which only inside the sentence that refuses it. A caller that decides by what a type takes could not see the ninth item, nor
 how long an item is, nor whether a type defined since had made it longer.
@@ -2161,3 +2172,8 @@ how long an item is, nor whether a type defined since had made it longer.
   `UnknownDataTypeException` for a type nobody has (B63).
 - **The words stay as they were,** since journal lines hold them and a replay compares them.
 - **Each type is walked once in a call,** so a table of a thousand records costs one walk.
+- **What holds it:** `StructDefinitionIntegrationTests`, on twelve items under one type and on an item of a struct that holds
+  another by value: as a member, in an array, through a typedef of an array, and behind a comment; of a union, a typedef with a
+  body and a struct with an enum; and of one with a pointer to it and one with a function's parameter of it, which do not hold it;
+  and on data held short. Red with the rows cut at eight, with no member walked, with a pointer and a parameter followed, and with
+  the refusal's data left out. `GhidraSharpServiceImplTest` and `MappingContractTests` hold the mapping.
