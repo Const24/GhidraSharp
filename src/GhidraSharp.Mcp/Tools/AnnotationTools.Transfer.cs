@@ -48,11 +48,14 @@ public sealed partial class AnnotationTools
         "another function of the target holds at the end of the pass is not written, whatever onConflict says: it has a " +
         "not_carried row with reason name_taken and name_held_by, the entries that hold it. Each " +
         "name and comment is counted under applied, existing, conflict, failed, unmapped or not_carried, and every one " +
-        "but existing has a row. Labels, data, types, bookmarks and comments outside functions are not carried. " +
+        "but existing has a row. With includeMatched each matched function no other row is of has one too, with nothing to " +
+        "carry or with all of it in the target already: kind function, outcome matched, after all the others in the " +
+        "source's order, counted under source_functions and under no outcome. Labels, data, types, bookmarks and comments outside functions are not carried. " +
         "Both programs hold a program slot for the whole pass, so it needs --max-open 2 or more. Two programs in any two " +
         "languages are compared, and functions match only where both print the same instructions the same way: source " +
         "and target carry their language, and the note names the two where Ghidra calls them two processors. " +
-        "Run it dry first and read the rows, a page at a time: every page is a whole pass, and after a pass that wrote, a " +
+        "Run it dry first and read the rows, a page at a time, which ends at limit or where its size would pass what a host " +
+        "shows whole, with next_offset the first row left off: every page is a whole pass, and after a pass that wrote, a " +
         "later page finds its writes as existing, which has no row, so the rows of what it wrote past the first page " +
         "(applied, and conflict under keep_source) are read as the target's journal lines in markup_history. Both programs are fingerprinted, one listing read per function, so large " +
         "programs take minutes. Each write is journaled in the target as a rename or a comment that names the source " +
@@ -70,6 +73,7 @@ public sealed partial class AnnotationTools
         [Description("Who wins where the target holds another real name or another comment: keep_target (default), or keep_source, which writes the source's over it. A comment an earlier transfer wrote, in which this pass places more addresses, is no conflict and is written over under either."), AllowedValues("keep_target", "keep_source")] string onConflict = "keep_target",
         [Description("The fewest instructions a function matched by its text alone may have; a shorter one is matched only on a second evidence, its callees or its call sites. A function of a few instructions is mostly masked operands, and one hash can stand for unrelated ones.")] int minInstructions = DefaultMinInstructions,
         [Description("Rewrite the numbers in a carried comment that are addresses of the source program with a known place in the target, as default labels are rewritten. Off, such a number is flagged in the row and written as the source has it, since a number may be a constant. A number is 0x and digits, digits and h, $ and four digits or more, or as many digits as the program prints an address with, and it is read as hex whatever its digits are: a decimal number of that length whose value lies inside the source's memory is flagged too, and rewritten with this on. Defaults to false.")] bool translateNumbers = false,
+        [Description("List every matched function that no other row is of, as a row of kind function and outcome matched with source, target and function, and matched_by and matched_through where a second evidence made the match. Read its pages with dryRun true: what a pass wrote is a matched row in the next, and the offsets move. Defaults to false.")] bool includeMatched = false,
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
         CancellationToken ct = default)
@@ -124,6 +128,7 @@ public sealed partial class AnnotationTools
             turn?.Closing ?? ct)
         {
             TwoProcessors = twoProcessors,
+            IncludeMatched = includeMatched,
             TargetJournal = read => journal.ReadAsync(to.StoreKey, read),
         };
         await transfer.RunAsync(ct).ConfigureAwait(false);

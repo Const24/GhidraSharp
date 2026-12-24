@@ -157,6 +157,37 @@ public sealed class TransferIntegrationTests : IEngineGated
 
     private static IReadOnlyList<TransferRow> Rows(object report) => ((Page<TransferRow>)ToolReply.Field(report, "rows")!).Items;
 
+    private static List<string> MatchedRows(object report) =>
+        [.. Rows(report).Where(r => r.Outcome == MarkupTransfer.Matched).Select(r => $"{r.Kind} {r.Source}>{r.Target} {r.MatchedBy}".TrimEnd())];
+
+    // The old build's functions that carry nothing had no row, so where they are in the new one was in no reply (D270).
+    [Fact]
+    public async Task A_dry_pass_lists_the_pair_that_carries_no_markup_by_both_entries()
+    {
+        const string OldProduct = "000020e0";
+        const string NewProduct = "000020e8";
+        await using var bench = new Bench();
+        var old = await bench.OpenAsync("old.bin", OldBuild(), writable: true);
+        var rebuilt = await bench.OpenAsync("new.bin", NewBuild(), writable: true);
+        await bench.MarkUpAsync(old);
+
+        var plain = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, ct: Ct);
+        var listed = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, includeMatched: true, ct: Ct);
+
+        Assert.Empty(MatchedRows(plain));
+        Assert.Contains($"function {OldProduct}>{NewProduct}", MatchedRows(listed));
+        Assert.Contains($"function {OldWrapSum}>{NewWrapSum} callees", MatchedRows(listed));
+        Assert.Contains($"function {OldEchoOne}>{NewEchoOne} call_sites", MatchedRows(listed));
+        // Its name and comments are rows, and so it has no row of its own.
+        Assert.DoesNotContain(MatchedRows(listed), row => row.Contains(OldSumThree, StringComparison.Ordinal));
+        Assert.Equal("FUN_" + NewSumThree, await bench.NameAsync(rebuilt, NewSumThree));
+
+        // What a pass wrote the next finds existing, and that function is a matched row then: why the pages are read dry.
+        await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, dryRun: false, ct: Ct);
+        var after = await AnnotationTools.TransferMarkup(bench.Sessions, bench.Journal, old, rebuilt, includeMatched: true, ct: Ct);
+        Assert.Equal([$"function {OldSumThree}>{NewSumThree}"], MatchedRows(after).Except(MatchedRows(listed)));
+    }
+
     [Fact]
     public async Task Markup_goes_to_the_one_function_with_the_same_code_and_the_rest_is_named_and_left()
     {

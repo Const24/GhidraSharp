@@ -401,6 +401,7 @@ public sealed class ToolsListTests
     [InlineData("run_script", "expectReadOnly", "boolean", "false", "Refuse the run when the program is writable")]
     [InlineData("open_program", "asImported", "boolean", "false", "as its import left it")]
     [InlineData("open_program", "placementFrom", "string", "null", "under placement_taken which of them were taken")]
+    [InlineData("transfer_markup", "includeMatched", "boolean", "false", "every matched function that no other row is of")]
     public async Task Each_option_new_in_0_8_0_is_in_the_schema_with_its_type_and_default(
         string tool, string option, string type, string defaultJson, string described)
     {

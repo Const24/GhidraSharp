@@ -44,11 +44,13 @@ public sealed class MarkupTransferTests : IDisposable
 
         public async Task<(MarkupTransfer Transfer, object Report)> RunAsync(
             bool dryRun = false, bool keepSource = false, int minInstructions = 5, Func<TransferWrite, Task<string?>>? record = null,
-            bool translateNumbers = false, Func<CancellationToken, Task<IReadOnlyList<MarkupEntry>>>? targetJournal = null)
+            bool translateNumbers = false, Func<CancellationToken, Task<IReadOnlyList<MarkupEntry>>>? targetJournal = null,
+            bool includeMatched = false)
         {
             var transfer = new MarkupTransfer(sourceServer.Client, targetServer.Client, dryRun, keepSource, minInstructions, translateNumbers, record, Ct)
             {
                 TargetJournal = targetJournal,
+                IncludeMatched = includeMatched,
             };
             await transfer.RunAsync(Ct);
             return (transfer, transfer.Report("source", "target", keepSource ? "keep_source" : "keep_target", 0, 100));
@@ -787,6 +789,110 @@ public sealed class MarkupTransferTests : IDisposable
     }
 
     // Only the address an instruction starts at has an nth instruction to go to.
+    private static List<string> MatchedRows(object report) =>
+        [.. Rows(report).Where(r => r.Outcome == MarkupTransfer.Matched).Select(r => $"{r.Kind} {r.Function} {r.Source}>{r.Target}")];
+
+    private static readonly string[] CountFields =
+        ["source_functions", "target_functions", "comments_outside_functions", "applied", "existing", "conflict", "failed", "unmapped", "not_carried"];
+
+    // Every count of a report, which the rows asked for must leave as they are.
+    private static string Counts(object report) =>
+        string.Join(' ', CountFields.Select(field => System.Text.Json.JsonSerializer.Serialize(ToolReply.Field(report, field))));
+
+    // A matched function was a number unless it carried markup the target lacked, so a pass that knew where each function
+    // went could not be asked (D270). The parser's name the target has already: without its row, it would read as unmatched.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Each_matched_function_with_no_row_of_its_own_has_a_matched_row_only_when_asked(bool dryRun)
+    {
+        var source = new BuildFake().With("checksum_block", "00001000", Checksum).With("FUN_00002000", "00002000", Leaf)
+            .With("parse_header", "00003000", Parser).With("FUN_00004000", "00004000", Wrapper);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Checksum).With("FUN_00006000", "00006000", Leaf)
+            .With("parse_header", "00007000", Parser);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, plain) = await pass.RunAsync(dryRun);
+        var (_, listed) = await pass.RunAsync(dryRun, includeMatched: true);
+
+        Assert.Empty(MatchedRows(plain));
+        Assert.Equal(["function FUN_00002000 00002000>00006000", "function parse_header 00003000>00007000"], MatchedRows(listed));
+        Assert.Equal(Rows(plain), Rows(listed).Where(r => r.Outcome != MarkupTransfer.Matched));
+        Assert.Equal(("checksum_block", MarkupTransfer.Applied), (Assert.Single(Rows(plain)).Function, Rows(plain)[0].Outcome));
+        Assert.Equal(Counts(plain), Counts(listed));
+        Assert.Equal((3, 1), (Functions(listed, "matched"), Functions(listed, "unmatched")));
+        Assert.DoesNotContain("outcome matched", Note(plain), StringComparison.Ordinal);
+        Assert.Contains(
+            "one that is not matched and has no real name and no comment has no row. A row of kind function with outcome matched " +
+            "is a matched function no other row is of, with nothing to carry or with all of it in the target already: these rows " +
+            "come after all the others, in the source's order, and count under source_functions and under no outcome. Each page " +
+            "of rows is a whole pass over both programs. ",
+            Note(listed),
+            StringComparison.Ordinal);
+    }
+
+    // The rows to act on stay on the first page, and a match its text alone did not make says what did.
+    [Fact]
+    public async Task Matched_rows_come_after_the_rows_of_the_markup_and_name_their_second_evidence()
+    {
+        var source = new BuildFake()
+            .With("FUN_00001000", "00001000", Checksum).With("FUN_00002000", "00002000", Parser)
+            .With("FUN_00003000", "00003000", Wrapper, calls: ["00001000"]).With("wrap_parse", "00003100", Wrapper, calls: ["00002000"])
+            .With("left_over", "00004000", TwoCalls);
+        var target = new BuildFake().With("FUN_00005000", "00005000", Parser).With("FUN_00006000", "00006000", Checksum)
+            .With("FUN_00007000", "00007000", Wrapper, calls: ["00005000"]).With("FUN_00007100", "00007100", Wrapper, calls: ["00006000"]);
+        await using var pass = await BetweenAsync(source, target);
+
+        var (_, report) = await pass.RunAsync(dryRun: true, includeMatched: true);
+
+        Assert.Equal(
+            ["rename applied wrap_parse", "function not_carried left_over", "function matched FUN_00001000",
+             "function matched FUN_00002000", "function matched FUN_00003000"],
+            Rows(report).Select(r => $"{r.Kind} {r.Outcome} {r.Function}"));
+        Assert.Equal((null, null), (Rows(report)[2].MatchedBy, Rows(report)[2].MatchedThrough));
+        var twin = Rows(report)[4];
+        Assert.Equal(("00003000", "00007100", "callees"), (twin.Source, twin.Target, twin.MatchedBy));
+        Assert.Equal(["00001000"], twin.MatchedThrough);
+    }
+
+    // A thousand rows were cut by their count alone, past what a host shows whole (D131, D270).
+    [Fact]
+    public async Task A_page_of_transfer_rows_ends_where_its_size_does_and_the_next_page_starts_there()
+    {
+        const int Pairs = 1000;
+        static string Entry(int start, int n) => (start + (0x20 * n)).ToString("x8", CultureInfo.InvariantCulture);
+        static string[] Text(int n) => ["PUSH EBP", $"MOV EAX,0x{n:x}", "ADD EAX,0x20", "POP EBP", "RET"];
+        var (source, target) = (new BuildFake(), new BuildFake());
+        for (var n = 0; n < Pairs; n++)
+        {
+            source.With($"FUN_{Entry(0x10000, n)}", Entry(0x10000, n), Text(n));
+            target.With($"FUN_{Entry(0x20000, n)}", Entry(0x20000, n), Text(n));
+        }
+        await using var pass = await BetweenAsync(source, target);
+        var (transfer, _) = await pass.RunAsync(dryRun: true, includeMatched: true);
+        static int Chars(object report) =>
+            System.Text.Json.JsonSerializer.Serialize(report, ModelContextProtocol.McpJsonUtilities.DefaultOptions).Length;
+
+        var seen = new List<string>();
+        var pages = 0;
+        for (int? offset = 0; offset is { } at; pages++)
+        {
+            var report = transfer.Report("source", "target", "keep_target", at, 1000);
+            var page = (Page<TransferRow>)ToolReply.Field(report, "rows")!;
+            Assert.InRange(Chars(report), 1, Truncate.HostCeilingChars);
+            Assert.Equal((at, Pairs, page.NextOffset is not null), (page.Offset, page.Total, page.HasMore));
+            seen.AddRange(page.Items.Select(row => row.Source));
+            Assert.Equal(page.NextOffset ?? Pairs, seen.Count);
+            offset = page.NextOffset;
+        }
+
+        Assert.InRange(pages, 2, 10);
+        Assert.Equal(Enumerable.Range(0, Pairs).Select(n => Entry(0x10000, n)), seen);
+        // The control: a page its count ends is whole, and goes on after it.
+        var few = (Page<TransferRow>)ToolReply.Field(transfer.Report("source", "target", "keep_target", 0, 20), "rows")!;
+        Assert.Equal((20, true, 20), (few.Items.Count, few.HasMore, few.NextOffset));
+    }
+
     [Fact]
     public async Task A_comment_inside_an_instruction_is_unmapped_and_one_outside_every_function_is_counted()
     {

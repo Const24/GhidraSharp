@@ -7335,7 +7335,7 @@ of a list, a field of a struct's entry and a script's argument each came back so
 
 ## D270 — `transfer_markup` lists every matched function on request, after the rows of the markup, and its page ends where its size does
 
-**Proposed (adds to D148 and D192, whose rows stand, and follows D242).** A pass matches the functions of two builds, and its
+**Accepted (adds to D148 and D192, whose rows stand, and follows D242).** A pass matches the functions of two builds, and its
 rows are of markup alone: a matched function with no name and no comment, or whose markup the target holds already, was a
 number under `source_functions` and no row. So a reader who wanted to know where a function of the old build is in the new
 one had no answer from the pass that knew it. A field report.
@@ -7352,14 +7352,22 @@ one had no answer from the pass that knew it. A field report.
 - **They are true of a pass that writes too.** A later page is a whole pass of its own, which finds what the first wrote as
   existing: a function it named is then a matched row, so the pages of one list are read with `dryRun` true.
 - **A page of rows ends where its size does,** before `limit`, with `next_offset` the first row left off, as D242 ends a page
-  of matches; the rows take what the rest of the reply leaves under the ceiling, up to `SizeCut.RowsChars`, as its note alone
-  is thousands of characters. It holds for every row of the tool, since a comment is as long as somebody wrote it. A page of
-  1000 rows passed what a host shows whole.
+  of matches: the rows take `SizeCut.RowsChars`, 40,000 characters, which leaves under the ceiling more than the note and the
+  counts take, some 6,000 on a pass that reached its end. It holds for every row of the tool, since a comment is as long as
+  somebody wrote it. A page of 1000 rows of matches was 111,804 characters, where a host shows 50,000 whole.
 - Rejected: only the pairs that carry no markup. One condition fewer, and the pairs whose markup the target holds stay
   untold.
 - Rejected for now: the pairs as a file, one pass for the whole list. Its format would be contract from its first release
   (D222), and nobody has shown a need for it.
 - No field says what the target holds at the pair, and so whether markup could go the other way: nobody asked.
+- **What holds it:** `MarkupTransferTests`: of four functions, one with a name to carry, one with nothing, one whose name the
+  target has and one unmatched, the second and the third have `matched` rows when asked, dry and wet, and every other row
+  and count stays as without them, red with the rows taken from functions without markup alone; the rows come after a
+  carried name and a function left behind, and one of two twins names its callee, red with a row added where its function is
+  met; and 1000 pairs at `limit` 1000 come in pages within 50,000 characters, each starting at the row the last left off,
+  with a page of 20 whole, red with the count's cut alone. `TransferIntegrationTests` has two real builds: the pair that
+  carries nothing by both entries, one pair by callees and one by call sites, and none without the option, red with the option
+  dropped on its way into the pass; and the function a wet pass wrote to is a matched row in the pass after it.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

@@ -7,10 +7,13 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <summary>One name or comment a transfer has something to say about, or one function whose markup stayed behind.</summary>
 internal sealed record TransferRow
 {
-    /// <summary><c>rename</c>, <c>comment</c>, or <c>function</c> for a function none of whose markup was carried.</summary>
+    /// <summary>
+    /// <c>rename</c>, <c>comment</c>, or <c>function</c>: one none of whose markup was carried, or a matched one no other
+    /// row is of, where the caller asked for those (D270).
+    /// </summary>
     [JsonPropertyName("kind")] public required string Kind { get; init; }
 
-    /// <summary>The bucket this row is counted under.</summary>
+    /// <summary>The bucket this row is counted under; <c>matched</c>, which is none, on a matched function's own row.</summary>
     [JsonPropertyName("outcome")] public required string Outcome { get; init; }
 
     /// <summary>Why, from the closed set in <see cref="TransferReason"/>, where the outcome alone does not say.</summary>
@@ -140,6 +143,9 @@ internal sealed class MarkupTransfer(
     private readonly Dictionary<string, int> _functions = Matches.ToDictionary(m => m, _ => 0);
     private readonly List<TransferRow> _rows = [];
 
+    // The matched functions the pass made no row for: nothing to carry, or all of it in the target already.
+    private readonly List<(TransferFunction From, TransferFunction To)> _rowless = [];
+
     // Which functions of the target hold each name, kept up to date with what the pass writes, or in a dry run would.
     private readonly Dictionary<string, HashSet<string>> _holders = new(StringComparer.Ordinal);
 
@@ -177,6 +183,9 @@ internal sealed class MarkupTransfer(
     /// comment is taken for an earlier pass's.
     /// </summary>
     public Func<CancellationToken, Task<IReadOnlyList<MarkupEntry>>>? TargetJournal { get; init; }
+
+    /// <summary>Whether each matched function no other row is of gets a row of its own, after the others (D270).</summary>
+    public bool IncludeMatched { get; init; }
 
     /// <summary>What the journal lacks, when it refused a line.</summary>
     public string? Unrecorded { get; private set; }
@@ -230,6 +239,10 @@ internal sealed class MarkupTransfer(
             _rows[at] = Completed || (taken.NameHeldBy is { } holders && holders.Any(holder => !unwritten.Contains(holder)))
                 ? taken
                 : taken with { Reason = TransferReason.PassStopped, NameHeldBy = null };
+        }
+        if (IncludeMatched)
+        {
+            _rows.AddRange(_rowless.Select(pair => MatchedRow(pair.From, pair.To)));
         }
         return Completed;
     }
@@ -295,16 +308,19 @@ internal sealed class MarkupTransfer(
             _functions[match.CountedUnder]++;
             var named = GraphTools.IsRealName(from.Function.Name);
             var commented = commentsOf.GetValueOrDefault(from.Function.EntryPoint) ?? [];
-            if (!named && commented.Count == 0)
+            if (named || commented.Count > 0)
             {
-                continue;
+                _carrying++;
             }
-            _carrying++;
             if (match is not { IsMatch: true, To: { } to })
             {
-                LeaveBehind(from, match.Outcome, named, commented, match.SourceSharing, match.TargetHolding);
+                if (named || commented.Count > 0)
+                {
+                    LeaveBehind(from, match.Outcome, named, commented, match.SourceSharing, match.TargetHolding);
+                }
                 continue;
             }
+            var rows = _rows.Count;
             if (named && !await CarryNameAsync(from, to).ConfigureAwait(false))
             {
                 return false;
@@ -312,6 +328,10 @@ internal sealed class MarkupTransfer(
             if (commented.Count > 0 && !await CarryCommentsAsync(from, to, commented, ct).ConfigureAwait(false))
             {
                 return false;
+            }
+            if (_rows.Count == rows)
+            {
+                _rowless.Add((from, to));
             }
         }
         return true;
@@ -363,6 +383,13 @@ internal sealed class MarkupTransfer(
         Value = from.Function.Name,
         MatchedBy = _matching!.Of(from).By,
         MatchedThrough = _matching.Of(from).Through,
+    };
+
+    private TransferRow MatchedRow(TransferFunction from, TransferFunction to) => NameRow(from, to) with
+    {
+        Kind = FunctionKind,
+        Outcome = Matched,
+        Value = null,
     };
 
     private TransferRow TakenRow(TransferFunction from, TransferFunction to) => NameRow(from, to) with
@@ -684,6 +711,18 @@ internal sealed class MarkupTransfer(
         _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, null),
     };
 
+    // A row holds a comment as long as somebody wrote it, so a count does not bound a page: it ends where its size does
+    // too, and what the rows may take leaves the note its room (D270).
+    private Page<TransferRow> PageOfRows(int offset, int limit)
+    {
+        var page = Paginate.Of(_rows, offset, limit);
+        var budget = SizeCut.RowsChars;
+        var kept = SizeCut.Fitting(page.Items, ref budget);
+        return kept == page.Items.Count
+            ? page
+            : page with { Items = [.. page.Items.Take(kept)], HasMore = true, NextOffset = page.Offset + kept };
+    }
+
     public object Report(object sourceProgram, object targetProgram, string onConflict, int offset, int limit, string? notice = null) => new
     {
         format = 1,
@@ -716,7 +755,7 @@ internal sealed class MarkupTransfer(
         failed = _counts[Failed],
         unmapped = _counts[Unmapped],
         not_carried = _counts[NotCarried],
-        rows = Paginate.Of(_rows, offset, limit),
+        rows = PageOfRows(offset, limit),
         note = TwoProcessors + Note(),
         notice,
     };
@@ -749,7 +788,13 @@ internal sealed class MarkupTransfer(
         + "addresses, in the source, four at most. "
         + (Completed ? "Every source function is counted once under source_functions, and "
             : "Every source function the pass read is counted once under source_functions, and ")
-        + "one with no real name and no comment has no row. not_carried rows are functions whose markup stayed behind, with "
+        + (IncludeMatched
+            ? "one that is not matched and has no real name and no comment has no row. A row of kind function with outcome "
+              + "matched is a matched function no other row is of, with nothing to carry or with all of it in the target "
+              + "already: these rows come after all the others, in the source's order, and count under source_functions and "
+              + "under no outcome. Each page of rows is a whole pass over both programs. "
+            : "one with no real name and no comment has no row. ")
+        + "not_carried rows are functions whose markup stayed behind, with "
         + "the candidates where there are any, the functions of that text still unpaired on each side: carry those by hand "
         + "with rename and comment once you know which is which. A function whose text the target has, each such function "
         + "matched to another, is unmatched: the target has none left for it. "

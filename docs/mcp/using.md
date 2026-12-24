@@ -852,6 +852,13 @@ The tool defaults to a dry run, like a replay, and counts each name and comment 
   addresses, is no conflict, as below.
 - **`unmapped`** is a comment at an address no instruction of its function starts at.
 
+With `includeMatched` each matched function no other row is of has a row too, one with nothing to carry or with all of it in the
+target already: kind `function`, outcome `matched`, `source`, `target` and `function`, with `matched_by` and `matched_through` where a
+second evidence made the match. These rows come after all the others, in the source's order, and count under `source_functions`
+and under none of the outcomes above. A page of rows ends at `limit`, or before it where its size would pass what a host shows
+whole, and `next_offset` is the first row left off. Each page is a whole pass over both programs, so read the pages of one list
+with `dryRun` true: what a pass wrote is a matched row in the next, and the offsets move (D270).
+
 A comment says where things are by the source's addresses, so the pass reads each comment it carries for them (D194). An
 address is a value inside the source's memory, a label's as much as a number's, written one of three ways:
 

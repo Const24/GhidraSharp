@@ -1028,8 +1028,10 @@ below says what an older server answers, it is one that reports this client's wi
   A name another function of the target holds when the pass ends is written under neither setting and has a `name_taken`
   row, or a `pass_stopped` row where a journal that refused a line stopped the pass first and the name is free there or a
   write the pass did not make could have freed it. Two programs in any two languages
-  are compared, with `language` on `source` and `target`, and the tool needs `--max-open` 2 or more.
-  ([D147, D148, D149, D156, D192, D193, D194](docs/mcp/decisions.md))
+  are compared, with `language` on `source` and `target`, and the tool needs `--max-open` 2 or more. With `includeMatched`
+  each matched function no other row is of has a row too, of kind `function` and outcome `matched`, after all the others. A
+  page of rows ends where its size would pass what a host shows whole, before `limit`, with `next_offset` the first row left
+  off. ([D147, D148, D149, D156, D192, D193, D194, D270](docs/mcp/decisions.md))
 - **`decompile_all`** writes every function's C to one file, and the functions it lacks, with the reason, to a tab-separated file
   beside it, and replies with their paths and counts. It is not declared read-only. Other calls on the program are answered
   while it runs, and an edit made meanwhile shows only in the functions decompiled after it. Each call writes files of its
