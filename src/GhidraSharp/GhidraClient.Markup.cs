@@ -102,8 +102,8 @@ public sealed partial class GhidraClient
     /// an odd address is the even one decoded under the set the bit names.
     /// </param>
     /// <param name="name">
-    /// Its name; <c>null</c> takes Ghidra's default. Code that only jumps away does not take it here: Ghidra makes a stub of it
-    /// without the name, <see cref="DefineFunctionOutcome.Name"/> says what the stub is called, and
+    /// Its name; <c>null</c> takes Ghidra's default. Where Ghidra takes code that only jumps away for a stub, it makes the stub
+    /// without the name: <see cref="DefineFunctionOutcome.Name"/> says what the stub is called, and
     /// <see cref="RenameSymbolAtAsync"/> at its entry gives it the name.
     /// </param>
     /// <param name="ct">Cancellation token.</param>

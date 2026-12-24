@@ -660,12 +660,12 @@ A few are worth knowing about before you need them:
   tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
   `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
   defining the target first keeps it out, and `analyze` splits it off too (D182).
-  - **Code that only jumps away is a stub.** Ghidra makes of it a thunk, the stub alone, and makes a function of what it
-    jumps to as well where none stands there, and so on along a chain of stubs. `also_made` gives the `entry` and `name` of
-    each, nearest to the stub first, and each has a journal line of its own, with the stub's address in `made_with_stub`
-    (D279). With no name given, a stub reads its target's, behind `thunk_` while that has none. One given is the stub's own:
-    the same call renames it, so its `define_function` line is followed by a `rename` line, and a rename of the target leaves
-    it as it is (D280).
+  - **Code that only jumps away can be a stub.** Where Ghidra takes it for one, it makes a thunk of it, the stub alone, and a
+    function of what it jumps to as well where none stands there, and so on along a chain of stubs. `also_made` gives the
+    `entry` and `name` of each, nearest to the stub first, and each has a journal line of its own, with the stub's address in
+    `made_with_stub` (D279). With no name given, a stub reads its target's, behind `thunk_` while that has none. One given is
+    the stub's own: the same call renames it, so its `define_function` line is followed by a `rename` line, and a rename of
+    the target leaves it as it is (D280).
   - **An odd address on ARM is Thumb.** Under a language that keeps its instruction set in an address's low bit, `0x8001`
     makes the function at `0x8000` decoded as Thumb, `entry` is the even address, and the journal line carries
     `instruction_set_bit` so that `replay_markup` decodes it the same way. Code is not decoded twice: where ARM code

@@ -85,8 +85,8 @@ await ghidra.CreateProjectAsync(image, projectDir, "image", "SuperH:BE:32:SH-2",
   and the change in memory until `SaveProgramAsync`. Under a language that keeps its instruction set in an address's low
   bit (ARM's Thumb) a pointer with the bit set leads to code decoded under that set, and `DefineFunctionAsync` takes
   such an odd address too; `InstructionSetBit` on the outcome says the function's code stands under that set, which its
-  even entry does not. At a stub, code that only jumps away, Ghidra makes a function of what it jumps to as well where none
-  stands there: `AlsoMade`, on `DefineFunctionOutcome` and on `SeedOutcome`, names each.
+  even entry does not. Where Ghidra takes code that only jumps away for a stub, it makes a function of what the stub jumps to
+  as well where none stands there: `AlsoMade`, on `DefineFunctionOutcome` and on `SeedOutcome`, names each.
 - **A context register value** is stated as `ImportPlan.Context`, each a `ContextValue` with the field's `Register` name
   and `Value`, and `Start` and `End` for a range or neither for everywhere the program has memory. It is set after the
   memory plan and before the first instruction is decoded, which is the one moment Ghidra takes it: a change where an

@@ -2064,10 +2064,10 @@ without the name it was given.
 ## B77 — the server names each function a definition made beside the one asked for
 
 **Accepted (extends B59).** `DefineFunction`, each row of `DefinePointedFunctions` and each function seed of an import
-answered for the function at the address asked for and no other. Of code that only jumps away Ghidra makes a thunk, and where
-no function stands at what it jumps to it makes one there first, by the command it makes any function with, which looks for a
-thunk again: so a chain of stubs becomes functions link by link, up to one that stands or one that is no stub
-(`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`). The reply named the first of them.
+answered for the function at the address asked for and no other. Where Ghidra takes code that only jumps away for a stub, it
+makes a thunk of it, and with no function at what it jumps to it makes one there first, by the command it makes any function
+with, which looks for a thunk again: so a chain of stubs becomes functions link by link, up to one that stands or one that is
+no stub (`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`). The reply named the first of them.
 
 - **`also_made` names the others,** nearest to the stub first: a `MadeFunction` each, with `entry`, `name` and
   `instruction_set_bit`, on `DefineFunctionReply` and on `SeedOutcome`, so that a call on one address, a table and an

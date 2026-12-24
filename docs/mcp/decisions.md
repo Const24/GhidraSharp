@@ -7574,7 +7574,7 @@ value from the pool and written back prints the mask whole. What cuts it is the 
 ## D279 — `define_function` and `define_pointed_functions` tell every function they made, and each has a line
 
 **Proposed (makes D210's bullet "Journaled as `define_function` lines", one for each function made, hold for a stub's target;
-amends D182's opening, that a jump into code no function holds is followed into the body, for code that only jumps away).** At
+amends D182's opening, that a jump into code no function holds is followed into the body, for code Ghidra takes for a stub).** At
 a stub that only jumps away Ghidra makes the stub a thunk and makes a function of what it jumps to as well, where none stands
 there, and so on along a chain of stubs (B77 in [`docs/bridge/decisions.md`](../bridge/decisions.md)). The reply and the journal
 named the stub alone: a table was seen to count one function less than it made, `import.seeded` of `open_program` was short by
@@ -7582,7 +7582,8 @@ the targets of its seeds, though it is there so that what analysis found can be 
 journal had no line for the target. A field report.
 
 - **`define_function` answers `also_made`,** a row of `entry` and `name` for each, nearest to the stub first, absent where
-  there is none.
+  there is none. Its text says that code which only jumps away can be the exception to D182's words, not that it is: whether
+  such code is a stub is Ghidra's to say, and in runs no test keeps it made ordinary functions of some.
 - **`define_pointed_functions` answers `also_made`** with the `stub` each came with, and `also_made_total` where the list is
   cut, by one size budget with the pointers' rows. `created` stays a count of pointers, since `created`, `existing` and
   `failed` are together every slot: what the call made is `created` and the whole of `also_made`. A slot that names a target
@@ -7609,7 +7610,7 @@ journal had no line for the target. A field report.
 
 ## D280 — a name given for a stub is the stub's, by a rename in the same call
 
-**Accepted (leaves D261 as it is).** `define_function` takes a name, and at code that only jumps away the name was lost: Ghidra
+**Accepted (leaves D261 as it is).** `define_function` takes a name, and at a stub that only jumps away the name was lost: Ghidra
 looks for a thunk before it makes a function, and makes the thunk without the name it was given (D261). The reply's `name` was
 the one Ghidra computes, or that of a label which stood there, and nothing said that the caller's was gone. A field report.
 

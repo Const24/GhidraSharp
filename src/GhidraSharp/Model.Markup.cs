@@ -48,9 +48,9 @@ public sealed record DefineFunctionOutcome
     public bool InstructionSetBit { get; init; }
 
     /// <summary>
-    /// The functions Ghidra made beside this one, nearest first: of code that only jumps away it makes a stub, and makes a
-    /// function of what it jumps to as well where none stands there, and so on along a chain of stubs. Empty for any other
-    /// code, and where every function behind the stub stood before.
+    /// The functions Ghidra made beside this one, nearest first: where it takes code that only jumps away for a stub, it makes a
+    /// function of what the stub jumps to as well where none stands there, and so on along a chain of stubs. Empty for a
+    /// function that is no stub, and where every function behind the stub stood before.
     /// </summary>
     public IReadOnlyList<MadeFunction> AlsoMade { get; init; } = [];
 }

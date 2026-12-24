@@ -491,9 +491,9 @@ below says what an older server answers, it is one that reports this client's wi
   and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
   journal line. `DecodingStopped` lists each place the new function's flow ran into what decoding could not follow, which the
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
-- **`DefineFunctionOutcome.AlsoMade` and `SeedOutcome.AlsoMade` name what else a definition made,** a `MadeFunction` each: of
-  code that only jumps away Ghidra makes a stub, and makes a function of what it jumps to as well where none stands there, and
-  so on along a chain of stubs. ([B77](docs/bridge/decisions.md))
+- **`DefineFunctionOutcome.AlsoMade` and `SeedOutcome.AlsoMade` name what else a definition made,** a `MadeFunction` each:
+  where Ghidra takes code that only jumps away for a stub, it makes a function of what the stub jumps to as well where none
+  stands there, and so on along a chain of stubs. ([B77](docs/bridge/decisions.md))
 - **`DefinePointedFunctionsAsync`** reads a table of code pointers at an address of the open program and makes a function
   where each leads, by the rule a pointer table of an `ImportPlan` is read by: a slot that holds 0 is unused, one with no
   bytes is a row, and code that already stands is not decoded again. It returns a `SeedOutcome` for each pointer, in the
@@ -740,8 +740,10 @@ below says what an older server answers, it is one that reports this client's wi
   `replayed` count conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store,
   as it was live. A `set_type` row
   that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt
-  without it, and `engine_refused` where the engine refused a type it has.
-  ([D84, D86, D87, D119, D120, D214, D219](docs/mcp/decisions.md))
+  without it, and `engine_refused` where the engine refused a type it has. A call the engine refuses on a line of any kind
+  makes that line a `failed` row of reason `engine_refused`, and the pass goes on, where a refused write of a function, a
+  comment or a bookmark, or a refused read of what stands at a place, ended the whole pass.
+  ([D84, D86, D87, D119, D120, D214, D219, D275](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))

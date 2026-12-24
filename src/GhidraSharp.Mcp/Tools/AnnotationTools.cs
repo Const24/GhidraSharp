@@ -71,9 +71,9 @@ public sealed partial class AnnotationTools
         "holds takes that code into the body, so a routine this one ends by jumping to, a tail call, is absorbed. body then has " +
         "more than one range and notice names where each further one starts; define_function there takes it out again, with " +
         "carved_from naming this function, and defining the target first, or analyze, does the same. " +
-        "Code that only jumps away is the exception: Ghidra makes of it a thunk, the stub alone, and makes a function of what " +
-        "it jumps to as well where none stands there, and so on along a chain of stubs. also_made names each, and each has a " +
-        "journal line of its own. " +
+        "Code that only jumps away can be the exception: where Ghidra takes it for a stub, it makes a thunk of it, the stub " +
+        "alone, and a function of what it jumps to as well where none stands there, and so on along a chain of stubs. " +
+        "also_made names each, and each has a journal line of its own. " +
         "Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program, where list_bookmarks " +

@@ -5,9 +5,9 @@ using Const24.GhidraSharp.Tests.Integration;
 namespace Const24.GhidraSharp.Tests.Correctness;
 
 /// <summary>
-/// Code that only jumps away, of which Ghidra makes a stub and a function of what it jumps to: every function a call made is
-/// in its reply and in the journal, and a name given for the stub is the stub's own, on images whose every instruction is
-/// written here.
+/// Code that only jumps away and that Ghidra takes for a stub, making a function of what it jumps to as well: every function
+/// a call made is in its reply and in the journal and comes back by a replay, and a name given for the stub is the stub's own,
+/// on images whose every instruction is written here.
 /// </summary>
 [Trait("Category", "Integration")]
 [Trait("Tier", "Correctness")]
