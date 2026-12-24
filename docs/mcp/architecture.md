@@ -183,7 +183,8 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
-what differs (D84). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
+what differs (D84). It does so in a pass on the program (B78), so that each line meets what the lines ahead of it left: a wet
+pass is kept at its end and a dry one rolled back, and the two say the same (D281). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
 `MarkupReplay` replays with the type lines in the journal's order (D214). A line in a form this version does not write
 folds into no intent: format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates
 documented, or an edit without a field this version writes on every edit of its kind, as a `set_type` line without
@@ -211,8 +212,8 @@ nothing stops the script. A save writes `save_attempt` before as well, because a
 omit: it reads as those edits being gone.
 
 `SessionManager` writes the import line, before the marker that makes the project count, `quarantine`, `jvm_death` and
-`writable_open`; `MarkupReplay` writes the lines of what a replay displaced, an edit's and a replaced layout's; the tools
-write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
+`writable_open`; `MarkupReplay` writes the lines of what a replay displaced, an edit's and a replaced layout's, all at once
+before its pass is kept, and rolls the pass back where the journal refuses them (D282); the tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
 for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never sent. The RPC that
 writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
 does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and an append waits out a

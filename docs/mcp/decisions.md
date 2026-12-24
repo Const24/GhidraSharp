@@ -7671,3 +7671,57 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
   imports, one import in its library and one in a namespace there, have their names after a save and a reopen, red with the
   rename out. The notice of a refused name is held on Ghidra, at a stub with two labels given the second one's name, and in
   `StandInEngineTests` on an engine that refuses any name, both red with the `catch` out.
+
+## D281 — a replay's pass is played on the engine, and a dry run is the wet pass rolled back
+
+**Proposed (amends D84 and D214, and D120's "dry or not").** A dry run worked out what a wet pass would do from the program as
+it stood before the pass, and wrote nothing. But a line lands on what the lines before it left. So a line naming a type the
+replay had yet to make could not be asked about and was counted `applied` unchecked, a `define_function` could still be refused
+when tried, and a `set_type` the wet pass applies could come back `failed`, as the program held a length the lines ahead of it
+would have ended.
+
+- **One path.** `replay_markup` opens a pass on the program (B78) and compares and writes each line in it, dry as wet. A wet pass
+  is kept at its end and a dry one rolled back. So a dry run's counts and rows are the wet pass's, for every kind of line, and
+  none is counted unchecked. What differs is what a wet pass alone needs or does: a writable program, its lines in the journal,
+  `dry_run` and the note's first words.
+- **What a step meets is asked at its turn.** D84 compared everything before anything was written, and D214 judged the store
+  before any write. That holds now for one question, how long a run of lines from the first the program holds. For each
+  `set_type` step behind that run the engine is asked what the type would take on the program as the steps ahead of it left it.
+- **So one value that no line explains is one conflict** where the journal's value is kept: on the first line that takes it, as
+  the lines behind that one meet the journal's own. Asked before the first write, each line in whose way it stood had one. Where
+  the program's value is kept it stands in the way of each, and each has its row, as before. A type's layout is still told from
+  what stood before the first write, since the first line to state the type replaces it.
+- **Edits are counted as unsaved when the pass is kept.** A dry run leaves `unsaved_changes` as it found it, and so does a pass
+  that ends in an exception or whose server dies.
+- **A pass that ends in an exception, or whose caller leaves, is rolled back,** and leaves no line. It left what it had written
+  and a `replay` line with `completed` false (D84, D119).
+- **A dry run takes the write turn,** since it writes: it waits behind an edit and a script as an edit does, and gives way to a
+  forced close. Other calls on the program wait on the server meanwhile. On a project rebuilt it makes the functions the journal
+  makes, so it takes as long as the wet pass, on a program opened read-only too.
+- **Every call between the pass's begin and its end goes through the pass's client.** One through the session's client would wait
+  for the pass that waits for it. The stand-in engine of the tests refuses a call of no pass while one is open, so that a miss
+  fails where it is made.
+- Rejected: the pass played in the client before the first write, by the sizes each type line states and the types each holds.
+  The program is the one holder of its own layout, and a client's copy of it is wrong at some shape: a struct in a struct, a
+  typedef with a body, a comment between two words of C source.
+- Rejected: one call that takes the whole replay. The rules a step is judged by would move into the server or travel with each
+  step, and the replay's reads and refusals are the calls the tools make (B78).
+
+## D282 — what a pass displaced is on record before the pass is kept, or the pass is rolled back
+
+**Proposed (amends D119's "A refused line holding a displaced value stops the pass" and "A pass that wrote leaves its line, cut off
+or not", and D120).** A replay wrote a value and then its line, so where the journal refused the line one displaced value was on
+record in the reply alone, and the pass stopped there with what it had written so far in the program.
+
+- **A wet pass collects the lines that hold what it displaced, and appends them together before it is kept.** All of them are in
+  the journal or none is.
+- **Where the journal refuses them the pass is rolled back whole.** The program is as it was before the pass, so no value is gone
+  and nothing has to be on record. The reply counts what the pass came to, `completed` is false, and `notice` says why and that
+  nothing was written; a replay once the journal takes lines does it from the start. This is the one case of `completed` false.
+- **The `replay` line comes after the pass is kept.** A server that dies while the pass ends leaves none, so no open reads that
+  the journal's edits are back. Where the journal refuses that line alone the pass stands, and `notice` says what its absence
+  costs, as in D119.
+- **Lines that name what a pass displaced can stand without the pass,** where the server dies between the two. They tell of values
+  still in the last save, as the line of any edit lost with its server does.
+- **A `replay` line with `completed` false is read as it was,** from a journal written before this: an open says that a pass
+  stopped part way. No pass writes one any more.

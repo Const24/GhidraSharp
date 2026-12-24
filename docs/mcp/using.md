@@ -714,8 +714,7 @@ A few are worth knowing about before you need them:
     `name_refused`, `parse_failed` or another code the tool's description lists, with `reason` in words.
   - **The journal line holds the definition,** so `replay_markup` states it again where the journal wrote it among the
     `set_type` lines: a rebuilt store gets each type back as the call made it, before the data that names it, and a
-    `set_type` of `Rec6[16]` then lands as it did. A dry run counts a line that names a type the
-    replay makes as `applied` unchecked, as the type is not there to check it against, and its note says how many.
+    `set_type` of `Rec6[16]` then lands as it did.
 - **`analyze`** — runs auto-analysis again, as the import ran it, so that what code `define_function` or a script decoded
   calls is made functions. `start` and `end` bound what it looks at again; `analyzerOptions` switches analyzers for that run
   alone. The reply counts functions and instructions before and after. What it made is an unsaved change, and the journal
@@ -771,17 +770,17 @@ An edit or a save that landed when the journal could not take its line, on a rea
 holding the file shut, still answers as done, and the reply says what the missing line costs. A save whose first line cannot be
 written is not sent at all, and its error begins `Nothing was saved`, because the journal has to know a save may have landed before one can
 (D49).
-A replay answers with its report, and `notice` says what the journal lacks. It stops at a refused line holding a value it displaced,
-since the reply is then that value's only record: what it wrote up to there is counted, and a replay once the journal takes lines
-goes on from there (D119).
+A replay answers with its report, and `notice` says what the journal lacks. The lines holding the values it displaced go down
+together before the pass is kept: where the journal refuses them the pass is rolled back, nothing is written, and a replay once
+the journal takes lines does it from the start (D282).
 
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
 `applied`, `existing`, `conflict`, `failed`, `unmapped`, `refused` and `other_form`, each counted by kind, with a row only for what was not
 clean. Run it before deleting a store as well: on a program that already carries its journal, everything but the lines in another form
 should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
-and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false for a pass that stopped part way,
-and it counts no line after the stop. After such a pass, the next `open_program` still counts `before_last_import`, and its note
-says a replay has to complete.
+and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false where the journal refused the lines
+of what the pass displaced and the pass was rolled back: the counts then say what it came to, and nothing is written. After such a
+pass, the next `open_program` still counts `before_last_import`.
 
 What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
 comes back as they left it, each place typed at the type and length they left and each type with the members they left, each
@@ -791,9 +790,10 @@ nothing. It replays only lines in this version's own form, the form its tools wr
 An address is the one the program reads: lines at `0x1000`, `1000`, `0x00001000` and `ram:1000`, where the program reads the four
 as one address, are lines at one place, of every kind, and the same offset in two address spaces is two places.
 The replay asks the program for its own print of each address before it writes, and an edit's line holds that print.
-A dry run counts what a wet one would, kind by kind, since
-everything it counts is decided before the first write; a line naming a type that a `define_struct` line of the same replay
-makes is counted `applied` unchecked, as a dry run makes no type, and the note says how many were.
+A dry run is the wet pass, rolled back at its end: the same lines are written to the program in the same order, so its counts and
+its rows are the wet pass's, and then the program is as it was, `unsaved_changes` in `list_programs` with it (D281). So it takes the
+program's write turn, waiting behind an edit or a script, other calls on the program wait until it ends, and on a rebuilt project,
+where it makes the functions the journal makes, it takes as long as the wet pass. A program opened read-only takes one too.
 
 - **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it
   never recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its
