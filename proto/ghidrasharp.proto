@@ -444,8 +444,9 @@ message Reference {
   bool is_data = 6;
   int32 operand_index = 7;    // operand the ref is on; -1 = mnemonic-level (CodeUnit.MNEMONIC)
   bool is_primary = 8;        // the primary reference from that from-address/operand
-  // A call made by a jump: the instruction at from_address is a jump by its encoding, and analysis typed the reference
-  // a call because the jump lands on a function's entry and does not come back, as a tail call does.
+  // A call made by a jump: the instruction at from_address is a jump by its encoding, and does not come back, as a tail
+  // call does. Analysis types such a reference a call where the jump lands on a function's entry, and leaves it a jump,
+  // is_call false, where it goes to an import through its slot.
   bool tail_call = 9;
 }
 

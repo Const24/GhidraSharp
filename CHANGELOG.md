@@ -682,7 +682,8 @@ below says what an older server answers, it is one that reports this client's wi
   listing holds on them; each `FoundValue` names its block, its function and the instruction, defined data or undefined
   bytes holding it, and the result says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
-  does not come back; the reference keeps the type Ghidra gave it. False from an older server. ([B38](docs/bridge/decisions.md))
+  does not come back, and for a jump to an import through its slot, which Ghidra types as a jump, so `IsCall` is false there;
+  the reference keeps the type Ghidra gave it. False from an older server. ([B38, B75](docs/bridge/decisions.md))
 - **`GhidraImport.SlotAddress`** is the address of the slot the program reaches an import through, as a PE's import table gives
   it one, the lowest of several, or null where it has none; `GetReferencesToAsync` on it gives the instructions that read it.
   `ResolvedAddress` keeps its value, and its documentation says what it is: for a PE that is not bound, what the file holds in
@@ -954,8 +955,8 @@ below says what an older server answers, it is one that reports this client's wi
   ([D101](docs/mcp/decisions.md))
 - **`function` with `detail` `summary` gives `size`,** how many addresses the body holds, as `list_functions` does.
 - **`function` takes `detail` `calls`:** what the code calls, the data it refers to, with names, types and values, so a string
-  reads as its text, and the constants in its operands, without decompiling. The first 100 places are named.
-  ([D108](docs/mcp/decisions.md))
+  reads as its text, and the constants in its operands, without decompiling. An import a jump through its slot reaches is
+  among the calls. The first 100 places are named. ([D108, D272](docs/mcp/decisions.md))
 - **`listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`,** and its notice says what is at
   the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row gives in
   `stack_variables` each place in the stack frame its operands refer to: `frame_offset`, and the `name` and `storage` of the
@@ -978,8 +979,9 @@ below says what an older server answers, it is one that reports this client's wi
   `next_offset` passed as `start` and `offset`. `function` with a range is refused, and so are `address` with either end and
   one end alone. ([D132, D228](docs/mcp/decisions.md))
 - **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
-  call because it does not come back. A jump overridden to a plain call is not one. ([D132](docs/mcp/decisions.md),
-  [B42](docs/bridge/decisions.md))
+  call because it does not come back, and for a jump to an import through its slot, which keeps the type of a jump, `is_call`
+  false. A jump overridden to a plain call is not one. ([D132, D272](docs/mcp/decisions.md),
+  [B42, B75](docs/bridge/decisions.md))
 - **`list_data`** lists the data a program defines in a range, or with `asType` reads its bytes one item after another as that
   type, writing nothing, paged by `next_start`. A pointer's row, there and in `data_at`, names `pointer_target_function` and
   `pointer_target_function_entry`, the function whose body holds the target, so a slot of a method table read as `pointer`
@@ -1136,7 +1138,8 @@ below says what an older server answers, it is one that reports this client's wi
   `define_function` at that start or `analyze`, as the description says. ([D182](docs/mcp/decisions.md))
 - **`xrefs` takes `byFunction` with a range, and names the function at the `to` end.** With a range and `byFunction` the
   references of a region come as one row per function that holds a source, with its `references`, `calls`,
-  `tail_calls`, `jumps`, `data` and `other` counts and its first 5 `sites`, and `outside_functions` for the sources no
+  `tail_calls`, `jumps`, `data` and `other` counts, a tail call among the calls whatever type its reference has, and its
+  first 5 `sites`, and `outside_functions` for the sources no
   function holds, so a caller does not count that from pages of rows. One call reads at most 50,000
   references and says `partial` and `next_start` past that; one address with more is refused, with the flat call that
   pages its references. Every `xrefs` row carries `to_function` and `to_function_entry` beside `from_function`.

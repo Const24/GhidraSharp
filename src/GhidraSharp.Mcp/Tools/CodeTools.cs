@@ -243,7 +243,7 @@ public sealed class CodeTools
         var rows = await client.GetInstructionsAsync(fd.EntryPoint, 0, ct).ConfigureAwait(false);
 
         // A stack reference is a local, which function 'full' and listing's stack_variables name already.
-        var calls = ByTarget(refs.Where(r => r.IsCall));
+        var calls = ByTarget(refs.Where(r => r.IsCall || r.IsTailCall));
         var reads = ByTarget(refs.Where(r => r.IsData && !r.IsCall && !r.ToAddress.StartsWith("Stack[", StringComparison.Ordinal)));
         var places = calls.Concat(reads).Select(t => t.To).Distinct(StringComparer.Ordinal).ToList();
 

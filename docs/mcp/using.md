@@ -511,7 +511,8 @@ A few are worth knowing about before you need them:
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
   does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
-  types of a call; `tail_call` true marks a call made by a jump, and `anchors` rows carry it too. Instead of `address`,
+  types of a call, and one through an import's slot reads `COMPUTED_JUMP`, `is_call` false; `tail_call` true marks both as
+  a call made by a jump (D272), and `anchors` rows carry it too. Instead of `address`,
   `start` and `end` bound a range, end included, and `to` or `from` gives every reference into it or made from it, the
   reference graph of a region in one call. That reply holds at most `limit` rows and goes on from `next_start` and
   `next_offset`, passed as `start` and `offset`: a page can end inside one address's references, as on a function's entry
@@ -564,7 +565,8 @@ A few are worth knowing about before you need them:
   at, the notice says what is there instead: the inside of a data item, with where it starts, or an instruction.
 - **`function` with `detail` `calls`** — what the code calls, the data it refers to and the constants in its operands,
   without decompiling. Each call and data place comes once, with every `from` that refers to it, and the first 100 are
-  named; a data place the program defines gives its `data_type` and `value`, so a string reads as its text. A constant
+  named; an import a jump through its slot reaches is among the calls (D272). A data place the program defines gives its
+  `data_type` and `value`, so a string reads as its text. A constant
   is a scalar operand as the text prints it, `0x2a`, with no register beside it and no reference made from its operand:
   `[EBP + -0x4]` is a local, which `listing` names in `stack_variables`, and a scalar analysis made a reference from is
   an address, listed in `data` or `calls`. Like `xrefs`, it holds only references analysis recorded, and

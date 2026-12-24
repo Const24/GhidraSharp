@@ -84,4 +84,88 @@ public sealed class PeImportsTests : IEngineGated
         Assert.Equal(4, rows.Count);
         Assert.All(rows, row => Assert.Null(Field(row, "iat_slot")));
     }
+
+    // Ghidra types a jump inside the program that does not come back as a call, and one to an import as the jump it is, so
+    // the row of a function that ends in the import said that control comes back.
+    [Fact]
+    public async Task A_jump_through_an_imports_slot_is_a_tail_call_and_a_call_or_a_read_of_it_is_none()
+    {
+        await using var bench = await OpenAsync();
+        var imports = await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct));
+
+        async Task<List<string>> ToAsync(string address) =>
+            [.. Rows(await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, address, ct: Ct))
+                .Select(row => $"{Field(row, "from")} {Field(row, "type")} is_call {Field(row, "is_call")}, is_jump {Field(row, "is_jump")}, tail_call {Field(row, "tail_call")}")];
+        Task<List<string>> ToImportAsync(string name) => ToAsync(imports.Single(i => i.Name == name).ExternalAddress);
+
+        Assert.Equal(
+            [
+                $"{PeWithImports.SlotOf(PeWithImports.Called)} DATA is_call False, is_jump False, tail_call False",
+                $"{PeWithImports.CallsTheSlot} COMPUTED_CALL is_call True, is_jump False, tail_call False",
+            ],
+            await ToImportAsync(PeWithImports.Called));
+        Assert.Equal(
+            [
+                $"{PeWithImports.SlotOf(PeWithImports.Jumped)} DATA is_call False, is_jump False, tail_call False",
+                $"{PeWithImports.TheJump} COMPUTED_JUMP is_call False, is_jump True, tail_call True",
+            ],
+            await ToImportAsync(PeWithImports.Jumped));
+        // The stub is one such jump and nothing else, and the call that reaches it comes back.
+        Assert.Equal(
+            [
+                $"{PeWithImports.SlotOf(PeWithImports.Stubbed)} DATA is_call False, is_jump False, tail_call False",
+                $"{PeWithImports.Stub} COMPUTED_JUMP is_call False, is_jump True, tail_call True",
+                $"{PeWithImports.CallsTheStub} UNCONDITIONAL_CALL is_call True, is_jump False, tail_call False",
+            ],
+            await ToImportAsync(PeWithImports.Stubbed));
+        // The jump's reference to the slot is no jump to the import, and neither is the load of a datum's slot.
+        Assert.Equal(
+            [$"{PeWithImports.TheJump} INDIRECTION is_call False, is_jump False, tail_call False"],
+            await ToAsync(PeWithImports.SlotOf(PeWithImports.Jumped)));
+        Assert.Equal(
+            [$"{PeWithImports.ReadsTheDatum} READ is_call False, is_jump False, tail_call False"],
+            await ToAsync(PeWithImports.SlotOf(PeWithImports.Datum)));
+    }
+
+    private static readonly string[] Counts = ["references", "calls", "tail_calls", "jumps", "data", "other"];
+
+    // Counted as a jump, the one tail call of the function was in no count of its calls.
+    [Fact]
+    public async Task By_function_that_jump_counts_among_the_calls_and_the_tail_calls()
+    {
+        await using var bench = await OpenAsync();
+
+        var groups = Items(await NavigationTools.Xrefs(
+            bench.Sessions, bench.ProgramId, direction: "from", start: PeWithImports.CallsTheSlot, end: PeWithImports.ReadsTheDatum, byFunction: true, ct: Ct));
+
+        Assert.Equal(
+            [
+                $"{PeWithImports.CallsTheSlot}: references 2, calls 1, tail_calls 0, jumps 0, data 1, other 0",
+                $"{PeWithImports.JumpsThroughTheSlot}: references 3, calls 2, tail_calls 1, jumps 0, data 0, other 1",
+                $"{PeWithImports.CallsTheStub}: references 1, calls 1, tail_calls 0, jumps 0, data 0, other 0",
+                $"{PeWithImports.Stub}: references 2, calls 1, tail_calls 1, jumps 0, data 0, other 1",
+                $"{PeWithImports.ReadsTheDatum}: references 1, calls 0, tail_calls 0, jumps 0, data 1, other 0",
+            ],
+            groups.Select(g => $"{Field(g, "function_entry")}: " + string.Join(
+                ", ", Counts.Select(count => $"{count} {Field(g, count)}"))));
+    }
+
+    [Fact]
+    public async Task Function_calls_lists_an_import_reached_by_a_jump()
+    {
+        await using var bench = await OpenAsync();
+        var jumped = (await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct))).Single(i => i.Name == PeWithImports.Jumped);
+
+        var calls = CallsOf(await CodeTools.Function(bench.Sessions, bench.ProgramId, PeWithImports.JumpsThroughTheSlot, "calls", ct: Ct));
+
+        Assert.Equal(
+            [
+                $"{PeWithImports.CallsTheSlot} from {PeWithImports.JumpsThroughTheSlot}",
+                $"{jumped.ExternalAddress} from {PeWithImports.TheJump}",
+            ],
+            calls.Select(call => $"{Field(call, "to")} from {string.Join(" ", (IEnumerable<string>)Field(call, "from")!)}"));
+        Assert.Equal(PeWithImports.Jumped, Field(calls[1], "name"));
+    }
+
+    private static List<object> CallsOf(object function) => [.. (IEnumerable<object>)Field(function, "calls")!];
 }

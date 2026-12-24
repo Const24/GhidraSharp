@@ -606,6 +606,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private void addSummaries(Iterable<Reference> found, List<ReferenceSummary> out) {
         for (Reference ref : found) {
             RefType type = ref.getReferenceType();
+            // A jump to an import keeps the type of a jump, as an override reaches only a target in memory (B75).
+            boolean leaves = type.isCall() || (type.isJump() && ref.getToAddress().isExternalAddress());
             out.add(new ReferenceSummary(
                     ref.getFromAddress().toString(),
                     ref.getToAddress().toString(),
@@ -615,7 +617,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     type.isData(),
                     ref.getOperandIndex(),
                     ref.isPrimary(),
-                    type.isCall() && madeByJump(ref.getFromAddress())));
+                    leaves && madeByJump(ref.getFromAddress())));
         }
     }
 

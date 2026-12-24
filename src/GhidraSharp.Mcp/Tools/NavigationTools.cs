@@ -419,8 +419,9 @@ public sealed partial class NavigationTools
         "read it, and not the calls through a stub. " +
         "A row names from_function with its from_function_entry, the function whose body holds from; a row without " +
         "them comes from outside every function, as a pointer in data does. to_function and to_function_entry name the " +
-        "function whose body holds to in the same way. tail_call true marks a call made by a jump, " +
-        "a jmp or bra to another function, which Ghidra types as a call: control does not come back after it. " +
+        "function whose body holds to in the same way. tail_call true marks a call made by a jump: " +
+        "a jmp or bra to another function, which Ghidra types as a call, or a jump to an import through its slot, " +
+        "which it types as a jump, is_call false; control does not come back after either. " +
         "An empty reply carries absence, saying what the address is: " +
         "address as the server read it, address_in_memory, which is false off the map and also for an import's xref_address, the " +
         "containing_function with its function_entry, where a reference to a function names that entry, and scope. " +

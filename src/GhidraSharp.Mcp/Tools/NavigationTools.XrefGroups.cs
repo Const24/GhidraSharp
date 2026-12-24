@@ -94,8 +94,8 @@ public sealed partial class NavigationTools
         public void Add(GhidraReference reference, FunctionIndex functions)
         {
             References++;
-            // One count per reference, a call first: the four then sum to references.
-            if (reference.IsCall)
+            // One count per reference, a call first: the four then sum to references. A jump to an import is a call (D272).
+            if (reference.IsCall || reference.IsTailCall)
             {
                 _calls++;
                 _tailCalls += reference.IsTailCall ? 1 : 0;
