@@ -7602,7 +7602,7 @@ journal had no line for the target. A field report.
 
 ## D280 — a name given for a stub is the stub's, by a rename in the same call
 
-**Proposed (leaves D261 as it is).** `define_function` takes a name, and at code that only jumps away the name was lost: Ghidra
+**Accepted (leaves D261 as it is).** `define_function` takes a name, and at code that only jumps away the name was lost: Ghidra
 looks for a thunk before it makes a function, and makes the thunk without the name it was given (D261). The reply's `name` was
 the one Ghidra computes, or that of a label which stood there, and nothing said that the caller's was gone. A field report.
 
@@ -7625,3 +7625,10 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
   to say why, it would have to name the stub's target, which no reply gives where that function stood before.
 - **What it costs:** two lines for one call, and a stub that no longer follows its target's name, which is what a name of its
   own means.
+- **What holds it:** `StubFunctionsTests` gives a stub a name and then renames its target: the stub keeps its own, and on a
+  rebuilt store the first replay brings both names and the second finds every line `existing`, red with the rename out. A name
+  the stub reads already is no refusal and has no `rename` line, red with the comparison out, where Ghidra's refusal is in the
+  notice. A label on the stub gives way to the name, red with the rename made only over a name behind `thunk_`. Two stubs of
+  imports, one import in its library and one in a namespace there, have their names after a save and a reopen, red with the
+  rename out. `StandInEngineTests` holds the notice of a refused name on an engine that refuses it, as no input is known that
+  brings Ghidra to that, red with the `catch` out.

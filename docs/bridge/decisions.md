@@ -2034,7 +2034,7 @@ set, and `JMP dword ptr [slot]` keeps a reference of type `COMPUTED_JUMP` to the
 
 ## B76 — a seed names a stub, and one that already reads the name ends no import
 
-**Proposed (amends D86's paragraph "A named function seed on a function analysis also found kept analysis's name" in
+**Accepted (amends D86's paragraph "A named function seed on a function analysis also found kept analysis's name" in
 [`docs/mcp/decisions.md`](../mcp/decisions.md), for a function whose name Ghidra computes).** Of a stub that only jumps away
 Ghidra makes a thunk, and a thunk nobody named has no name stored: it reads as its target does, with source `DEFAULT` (D261
 there). A seed that names a function already standing set the name, and then its source to `USER_DEFINED`, because setting the
@@ -2054,10 +2054,16 @@ without the name it was given.
   thing whoever made the function: a stub analysis found took the name before this.
 - **Rejected: another name first and then the stated one,** which would store the stated name on a stub that reads it. The stub
   would then keep that name when its target is renamed, and D261 found nothing there to pin.
+- **What holds it:** `ImportPlanIntegrationTests`, on an SH-2 image whose stub jumps to a function a seed names. A second seed
+  that gives the stub that name leaves the import standing, with an `existing` row and the source `DEFAULT`: red before this,
+  the import failing in the words above. One that gives it another is a `named` row, and the name is the stub's: red with every
+  function of source `DEFAULT` passed over. A seed that makes the stub gives it the stated name, red with that step out, where
+  the stub reads `thunk_FUN_` and its target's address. No kept test holds the wider `catch`: a recorded run with the check of
+  the source taken out and the `catch` in had the import standing and one `failed` row of reason `name_refused`.
 
 ## B77 — the server names each function a definition made beside the one asked for
 
-**Proposed (extends B59).** `DefineFunction`, each row of `DefinePointedFunctions` and each function seed of an import
+**Accepted (extends B59).** `DefineFunction`, each row of `DefinePointedFunctions` and each function seed of an import
 answered for the function at the address asked for and no other. Of code that only jumps away Ghidra makes a thunk, and where
 no function stands at what it jumps to it makes one there first, by the command it makes any function with, which looks for a
 thunk again: so a chain of stubs becomes functions link by link, up to one that stands or one that is no stub
@@ -2077,3 +2083,11 @@ thunk again: so a chain of stubs becomes functions link by link, up to one that 
 - **Rejected: a listener on the program's events around the command,** which would name a function whatever made it. It would
   also see a target made before a `not_a_function`, which no input reaches (D113 there), and it would have to flush the
   program's event queue at every row of a table.
+- **What holds it:** `StubFunctionsTests`, on an SH-2 image with a stub, a stub of that stub and what they jump to: the call at
+  the second names the two others in the chain's order, red with the walk stopped after one link; a stub of a function that
+  stood names none, red with the bound by the count taken out; and a stub that jumps out of memory, for which Ghidra makes an
+  external function, names none, red with the check for one taken out. `PointedFunctionsIntegrationTests` has a Thumb stub
+  whose target comes back Thumb on a rebuilt store by the bit alone, as ARM code without it. The service tests and
+  `MappingContractTests` hold the mapping on both replies, red with a mapper's line out. No test holds the check for a loader's
+  placeholder: on the ELF image of the tests, a stub whose import's placeholder and external function had been taken out was no
+  thunk to Ghidra.
