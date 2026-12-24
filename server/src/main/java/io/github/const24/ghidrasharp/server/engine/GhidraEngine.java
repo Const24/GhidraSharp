@@ -430,11 +430,11 @@ public interface GhidraEngine {
     /** One seed's result: a failed seed is a row, and leaves the import standing. */
     record SeedOutcome(
             String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName,
-            String target, boolean instructionSetBit) {
+            String target, boolean instructionSetBit, List<MadeFunction> alsoMade) {
 
         public SeedOutcome(
                 String kind, String address, String outcome, String reason, String detail, String name, String carvedFrom, String replacedName) {
-            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "", false);
+            this(kind, address, outcome, reason, detail, name, carvedFrom, replacedName, "", false, List.of());
         }
 
         public static SeedOutcome failed(String kind, String address, String reason, String detail) {
@@ -443,7 +443,7 @@ public interface GhidraEngine {
 
         /** The same outcome, told of the pointer at slot that leads to target, and whether that code stands under the low bit's instruction set. */
         public SeedOutcome ofPointer(String slot, String to, boolean underTheBit) {
-            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to, underTheBit);
+            return new SeedOutcome("pointer", slot, outcome, reason, detail, name, carvedFrom, replacedName, to, underTheBit, alsoMade);
         }
     }
 
@@ -588,15 +588,20 @@ public interface GhidraEngine {
             int instructionCount,
             String carvedFrom,
             List<DecodingStop> decodingStopped,
-            boolean instructionSetBit) {
+            boolean instructionSetBit,
+            List<MadeFunction> alsoMade) {
 
         public static DefineFunctionResult failure(String error) {
-            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of(), false);
+            return new DefineFunctionResult(false, error, "", "", "", "", List.of(), 0, "", List.of(), false, List.of());
         }
 
         public static DefineFunctionResult refused(String refusal, String reason) {
-            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of(), false);
+            return new DefineFunctionResult(true, "", refusal, reason, "", "", List.of(), 0, "", List.of(), false, List.of());
         }
+    }
+
+    /** A function Ghidra made beside the one asked for: what a stub, or a stub behind it, jumps to. */
+    record MadeFunction(String entry, String name, boolean instructionSetBit) {
     }
 
     /** Where a new function's flow went on and decoding could not follow, with the Error bookmark's comment. */

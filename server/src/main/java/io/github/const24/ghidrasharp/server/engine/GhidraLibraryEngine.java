@@ -1377,6 +1377,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DefineFunctionResult.failure(
                     "no instruction stands at " + entry + " after decoding; an Error bookmark there says why");
         }
+        int stood = p.getFunctionManager().getFunctionCount();
         CreateFunctionCmd create = wanted.isEmpty()
                 ? new CreateFunctionCmd(entry)
                 : new CreateFunctionCmd(wanted, entry, null, SourceType.USER_DEFINED);
@@ -1398,7 +1399,22 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 instructions,
                 carvedFrom,
                 decodingStops(p, created),
-                underTheLowBitSet(p, created.getEntryPoint()));
+                underTheLowBitSet(p, created.getEntryPoint()),
+                madeBeside(p, created, p.getFunctionManager().getFunctionCount() - stood - 1));
+    }
+
+    // The functions Ghidra made with a stub, the first `made` links of its chain: it makes a link only where it made the one
+    // before, so each past them stood already. Both counts have external functions in them, and the rows have none (B77).
+    private static List<MadeFunction> madeBeside(Program p, Function created, int made) {
+        List<MadeFunction> beside = new ArrayList<>();
+        Function link = created.getThunkedFunction(false);
+        for (int left = made; left > 0 && link != null; left--) {
+            if (!link.isExternal() && !isImportPlaceholder(p, link)) {
+                beside.add(new MadeFunction(link.getEntryPoint().toString(), link.getName(), underTheLowBitSet(p, link.getEntryPoint())));
+            }
+            link = link.getThunkedFunction(false);
+        }
+        return beside;
     }
 
     // Whether the instruction at entry stands under the instruction set an address's low bit names (ARM's Thumb):
@@ -3072,7 +3088,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return SeedOutcome.failed("function", seed.stated(), "undecodable", made.error());
         }
         return made.refusal().isEmpty()
-                ? new SeedOutcome("function", seed.stated(), "created", "", "", made.name(), made.carvedFrom(), "")
+                ? new SeedOutcome("function", seed.stated(), "created", "", "", made.name(), made.carvedFrom(), "", "", false, made.alsoMade())
                 : SeedOutcome.failed("function", seed.stated(), made.refusal(), made.reason());
     }
 

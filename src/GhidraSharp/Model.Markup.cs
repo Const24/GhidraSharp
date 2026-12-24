@@ -46,6 +46,26 @@ public sealed record DefineFunctionOutcome
     /// same function again: by the entry with its low bit set.
     /// </summary>
     public bool InstructionSetBit { get; init; }
+
+    /// <summary>
+    /// The functions Ghidra made beside this one, nearest first: of code that only jumps away it makes a stub, and makes a
+    /// function of what it jumps to as well where none stands there, and so on along a chain of stubs. Empty for any other
+    /// code, and where every function behind the stub stood before.
+    /// </summary>
+    public IReadOnlyList<MadeFunction> AlsoMade { get; init; } = [];
+}
+
+/// <summary>A function Ghidra made beside the one asked for: what a stub, or a stub behind it, jumps to.</summary>
+public sealed record MadeFunction
+{
+    /// <summary>Where the function starts.</summary>
+    public required string Entry { get; init; }
+
+    /// <summary>What it is called.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Its code stands under the instruction set an address's low bit names, as <see cref="DefineFunctionOutcome.InstructionSetBit"/> says of the stub.</summary>
+    public bool InstructionSetBit { get; init; }
 }
 
 /// <summary>A place a new function's flow reached and no instruction could be decoded at.</summary>

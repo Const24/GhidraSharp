@@ -71,6 +71,9 @@ public sealed partial class AnnotationTools
         "holds takes that code into the body, so a routine this one ends by jumping to, a tail call, is absorbed. body then has " +
         "more than one range and notice names where each further one starts; define_function there takes it out again, with " +
         "carved_from naming this function, and defining the target first, or analyze, does the same. " +
+        "Code that only jumps away is the exception: Ghidra makes of it a thunk, the stub alone, and makes a function of what " +
+        "it jumps to as well where none stands there, and so on along a chain of stubs. also_made names each, and each has a " +
+        "journal line of its own. " +
         "Decoding also stops where the flow meets a word that does not decode, " +
         "defined data or memory that does not exist: the function then ends short of that place, decoding_stopped " +
         "lists each with Ghidra's reason, and the Error bookmark decoding left stays in the program, where list_bookmarks " +
@@ -102,7 +105,7 @@ public sealed partial class AnnotationTools
         return await AnswerDefineFunctionAsync(s, journal, outcome).ConfigureAwait(false);
     }
 
-    /// <summary>The most rows one reply lists; the counts are of every pointer.</summary>
+    /// <summary>The most rows a list of one reply has; the counts are of every pointer.</summary>
     internal const int MostPointerRows = 256;
 
     [McpServerTool(Name = "define_pointed_functions", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
@@ -117,7 +120,8 @@ public sealed partial class AnnotationTools
         "failed, and pointers has a row for each in table order, the first of them up to 256 or as many as the reply's size " +
         "holds, with pointers_total when it lists fewer than there are: pointer is where it is, target " +
         "the code it leads to with the bit taken off, and a failed row's reason is null_pointer, no_bytes, bad_address " +
-        "or one of define_function's refusals. Each function made is journaled as a define_function line, so " +
+        "or one of define_function's refusals. created counts pointers; a stub's target made with it is in also_made. " +
+        "Each function made is journaled as a define_function line, so " +
         "replay_markup puts it back without the table being read again; code decoded where no function could be made " +
         "(not_a_function) stays with no line, and notice says so. Needs a writable program.")]
     public static async Task<object> DefinePointedFunctions(
@@ -152,15 +156,17 @@ public sealed partial class AnnotationTools
         string? refusal = null;
         foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
         {
-            try
+            foreach (var (entry, append) in LinesOf(s, journal, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit, row.AlsoMade))
             {
-                await journal.AppendDefineFunctionAsync(s.StoreKey, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                unrecorded.Add(row.Target!);
-                refusal ??= e.Message;
+                try
+                {
+                    await append().ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    unrecorded.Add(entry);
+                    refusal ??= e.Message;
+                }
             }
         }
         var notice = unrecorded.Count == 0
@@ -182,9 +188,14 @@ public sealed partial class AnnotationTools
             detail = row.Detail,
             carved_from = row.CarvedFrom,
         }).ToList();
+        var alsoMade = made.Pointers
+            .SelectMany(row => row.AlsoMade.Select(also => new { entry = also.Entry, name = also.Name, stub = row.Target }))
+            .ToList();
         // A failed row carries define_function's refusal text, as long as it is, so 256 rows passed what a reply holds
-        // (D131): the list ends where its size does too, and the counts stay of every pointer (D220).
+        // (D131): the list ends where its size does too, and the counts stay of every pointer (D220). What no count but its
+        // own total says comes first, as a long table's rows would leave it no room.
         var budget = SizeCut.RowsChars;
+        var alsoListed = SizeCut.Fitting(alsoMade.Take(MostPointerRows).ToList(), ref budget);
         var listed = SizeCut.Fitting(rows, ref budget);
         return new
         {
@@ -193,6 +204,8 @@ public sealed partial class AnnotationTools
             failed = made.Pointers.Count(row => row.Outcome == "failed"),
             pointers = rows.Take(listed).ToList(),
             pointers_total = made.Pointers.Count > listed ? made.Pointers.Count : (int?)null,
+            also_made = alsoMade.Count == 0 ? null : alsoMade.Take(alsoListed).ToList(),
+            also_made_total = alsoMade.Count > alsoListed ? alsoMade.Count : (int?)null,
             notice,
         };
     }
@@ -259,10 +272,13 @@ public sealed partial class AnnotationTools
         if (outcome.Refusal is null)
         {
             s.NoteEdit();
-            notice = await RecordAsync(
-                () => journal.AppendDefineFunctionAsync(s.StoreKey, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit),
-                EditUnrecorded).ConfigureAwait(false);
-            notice = Joined(AbsorbedByJump(outcome), notice);
+            notice = AbsorbedByJump(outcome);
+            foreach (var (entry, append) in LinesOf(
+                s, journal, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit, outcome.AlsoMade))
+            {
+                var line = entry == outcome.Entry ? "its line" : $"the line of the function at {entry}";
+                notice = Joined(notice, await RecordAsync(append, EditUnrecorded, line).ConfigureAwait(false));
+            }
         }
         else if (DecodedBeforeRefusing(outcome))
         {
@@ -281,8 +297,24 @@ public sealed partial class AnnotationTools
             instruction_count = outcome.InstructionCount,
             carved_from = outcome.CarvedFrom,
             decoding_stopped = outcome.DecodingStopped.Select(stop => new { at = stop.Address, reason = stop.Reason }).ToList(),
+            also_made = outcome.AlsoMade.Count == 0
+                ? null
+                : outcome.AlsoMade.Select(also => new { entry = also.Entry, name = also.Name }).ToList(),
             notice,
         };
+    }
+
+    // One line for the function asked for and one for each Ghidra made with it, which names the stub it came with (D279).
+    private static IEnumerable<(string Entry, Func<Task> Append)> LinesOf(
+        ProgramSession s, MarkupJournal journal, string entry, string? carvedFrom, string name, bool instructionSetBit,
+        IReadOnlyList<MadeFunction> alsoMade)
+    {
+        yield return (entry, () => journal.AppendDefineFunctionAsync(s.StoreKey, entry, carvedFrom, name, instructionSetBit));
+        foreach (var also in alsoMade)
+        {
+            yield return (also.Entry, () => journal.AppendDefineFunctionAsync(
+                s.StoreKey, also.Entry, null, also.Name, also.InstructionSetBit, madeWithStub: entry));
+        }
     }
 
     // Ghidra follows a jump into code no function holds and stops at a call, so a body in more than one range is the usual

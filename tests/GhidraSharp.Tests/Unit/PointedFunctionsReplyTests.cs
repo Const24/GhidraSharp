@@ -93,6 +93,39 @@ public sealed class PointedFunctionsReplyTests
         Assert.Null(ToolReply.Field(reply, "pointers_total"));
     }
 
+    // A stub's target is no pointer's, so no count but the list's own total says how many there were.
+    [Fact]
+    public async Task What_was_made_with_the_tables_stubs_ends_where_the_size_does_too_and_its_total_says_how_many_there_were()
+    {
+        var pointers = Enumerable.Range(0, 300).Select(StubWithItsTarget).ToList();
+
+        var reply = await AnswerAsync(pointers);
+
+        var beside = ((IEnumerable<object>)ToolReply.Field(reply, "also_made")!).ToList();
+        Assert.InRange(beside.Count, 1, 299);
+        Assert.Equal(
+            pointers.Take(beside.Count).Select(p => (p.AlsoMade[0].Entry, p.AlsoMade[0].Name, p.Target)),
+            beside.Select(row => ((string)ToolReply.Field(row, "entry")!, (string)ToolReply.Field(row, "name")!, (string?)ToolReply.Field(row, "stub"))));
+        Assert.Equal(300, ToolReply.Field(reply, "also_made_total"));
+        // One budget for the two lists, of which the pointers keep a row at the least.
+        var rows = ((IEnumerable<object>)ToolReply.Field(reply, "pointers")!).ToList();
+        Assert.NotEmpty(rows);
+        Assert.InRange(Chars(beside), 1, SizeCut.RowsChars);
+        Assert.InRange(Chars(reply), 1, Truncate.HostCeilingChars);
+        Assert.Equal((300, 300), (ToolReply.Field(reply, "created"), ToolReply.Field(reply, "pointers_total")));
+    }
+
+    // The names are long enough that the lists pass the size before the count that ends the pointers' rows.
+    private static SeedOutcome StubWithItsTarget(int slot) => new()
+    {
+        Kind = "pointer",
+        Address = Hex(0x800 + (4 * slot)),
+        Target = Hex(0x10000 + (8 * slot)),
+        Outcome = "created",
+        Name = "stub_" + slot.ToString(CultureInfo.InvariantCulture),
+        AlsoMade = [new MadeFunction { Entry = Hex(0x20000 + (8 * slot)), Name = new string('n', 200) + slot.ToString(CultureInfo.InvariantCulture) }],
+    };
+
     private static object Row(SeedOutcome row) => new
     {
         pointer = row.Address,

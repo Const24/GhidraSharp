@@ -179,13 +179,15 @@ service GhidraSharpService {
 
   // Decode at an address and make a function there, with no re-analysis. An address or a name that cannot
   // take one is a normal reply naming the refusal, and the program stays as it was, except after not_a_function:
-  // Ghidra refused the function once the code was decoded, and that code stays.
+  // Ghidra refused the function once the code was decoded, and that code stays. Of code that only jumps away Ghidra makes
+  // a stub, and a function of what it jumps to as well where none stands there: also_made names each.
   rpc DefineFunction(DefineFunctionRequest) returns (DefineFunctionReply);
 
   // Reads the code pointers at an address and makes a function where each leads, by the rule an import's pointer
   // table is read by: a 0 is an unused slot, a slot with no bytes is a row, and under a language that keeps its
   // instruction set in an address's low bit the bit sets it for the code the pointer leads to. Code that already
-  // stands is not decoded again, and a function already there is a row and stays as it is.
+  // stands is not decoded again, and a function already there is a row and stays as it is. What Ghidra makes of a stub's
+  // target is in the also_made of the stub's row.
   rpc DefinePointedFunctions(DefinePointedFunctionsRequest) returns (DefinePointedFunctionsReply);
 
   // Imported functions/symbols, each carrying the library/module it comes from.
@@ -349,6 +351,7 @@ message SeedOutcome {
   string replaced_name = 8; // on named: the name it took the place of, when anything had chosen that one
   string target = 9;      // on pointer: the code it leads to, with any instruction-set bit taken off
   bool instruction_set_bit = 10; // on pointer: that code stands under the instruction set an address's low bit names
+  repeated MadeFunction also_made = 11; // on created: as DefineFunctionReply has it, of this function
 }
 
 message PlacedEntry {
@@ -1681,6 +1684,17 @@ message DefineFunctionReply {
   // The function's code stands under the instruction set an address's low bit names (ARM's Thumb), whether this call
   // or an earlier one decoded it. Its entry is the even address, so only this says how to make the same function again.
   bool instruction_set_bit = 11;
+
+  // The functions Ghidra made beside this one, nearest first: of code that only jumps away it makes a stub, and a function
+  // of what it jumps to as well where none stands there, and so on along a chain of stubs. No external function is among
+  // them, as none is in a count of functions. Empty where the call made one function.
+  repeated MadeFunction also_made = 12;
+}
+
+message MadeFunction {
+  string entry = 1;
+  string name = 2;
+  bool instruction_set_bit = 3;  // as DefineFunctionReply's, of this function's own code
 }
 
 message DecodingStop {

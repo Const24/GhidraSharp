@@ -686,6 +686,26 @@ public sealed class ImportPlanIntegrationTests : IEngineGated
         Assert.Equal("made_by_hand", Assert.Single(named, f => f.EntryPoint == Sh2Image.Island).Name);
     }
 
+    // One seed makes three functions here: the stub it names, the stub that one jumps to and the code behind both.
+    [Fact]
+    public async Task Functions_made_of_a_seeds_stub_targets_are_counted_as_seeded()
+    {
+        await using var plain = new Bench(Sh2Image.FingerprintCases());
+        var analysisFound = (int)ToolReply.Field(Import(await plain.OpenAsync()), "functions_after_analysis")!;
+
+        await using var bench = new Bench(Sh2Image.FingerprintCases());
+        var import = Import(await bench.OpenAsync(seedFile: bench.NamedSeedFile("0x2078\tfunction\n")));
+
+        Assert.Equal(3, ToolReply.Field(import, "seeded"));
+        Assert.Equal(analysisFound + 3, ToolReply.Field(import, "functions_after_analysis"));
+        var seeds = ToolReply.Field(import, "seeds")!;
+        Assert.Equal(new Dictionary<string, int> { ["created"] = 1 }, (Dictionary<string, int>)ToolReply.Field(seeds, "function")!);
+        Assert.Equal(
+            [("0x2078", Stub, "thunk_FUN_00002040"), ("0x2078", JumpTarget, "FUN_00002040")],
+            ((IEnumerable<object>)ToolReply.Field(seeds, "also_made")!).Select(row => (
+                (string?)ToolReply.Field(row, "address"), (string?)ToolReply.Field(row, "entry"), (string?)ToolReply.Field(row, "name"))));
+    }
+
     [Fact]
     public async Task A_code_seed_decodes_before_analysis_and_makes_no_function()
     {

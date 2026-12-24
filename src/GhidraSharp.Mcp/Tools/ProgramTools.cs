@@ -306,8 +306,11 @@ public sealed class ProgramTools
                 analyzers = imported.Report is { Analyzers.Count: > 0 }
                     ? imported.Report.Analyzers.Select(a => new { name = a.Name, enabled = a.Enabled, status = a.Status }).ToList()
                     : null,
-                // Apart from functions_after_analysis, which counts them, so that what analysis found can still be read.
-                seeded = imported.Report?.Seeds.Count(s => s is { Kind: "function" or "pointer", Outcome: "created" }) ?? 0,
+                // Apart from functions_after_analysis, which counts them, so that what analysis found can still be read: with
+                // each function Ghidra made of what a seed's stub jumps to.
+                seeded = imported.Report?.Seeds
+                    .Where(s => s is { Kind: "function" or "pointer", Outcome: "created" })
+                    .Sum(s => 1 + s.AlsoMade.Count) ?? 0,
                 seeds = imported.Report is { Seeds.Count: > 0 } ? SeedRows(imported.Report.Seeds) : null,
                 entry = imported.Placed is not { } e ? null : new
                 {
@@ -380,6 +383,9 @@ public sealed class ProgramTools
         carved = seeds
             .Where(s => s.CarvedFrom is not null)
             .Select(s => new { address = s.Address, carved_from = s.CarvedFrom })
+            .ToList(),
+        also_made = seeds
+            .SelectMany(s => s.AlsoMade.Select(also => new { address = s.Address, entry = also.Entry, name = also.Name }))
             .ToList(),
         replaced_names = seeds
             .Where(s => s.ReplacedName is not null)

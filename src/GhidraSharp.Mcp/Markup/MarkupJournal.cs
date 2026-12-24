@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Const24.GhidraSharp.Mcp.Session;
@@ -234,30 +235,32 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.
     /// <paramref name="instructionSetBit"/> says it was decoded under the instruction set an address's low bit names;
     /// the line holds the entry, which is even, so a replay needs it to make the same function.
+    /// <paramref name="madeWithStub"/> is the stub Ghidra made this function with, where nobody asked for it by its address.
     /// </summary>
-    public Task AppendDefineFunctionAsync(string key, string address, string? old, string @new, bool instructionSetBit = false) =>
-        instructionSetBit
-            ? AppendLineAsync(key, new
-            {
-                v = FormatVersion,
-                ts = Now(),
-                kind = "define_function",
-                actor = MarkupEntry.Agent,
-                address = AddressForm.Normalize(address),
-                old,
-                @new,
-                instruction_set_bit = true,
-            })
-            : AppendLineAsync(key, new
-            {
-                v = FormatVersion,
-                ts = Now(),
-                kind = "define_function",
-                actor = MarkupEntry.Agent,
-                address = AddressForm.Normalize(address),
-                old,
-                @new,
-            });
+    public Task AppendDefineFunctionAsync(
+        string key, string address, string? old, string @new, bool instructionSetBit = false, string? madeWithStub = null)
+    {
+        var line = new JsonObject
+        {
+            ["v"] = FormatVersion,
+            ["ts"] = Now(),
+            ["kind"] = MarkupEntry.DefineFunctionKind,
+            ["actor"] = MarkupEntry.Agent,
+            ["address"] = AddressForm.Normalize(address),
+            ["old"] = old,
+            ["new"] = @new,
+        };
+        // Neither is on a line it says nothing about, not even as null: that line is as it was before the field.
+        if (instructionSetBit)
+        {
+            line["instruction_set_bit"] = true;
+        }
+        if (madeWithStub is not null)
+        {
+            line["made_with_stub"] = AddressForm.Normalize(madeWithStub);
+        }
+        return AppendLineAsync(key, line);
+    }
 
     /// <summary>
     /// Record types made or replaced, after they landed: the definition as it was stated, which a replay states again,

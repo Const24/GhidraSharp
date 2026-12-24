@@ -554,6 +554,17 @@ class GhidraSharpServiceImplTest {
     }
 
     @Test
+    void defineFunction_names_each_function_made_with_it_in_the_engines_order() {
+        DefineFunctionReply r = stub.defineFunction(DefineFunctionRequest.newBuilder().setAddress("0x2040").build());
+        assertEquals(2, r.getAlsoMadeCount());
+        assertEquals("00002080", r.getAlsoMade(0).getEntry());
+        assertEquals("thunk_FUN_00002090", r.getAlsoMade(0).getName());
+        assertTrue(r.getAlsoMade(0).getInstructionSetBit());
+        assertEquals("00002090", r.getAlsoMade(1).getEntry());
+        assertFalse(r.getAlsoMade(1).getInstructionSetBit());
+    }
+
+    @Test
     void defineStruct_passes_the_definition_and_maps_the_refusal_and_a_row_per_type() {
         DefineStructReply refused = stub.defineStruct(DefineStructRequest.newBuilder()
                 .setName("Rec")
@@ -600,6 +611,10 @@ class GhidraSharpServiceImplTest {
         assertEquals("00002000", made.getCarvedFrom());
         assertEquals("00002040", made.getTarget());
         assertTrue(made.getInstructionSetBit());
+        assertEquals(1, made.getAlsoMadeCount());
+        assertEquals("00002090", made.getAlsoMade(0).getEntry());
+        assertEquals("FUN_00002090", made.getAlsoMade(0).getName());
+        assertTrue(made.getAlsoMade(0).getInstructionSetBit());
         SeedOutcome unused = r.getPointers(1);
         assertEquals("failed", unused.getOutcome());
         assertEquals("null_pointer", unused.getReason());

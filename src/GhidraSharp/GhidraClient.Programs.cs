@@ -381,5 +381,6 @@ public sealed partial class GhidraClient
         ReplacedName = NullIfEmpty(s.ReplacedName),
         Target = NullIfEmpty(s.Target),
         InstructionSetBit = s.InstructionSetBit,
+        AlsoMade = [.. s.AlsoMade.Select(ToMade)],
     };
 }

@@ -43,6 +43,32 @@ public sealed class NotAFunctionTests
         Assert.Empty(await journal.ReadAsync(session.Sha256, Ct));
     }
 
+    // A stub is made with a function of what it jumps to, and the journal takes a line for each: the notice says which it
+    // did not take.
+    [Fact]
+    public async Task A_journal_that_refuses_the_lines_of_a_stub_has_the_function_made_with_it_named_in_the_notice()
+    {
+        using var journal = new MarkupJournal(Directory.CreateTempSubdirectory("ghs_refused_lines_").FullName) { RefuseLine = _ => new IOException("the disk is full") };
+
+        var reply = await AnnotationTools.AnswerDefineFunctionAsync(
+            Session(),
+            journal,
+            new DefineFunctionOutcome
+            {
+                Entry = "00002030",
+                Name = "thunk_FUN_00002040",
+                Body = [new AddressRange { Start = "00002030", End = "00002033" }],
+                AlsoMade = [new MadeFunction { Entry = "00002040", Name = "FUN_00002040" }],
+            });
+
+        Assert.Equal(true, ToolReply.Field(reply, "defined"));
+        Assert.Equal(
+            "The journal did not take its line (the disk is full). The edit is in the program, but markup_history will not list it and " +
+            "replay_markup will not put it back. The journal did not take the line of the function at 00002040 (the disk is full). The edit " +
+            "is in the program, but markup_history will not list it and replay_markup will not put it back.",
+            ToolReply.Field(reply, "notice"));
+    }
+
     [Fact]
     public async Task A_refusal_given_before_decoding_leaves_nothing_to_count_or_say()
     {

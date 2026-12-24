@@ -631,6 +631,16 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
     }
 
     [Fact]
+    public async Task DefineFunction_maps_each_function_made_with_it_in_the_servers_order()
+    {
+        var outcome = await Client.DefineFunctionAsync("0x2040", ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            [("00002080", "thunk_FUN_00002090", true), ("00002090", "FUN_00002090", false)],
+            outcome.AlsoMade.Select(made => (made.Entry, made.Name, made.InstructionSetBit)));
+    }
+
+    [Fact]
     public async Task DefineStruct_sends_either_form_and_maps_the_refusal_and_a_row_for_each_type()
     {
         var fake = new HappyFake();
@@ -674,6 +684,9 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
             made.Pointers.Select(row => (row.Address, row.Outcome, row.Target, row.InstructionSetBit)));
         Assert.All(made.Pointers, row => Assert.Equal("pointer", row.Kind));
         Assert.Equal(("FUN_00002040", "00002000"), (made.Pointers[0].Name, made.Pointers[0].CarvedFrom));
+        var beside = Assert.Single(made.Pointers[0].AlsoMade);
+        Assert.Equal(("00002090", "FUN_00002090", true), (beside.Entry, beside.Name, beside.InstructionSetBit));
+        Assert.Empty(made.Pointers[1].AlsoMade);
         Assert.Equal(("null_pointer", "the pointer at 00001004 is 0, an unused slot"), (made.Pointers[1].Reason, made.Pointers[1].Detail));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => server.Client.DefinePointedFunctionsAsync("0x1000", 0, ct));
     }

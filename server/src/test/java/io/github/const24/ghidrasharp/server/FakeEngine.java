@@ -269,7 +269,8 @@ class FakeEngine implements GhidraEngine {
         return new DefineFunctionResult(
                 true, "", "", "", "00002040", name, List.of(new BodyRange("00002040", "00002045")), 3, "00002000",
                 List.of(new DecodingStop("00002046", "Unable to resolve constructor at 00002046 (flow from 00002044)")),
-                address.endsWith("1"));
+                address.endsWith("1"),
+                List.of(new MadeFunction("00002080", "thunk_FUN_00002090", true), new MadeFunction("00002090", "FUN_00002090", false)));
     }
 
     int pointedCount = -1;
@@ -278,7 +279,8 @@ class FakeEngine implements GhidraEngine {
     public PointedFunctionsResult definePointedFunctions(String address, int count) {
         pointedCount = count;
         return new PointedFunctionsResult(true, "", List.of(
-                new SeedOutcome("pointer", "00001000", "created", "", "", "FUN_00002040", "00002000", "", "00002040", true),
+                new SeedOutcome("pointer", "00001000", "created", "", "", "FUN_00002040", "00002000", "", "00002040", true,
+                        List.of(new MadeFunction("00002090", "FUN_00002090", true))),
                 SeedOutcome.failed("pointer", "00001004", "null_pointer", "the pointer at 00001004 is 0, an unused slot")
                         .ofPointer("00001004", "", false)), true);
     }

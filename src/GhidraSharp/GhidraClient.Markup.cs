@@ -126,8 +126,12 @@ public sealed partial class GhidraClient
             CarvedFrom = reply.CarvedFrom.Length == 0 ? null : reply.CarvedFrom,
             DecodingStopped = [.. reply.DecodingStopped.Select(s => new DecodingStop { Address = s.Address, Reason = s.Reason })],
             InstructionSetBit = reply.InstructionSetBit,
+            AlsoMade = [.. reply.AlsoMade.Select(ToMade)],
         };
     }
+
+    private static MadeFunction ToMade(Protocol.MadeFunction f) =>
+        new() { Entry = f.Entry, Name = f.Name, InstructionSetBit = f.InstructionSetBit };
 
     /// <summary>
     /// Every address in memory that holds a comment, with its comments of all five types, in address order and one

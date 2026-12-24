@@ -665,6 +665,11 @@ internal sealed class HappyFake : CurrentWireFake
             CarvedFrom = "00002000",
             DecodingStopped = { new Protocol.DecodingStop { Address = "00002046", Reason = "Unable to resolve constructor at 00002046 (flow from 00002044)" } },
             InstructionSetBit = request.Address.EndsWith('1'),
+            AlsoMade =
+            {
+                new Protocol.MadeFunction { Entry = "00002080", Name = "thunk_FUN_00002090", InstructionSetBit = true },
+                new Protocol.MadeFunction { Entry = "00002090", Name = "FUN_00002090" },
+            },
         });
 
     /// <summary>The last struct definition as it was asked for.</summary>
@@ -709,6 +714,7 @@ internal sealed class HappyFake : CurrentWireFake
                 {
                     Kind = "pointer", Address = "00001000", Outcome = "created", Name = "FUN_00002040", CarvedFrom = "00002000", Target = "00002040",
                     InstructionSetBit = true,
+                    AlsoMade = { new Protocol.MadeFunction { Entry = "00002090", Name = "FUN_00002090", InstructionSetBit = true } },
                 },
                 new Protocol.SeedOutcome
                 {

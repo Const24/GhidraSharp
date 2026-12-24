@@ -40,7 +40,7 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
 
     // ARM's eight vectors, which the processor names as entries and an import decodes, each a return. Past them a table at
     // 0x40: a Thumb pointer, an unused slot, an ARM pointer, and one that names the ARM code at 0x78 as Thumb. Thumb code
-    // at 0x60 and 0x68, ARM code at 0x70 and 0x78, and between them words neither set decodes.
+    // at 0x60 and 0x68 and at 0x50 a jump to the second, ARM code at 0x70 and 0x78, and between them words neither set decodes.
     private static PlacedBench Arm()
     {
         var image = new byte[0x80];
@@ -54,6 +54,7 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x44), 0);
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x48), 0x00000070);
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x4C), 0x00000079);
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x50), 0xE00A);       // b 0x68, in Thumb
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x60), 0x47702003);   // movs r0,#3; bx lr, in Thumb
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x68), 0x47702004);   // movs r0,#4; bx lr, in Thumb
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x70), ArmReturn);
@@ -226,6 +227,31 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
         await bench.ReplayAsync();
 
         Assert.Equal(("movs", 2), await InstructionAsync(bench, "00000068"));
+    }
+
+    // Nothing in the stub's line says how the code it jumps to was decoded. The target lies above the stub, so on a rebuilt
+    // store a replay makes it first, by its own line alone, where ARM code would stand without the bit.
+    [Fact]
+    public async Task A_stubs_target_in_the_low_bits_instruction_set_comes_back_in_it()
+    {
+        await using var bench = Arm();
+        await bench.OpenAsync();
+
+        var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x51", ct: Ct);
+
+        Assert.Equal("00000050", ToolReply.Field(reply, "entry"));
+        Assert.Equal("00000068", ToolReply.Field(Assert.Single((IEnumerable<object>?)ToolReply.Field(reply, "also_made") ?? []), "entry"));
+        Assert.Equal(
+            [("50", true, null), ("68", true, "50")],
+            (await bench.EditLinesAsync()).Select(line => (line.Address!, line.Flag("instruction_set_bit"), line.Detail("made_with_stub"))));
+
+        await bench.RebuildAsync();
+        Assert.DoesNotContain("00000068", await bench.FunctionEntriesAsync());
+        await bench.ReplayAsync();
+
+        Assert.Superset(new HashSet<string> { "00000050", "00000068" }, (await bench.FunctionEntriesAsync()).ToHashSet());
+        Assert.Equal(("movs", 2), await InstructionAsync(bench, "00000068"));
+        Assert.Equal(("b", 2), await InstructionAsync(bench, "00000050"));
     }
 
     // Code is not decoded twice, so a function made there would be of the other instruction set than the address asked for.

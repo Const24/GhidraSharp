@@ -280,6 +280,9 @@ public sealed record SeedOutcome
 
     /// <summary>On <c>pointer</c>: the code it leads to stands under the instruction set an address's low bit names (ARM's Thumb).</summary>
     public bool InstructionSetBit { get; init; }
+
+    /// <summary>On <c>created</c>, the functions Ghidra made beside this one, as <see cref="DefineFunctionOutcome.AlsoMade"/> has them.</summary>
+    public IReadOnlyList<MadeFunction> AlsoMade { get; init; } = [];
 }
 
 /// <summary>

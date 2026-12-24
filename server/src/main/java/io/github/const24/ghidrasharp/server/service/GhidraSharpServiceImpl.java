@@ -70,6 +70,7 @@ import io.github.const24.ghidrasharp.proto.ImportReport;
 import io.github.const24.ghidrasharp.proto.AnalyzeReply;
 import io.github.const24.ghidrasharp.proto.AnalyzeRequest;
 import io.github.const24.ghidrasharp.proto.AnalyzerOutcome;
+import io.github.const24.ghidrasharp.proto.MadeFunction;
 import io.github.const24.ghidrasharp.proto.SeedOutcome;
 import io.github.const24.ghidrasharp.proto.OpenProgramRequest;
 import io.github.const24.ghidrasharp.proto.PingReply;
@@ -422,7 +423,8 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setName(nullToEmpty(r.name()))
                 .setInstructionCount(r.instructionCount())
                 .setCarvedFrom(nullToEmpty(r.carvedFrom()))
-                .setInstructionSetBit(r.instructionSetBit());
+                .setInstructionSetBit(r.instructionSetBit())
+                .addAllAlsoMade(madeFunctions(r.alsoMade()));
         for (GhidraEngine.BodyRange range : r.body()) {
             reply.addBody(AddressRange.newBuilder().setStart(range.start()).setEnd(range.end()));
         }
@@ -489,7 +491,14 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setReplacedName(nullToEmpty(seed.replacedName()))
                 .setTarget(nullToEmpty(seed.target()))
                 .setInstructionSetBit(seed.instructionSetBit())
+                .addAllAlsoMade(madeFunctions(seed.alsoMade()))
                 .build();
+    }
+
+    private static java.util.List<MadeFunction> madeFunctions(java.util.List<GhidraEngine.MadeFunction> made) {
+        return made.stream()
+                .map(f -> MadeFunction.newBuilder().setEntry(f.entry()).setName(f.name()).setInstructionSetBit(f.instructionSetBit()).build())
+                .toList();
     }
 
     @Override
