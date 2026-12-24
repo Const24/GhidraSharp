@@ -7226,10 +7226,9 @@ count could be had only by taking the instructions of every fingerprint row from
   it with `runs`, `samples` and `note`, as `misaligned` does beside its count (D199).
 - **The count is of instructions, and the samples are the starts of the ten longest runs,** longest first, a tie by the lower
   address, each an address `listing` reads from. A run is instructions one after another that no function holds (B73), and
-  `runs` says how many there are. Ten sampled instructions would be ten neighbors of one routine. The ten lowest runs, which
-  the samples were at first, unlike those of every other count, can be ten pieces of padding: they were seven of ten on the
-  library below, and all ten on an image of forty runs of one `nop` below a routine of 62 instructions, 61% of the count, which
-  was in no sample.
+  `runs` says how many there are. Ten sampled instructions would be ten neighbors of one routine. Every other count of the
+  survey samples its ten lowest, and so did this one at first: seven of the ten were padding on the library below, and all
+  ten on an image of forty runs of one `nop` below a routine of 62 instructions, 61% of the count and in no sample.
 - **It is a lead, and the note says so.** A routine nothing calls at a known address looks like this, and so does data
   something decoded as code. The count is of what Ghidra's listing holds, with no judgment of ours on which it is (D224).
 - **Those two are not all it can be.** A system library of 16,108 functions for 64-bit x86 has 3,040 such instructions in 905 runs:

@@ -16,7 +16,7 @@ public sealed partial class GraphTools
         "the program's instructions keep. flow_gaps lists every one by kind. undefined_code_runs counts runs of undefined " +
         "bytes that decode as code no flow reached, a lead that find_undefined_code lists. instructions_outside_functions counts " +
         "the instructions the listing holds in no function's body, a lead too, and code_outside_functions gives their runs and " +
-        "where the lowest ten start. Call this first for triage instead of chaining list_functions and imports. A program with no function adds decode_sample, as its import did: " +
+        "where the ten longest start. Call this first for triage instead of chaining list_functions and imports. A program with no function adds decode_sample, as its import did: " +
         "places spread over the image's bytes, how many were fill, and how many start eight instructions in a row " +
         "under its language. Runs point at the entry, none at the language, and either is a lead.")]
     public static async Task<object> SurveyProgram(

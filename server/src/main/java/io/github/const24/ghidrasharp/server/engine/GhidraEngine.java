@@ -960,7 +960,7 @@ public interface GhidraEngine {
     record ScriptEffectRow(String kind, String address, String oldValue, String newValue, String commentSlot) {
     }
 
-    /** A count, and the lowest addresses counted, at most 10. */
+    /** A count, and at most 10 of the addresses counted: the lowest, or for runs the starts of the longest. */
     record Tally(int count, List<String> samples) {
         public static final Tally NONE = new Tally(0, List.of());
     }

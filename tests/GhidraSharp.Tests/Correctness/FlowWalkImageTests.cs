@@ -252,10 +252,10 @@ public sealed class FlowWalkImageTests : IEngineGated
         Assert.Equal(0, ToolReply.Field(edges, "calls_into_no_function"));
     }
 
-    // Instructions the listing holds and no function does were counted nowhere, and the lowest ten of them would be ten
-    // neighbors of one routine (D266).
+    // Instructions the listing holds and no function does were counted nowhere. The lowest ten runs of a real library were
+    // padding, with the routines above them in no sample (D266).
     [Fact]
-    public async Task Code_no_function_holds_is_counted_by_run_and_the_samples_are_the_starts_of_the_lowest_ten()
+    public async Task Code_no_function_holds_is_counted_by_run_and_the_samples_are_the_starts_of_the_ten_longest()
     {
         var image = FlowImage.Of(
             0x200,
@@ -265,19 +265,24 @@ public sealed class FlowWalkImageTests : IEngineGated
             (0x10C, [0xE003, 0x000B, 0x0009]),                  // that run, between the two ranges of the function's body
             (0x112, [0x000B, 0x0009]),                          // rts; nop: the second range
             (0x120, [0x9001, 0x000B, 0x0009, 0x7001]),          // mov.w @(0x2126),r0; rts; nop, and the word it reads, 7001:
-            (0x128, [0xE004, 0x000B, 0x0009]),                  // the word alone parts it from this run
-            (0x140, [0xE005, 0x000B, 0x0009]),                  // eight more, each with undefined bytes on both sides
-            (0x150, [0xE006, 0x000B, 0x0009]),
-            (0x160, [0xE007, 0x000B, 0x0009]),
-            (0x170, [0xE008, 0x000B, 0x0009]),
-            (0x180, [0xE009, 0x000B, 0x0009]),
-            (0x190, [0xE00A, 0x000B, 0x0009]),
-            (0x1A0, [0xE00B, 0x000B, 0x0009]),
-            (0x1B0, [0xE00C, 0x000B, 0x0009]));
+            (0x128, [0xE004, 0xE104, 0xE204, 0x000B, 0x0009]),  // the word alone parts it from this run of five
+            (0x140, [0x000B, 0x0009]),                          // eight more, each with undefined bytes on both sides
+            (0x150, [0x000B, 0x0009]),
+            (0x160, [0x000B, 0x0009]),
+            (0x170, [0xE008, 0xE108, 0xE208, 0xE308, 0x000B, 0x0009]),
+            (0x180, [0x000B, 0x0009]),
+            (0x190, [0xE00A, 0xE10A, 0x000B, 0x0009]),
+            (0x1A0, [0xE00B, 0xE10B, 0xE20B, 0xE30B, 0xE40B, 0x000B, 0x0009]),
+            (0x1B0, [0xE00C, 0xE10C, 0xE20C, 0xE30C, 0x000B, 0x0009]));
         string[] runs =
         [
             "00002100", "0000210c", "00002120", "00002128", "00002140", "00002150", "00002160", "00002170", "00002180", "00002190",
             "000021a0", "000021b0",
+        ];
+        // Seven instructions, two runs of six, five, four, three runs of three, and two of the four runs of two.
+        string[] longest =
+        [
+            "000021a0", "00002170", "000021b0", "00002128", "00002190", "00002100", "0000210c", "00002120", "00002140", "00002150",
         ];
         await using var bench = await Bench.OpenAsync(
             image, seeds: "00002106\tfunction\n" + string.Concat(runs.Select(run => $"{run}\tcode\n")));
@@ -291,15 +296,15 @@ public sealed class FlowWalkImageTests : IEngineGated
         var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
         var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
 
-        Assert.Equal((36, 12), (gaps.InstructionsOutsideFunctions, gaps.RunsOutsideFunctions));
-        Assert.Equal(runs[..10], gaps.RunsOutsideFunctionsSamples!);
+        Assert.Equal((45, 12), (gaps.InstructionsOutsideFunctions, gaps.RunsOutsideFunctions));
+        Assert.Equal(longest, gaps.RunsOutsideFunctionsSamples!);
         // The same count taken the long way round: every instruction of the listing, less those of the two functions.
         var census = await bench.WithClientAsync(c => c.GetInstructionCensusAsync(ct: Ct));
         Assert.Equal(census.Instructions - 7, (long)gaps.InstructionsOutsideFunctions!);
-        Assert.Equal(36, ToolReply.Field(survey, "instructions_outside_functions"));
+        Assert.Equal(45, ToolReply.Field(survey, "instructions_outside_functions"));
         var outside = ToolReply.Field(survey, "code_outside_functions")!;
         Assert.Equal(12, ToolReply.Field(outside, "runs"));
-        Assert.Equal(runs[..10], (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
+        Assert.Equal(longest, (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
     }
 
     // What the survey's note says of a run: listing reads it, the tools that go by functions leave it out, and

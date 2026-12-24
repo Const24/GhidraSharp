@@ -536,7 +536,7 @@ below says what an older server answers, it is one that reports this client's wi
   `DecodedUnderContext` which settings of the language's context register decode them, tried at the lowest 1024 places, as
   `ContextTriedTargets` says; an overload takes `languageIds`, of any processor, each with a row in `DecodedByVariants`.
   Over the whole program `InstructionsOutsideFunctions` counts the decoded instructions no function holds,
-  `RunsOutsideFunctions` the runs they make, and `RunsOutsideFunctionsSamples` gives the starts of the lowest ten; the three
+  `RunsOutsideFunctions` the runs they make, and `RunsOutsideFunctionsSamples` gives the starts of the ten longest; the three
   are null where the call names addresses.
   **`ListFlowGapSitesAsync`** lists the instructions behind six of the counts, by kind and over a range, each with its
   function, and a call to an address where no function starts with the function whose body holds the target, when one
@@ -831,7 +831,7 @@ below says what an older server answers, it is one that reports this client's wi
 - **`survey_program` counts the decoded code no function holds,** in `instructions_outside_functions`: a routine nothing calls
   at a known address is such code, and so is data something decoded as code. `list_functions`, `decompile_all` and
   `function_fingerprints` leave it out. Above zero, `code_outside_functions` gives how many `runs` those instructions make
-  and where the lowest ten start, in `samples`, with a note that they are a lead. ([D266](docs/mcp/decisions.md))
+  and where the ten longest start, in `samples`, with a note that they are a lead. ([D266](docs/mcp/decisions.md))
 - **`decode`** is a new tool: the bytes at an address as instructions, in address order, under the program's language or
   `languageId`, with nothing written, each row's `in_listing` saying what the listing holds there. **`decompile` takes
   `asEntry`:** an address no function holds is decompiled from as if one started there, on a program opened read-only too,

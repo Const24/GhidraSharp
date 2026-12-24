@@ -141,7 +141,8 @@ public sealed record FlowGaps
     public int? RunsOutsideFunctions { get; init; }
 
     /// <summary>
-    /// The starts of the lowest of <see cref="RunsOutsideFunctions"/>, at most 10; <c>null</c> where the call named addresses.
+    /// The starts of the longest of <see cref="RunsOutsideFunctions"/> by their instructions, at most 10, longest first;
+    /// <c>null</c> where the call named addresses.
     /// </summary>
     public IReadOnlyList<string>? RunsOutsideFunctionsSamples { get; init; }
 }

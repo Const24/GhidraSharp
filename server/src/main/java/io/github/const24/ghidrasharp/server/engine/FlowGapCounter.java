@@ -19,6 +19,7 @@ import io.github.const24.ghidrasharp.server.engine.GhidraEngine.FlowGapSitesResu
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.FlowGapsResult;
 import io.github.const24.ghidrasharp.server.engine.GhidraEngine.Tally;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,8 +61,7 @@ final class FlowGapCounter {
     private final TreeSet<Address> undecodable = new TreeSet<>();
     private final TreeSet<Address> intoInstruction = new TreeSet<>();
     private int unattributedCallRefs;
-    private int outsideFunctions;
-    private final Lowest runsOutsideFunctions = new Lowest();
+    private final Runs outsideFunctions = new Runs();
 
     FlowGapCounter(Program program) {
         this.program = program;
@@ -72,8 +72,6 @@ final class FlowGapCounter {
     void countWholeProgram() {
         // The body range the last instruction looked up lies in: one more that starts in it needs no look-up.
         AddressRange held = null;
-        // The last address of the last instruction no function holds: one that starts right after it goes on its run.
-        Address runEnd = null;
         for (Instruction instruction : listing.getInstructions(true)) {
             visit(instruction, this::tally);
             Address at = instruction.getMinAddress();
@@ -85,11 +83,7 @@ final class FlowGapCounter {
                 held = holder.getBody().getRangeContaining(at);
                 continue;
             }
-            outsideFunctions++;
-            if (runEnd == null || !runEnd.isSuccessor(at)) {
-                runsOutsideFunctions.add(at);
-            }
-            runEnd = instruction.getMaxAddress();
+            outsideFunctions.add(instruction);
             if (instruction.getFlowType().isCall()) {
                 for (Reference reference : instruction.getReferencesFrom()) {
                     if (reference.getReferenceType().isCall()) {
@@ -252,7 +246,7 @@ final class FlowGapCounter {
                 lowest(undecodable), undecodable.size() - witnesses.size(),
                 VariantDecoding.decodedBy(program, witnesses, named), ContextDecoding.decodedUnder(program, tried),
                 lowest(intoInstruction), misaligned.tally(), alignment().width(), noFunction.tally(), tried.size(),
-                outsideFunctions, runsOutsideFunctions.tally());
+                outsideFunctions.instructions, outsideFunctions.tally());
     }
 
     private static Tally lowest(TreeSet<Address> places) {
@@ -274,6 +268,50 @@ final class FlowGapCounter {
 
         Tally tally() {
             return new Tally(count, samples.stream().map(Address::toString).toList());
+        }
+    }
+
+    /** The runs that instructions one after another make: how many, and the starts of the longest. */
+    private static final class Runs {
+        private record Run(Address start, int instructions) {
+        }
+
+        // The longest, where every other count samples its lowest: those can all be padding, with a routine above them unseen.
+        private final TreeSet<Run> longest =
+                new TreeSet<>(Comparator.comparingInt(Run::instructions).reversed().thenComparing(Run::start));
+        private int instructions;
+        private int count;
+        private Address start;
+        private Address end;
+        private int length;
+
+        /** Adds the next instruction in address order; one that starts right after the last goes on its run. */
+        void add(Instruction instruction) {
+            Address at = instruction.getMinAddress();
+            if (end == null || !end.isSuccessor(at)) {
+                close();
+                start = at;
+            }
+            end = instruction.getMaxAddress();
+            length++;
+            instructions++;
+        }
+
+        private void close() {
+            if (length == 0) {
+                return;
+            }
+            count++;
+            longest.add(new Run(start, length));
+            if (longest.size() > SAMPLES) {
+                longest.pollLast();
+            }
+            length = 0;
+        }
+
+        Tally tally() {
+            close();
+            return new Tally(count, longest.stream().map(run -> run.start().toString()).toList());
         }
     }
 }

@@ -1982,10 +1982,12 @@ holds, and asked which function holds one only where it is a call, for `unattrib
 - Rejected: a walk of the instructions outside the union of every body. It asks for no function's holder, and builds a set of
   every body in every survey for a second walk beside one that is made.
 - Rejected: a kind of `ListFlowGapSites` with a row a run. The need is a count; a kind can join later and breaks no caller.
-- **What holds it:** `FlowWalkImageTests` on an image of twelve such runs, 36 instructions, two of the runs parted by a
-  function alone, one of the two between the ranges of its body, and two by a word of defined data alone: the samples are the
-  starts of the lowest ten, and the count is that of a census of the listing less the two functions' instructions. Red with a
-  run never closed, with a run opened at every instruction, and with the whole span of a body taken for its range.
+- **What holds it:** `FlowWalkImageTests` on an image of twelve such runs of two to seven instructions, 45 in all, two of the
+  runs parted by a function alone, one of the two between the ranges of its body, and two by a word of defined data alone: the
+  samples are the starts of the ten longest, longest first, two runs of six by their addresses and two of the four runs of two
+  left out, and the count is that of a census of the listing less the two functions' instructions. Red with the ten lowest
+  sampled, with a run never closed, with a run opened at every instruction, and with the whole span of a body taken for its
+  range.
   `FlowGapsIntegrationTests` counts four instructions in one run, and none once `define_function` made it a function, nor
   any on an image whose functions hold every instruction; both red with the look-up of the holder taken out.
   `MappingContractTests` holds null over named functions, red with the client giving what came, the Java

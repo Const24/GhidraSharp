@@ -366,7 +366,7 @@ says `complete` false and `stopped_at` when the count is of a part of the progra
 
 `instructions_outside_functions` on `survey_program` counts code that is decoded already and in no function's body. Above zero,
 `code_outside_functions` says in `runs` how many runs those instructions make, one after another with nothing between them, and
-gives in `samples` where the lowest ten start. It is a lead: a routine nothing calls at a known address looks like this, and so
+gives in `samples` where the ten longest start, longest first. It is a lead: a routine nothing calls at a known address looks like this, and so
 does data something decoded as code. `list_functions`, `decompile_all` and `function_fingerprints` go by functions and leave it
 out, so on a program with many such instructions what they give is not all of its code. `listing` reads a run from its start,
 and `define_function` there makes it a function (D266).
