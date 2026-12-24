@@ -78,8 +78,13 @@ import io.github.const24.ghidrasharp.proto.PingRequest;
 import com.google.protobuf.ByteString;
 import io.github.const24.ghidrasharp.proto.AckReply;
 import io.github.const24.ghidrasharp.proto.ApplyDataTypeReply;
+import io.github.const24.ghidrasharp.proto.BeginPassReply;
+import io.github.const24.ghidrasharp.proto.BeginPassRequest;
+import io.github.const24.ghidrasharp.proto.EndPassReply;
+import io.github.const24.ghidrasharp.proto.EndPassRequest;
 import io.github.const24.ghidrasharp.proto.PreviewDataTypeReply;
 import io.github.const24.ghidrasharp.proto.PreviewDataTypeRequest;
+import io.github.const24.ghidrasharp.proto.TakenData;
 import io.github.const24.ghidrasharp.proto.ApplyDataTypeRequest;
 import io.github.const24.ghidrasharp.proto.MarkupAckReply;
 import io.github.const24.ghidrasharp.proto.Bookmark;
@@ -163,14 +168,21 @@ import io.grpc.stub.StreamObserver;
 public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraSharpServiceImplBase {
 
     private final GhidraEngine engine;
+    private final PassTurn turn;
 
-    public GhidraSharpServiceImpl(GhidraEngine engine) {
+    // The stream that holds the open pass: set by its begin, and completed by its end on another call's thread.
+    private volatile ServerCallStreamObserver<BeginPassReply> passStream;
+
+    private GhidraSharpServiceImpl(GhidraEngine engine, PassTurn turn) {
         this.engine = engine;
+        this.turn = turn;
     }
 
     /** The service as a server carries it, with what no handler can do for itself. */
     public static ServerServiceDefinition definition(GhidraEngine engine) {
-        return ServerInterceptors.intercept(new GhidraSharpServiceImpl(engine), new LinkageFailureInterceptor());
+        PassTurn turn = new PassTurn();
+        return ServerInterceptors.intercept(
+                new GhidraSharpServiceImpl(engine, turn), new LinkageFailureInterceptor(), new PassTurnInterceptor(turn));
     }
 
     @Override
@@ -232,20 +244,41 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         // An interrupted handler cannot wait for the reader, so the sweep stops there. Nothing shipped interrupts one;
         // an executor that does must not end the stream as if every function were in it.
         boolean[] interrupted = {false};
-        // The engine calls the sink with its lock released, so the wait in it holds up this sweep alone (B45).
-        engine.decompileMany(
-                request.getAddressesList(),
-                request.getAll(),
-                request.getTimeoutSeconds(),
-                () -> observer.isCancelled() || (interrupted[0] |= Thread.currentThread().isInterrupted()),
-                result -> {
-                    if (awaitReady(observer)) {
-                        observer.onNext(toReply(result));
-                    } else {
-                        interrupted[0] |= !observer.isCancelled();
-                    }
-                });
+        String pass = PassTurnInterceptor.PASS_OF_CALL.get();
+        boolean[] hasTheTurn = {turn.enter(pass)};
+        if (hasTheTurn[0]) {
+            try {
+                // The engine calls the sink with its lock released, so the wait in it holds up this sweep alone (B45). The
+                // sweep gives its turn up for as long: a pass can open between two functions, and waits for no reader.
+                engine.decompileMany(
+                        request.getAddressesList(),
+                        request.getAll(),
+                        request.getTimeoutSeconds(),
+                        () -> !hasTheTurn[0] || observer.isCancelled() || (interrupted[0] |= Thread.currentThread().isInterrupted()),
+                        result -> {
+                            if (!hasTheTurn[0]) {
+                                return;   // its pass has ended, and what the engine still had to say of the sweep with it
+                            }
+                            turn.leave();
+                            hasTheTurn[0] = false;
+                            if (awaitReady(observer)) {
+                                observer.onNext(toReply(result));
+                            } else {
+                                interrupted[0] |= !observer.isCancelled();
+                            }
+                            hasTheTurn[0] = turn.enter(pass);
+                        });
+            } finally {
+                if (hasTheTurn[0]) {
+                    turn.leave();
+                }
+            }
+        }
         if (observer.isCancelled()) {
+            return;
+        }
+        if (!hasTheTurn[0]) {
+            observer.onError(PassTurnInterceptor.ended().asRuntimeException());
             return;
         }
         if (interrupted[0]) {
@@ -840,15 +873,28 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     @Override
     public void previewDataType(PreviewDataTypeRequest request, StreamObserver<PreviewDataTypeReply> responseObserver) {
         GhidraEngine.DataTypePreview r = engine.previewDataType(request.getAddress(), request.getDataType());
-        responseObserver.onNext(PreviewDataTypeReply.newBuilder()
+        PreviewDataTypeReply.Builder reply = PreviewDataTypeReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
                 .setReplaced(nullToEmpty(r.replaced()))
                 .setDisplaced(nullToEmpty(r.displaced()))
                 .setFirstInstruction(nullToEmpty(r.firstInstruction()))
-                .setUnknownType(r.unknownType())
-                .build());
+                .setUnknownType(r.unknownType());
+        r.taken().forEach(taken -> reply.addTaken(toTakenData(taken)));
+        if (r.heldShort() != null) {
+            reply.setHeldShort(toTakenData(r.heldShort()));
+        }
+        responseObserver.onNext(reply.build());
         responseObserver.onCompleted();
+    }
+
+    private static TakenData toTakenData(GhidraEngine.TakenData taken) {
+        return TakenData.newBuilder()
+                .setAddress(nullToEmpty(taken.address()))
+                .setDataType(nullToEmpty(taken.dataType()))
+                .setLength(taken.length())
+                .addAllMadeOf(taken.madeOf())
+                .build();
     }
 
     @Override
@@ -1412,6 +1458,56 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     public void closeProgram(CloseProgramRequest request, StreamObserver<AckReply> responseObserver) {
         engine.closeProgram();
         responseObserver.onNext(AckReply.newBuilder().setSuccess(true).build());
+        responseObserver.onCompleted();
+    }
+
+    // The stream is the pass's life: it is answered once and left open, and gRPC tells its cancel handler when the client
+    // goes, after this method has returned where it went while the begin waited.
+    @Override
+    public void beginPass(BeginPassRequest request, StreamObserver<BeginPassReply> responseObserver) {
+        ServerCallStreamObserver<BeginPassReply> stream = (ServerCallStreamObserver<BeginPassReply>) responseObserver;
+        String pass = turn.begin();
+        stream.setOnCancelHandler(() -> turn.end(pass, () -> {
+            passStream = null;
+            engine.endPass(false);
+        }));
+        GhidraEngine.AckResult begun = GhidraEngine.AckResult.failure("");
+        try {
+            begun = engine.beginPass();
+        } finally {
+            if (!begun.success()) {
+                turn.end(pass, () -> { });
+            }
+        }
+        if (begun.success()) {
+            passStream = stream;
+            stream.onNext(BeginPassReply.newBuilder().setSuccess(true).setPass(pass).build());
+            return;
+        }
+        stream.onNext(BeginPassReply.newBuilder().setError(nullToEmpty(begun.error())).build());
+        stream.onCompleted();
+    }
+
+    @Override
+    public void endPass(EndPassRequest request, StreamObserver<EndPassReply> responseObserver) {
+        GhidraEngine.AckResult[] ended = new GhidraEngine.AckResult[1];
+        boolean wasOpen = turn.end(request.getPass(), () -> {
+            ServerCallStreamObserver<BeginPassReply> stream = passStream;
+            passStream = null;
+            try {
+                ended[0] = engine.endPass(request.getKeep());
+            } finally {
+                stream.onCompleted();
+            }
+        });
+        if (!wasOpen) {
+            responseObserver.onError(PassTurnInterceptor.ended().asRuntimeException());
+            return;
+        }
+        responseObserver.onNext(EndPassReply.newBuilder()
+                .setSuccess(ended[0].success())
+                .setError(nullToEmpty(ended[0].error()))
+                .build());
         responseObserver.onCompleted();
     }
 

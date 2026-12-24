@@ -95,22 +95,38 @@ internal sealed class ServerCallWatch : Interceptor, IDisposable
         ClientInterceptorContext<TRequest, TResponse> context,
         AsyncServerStreamingCallContinuation<TRequest, TResponse> continuation)
     {
-        var running = Begin(context.Method.Name);
+        var method = context.Method.Name;
+        var running = Begin(method);
         var call = continuation(request, context);
         var ended = 0;
         return new AsyncServerStreamingCall<TResponse>(
-            new WatchedReader<TResponse>(call.ResponseStream, context.Method.Name, _explain, () => Answered(context.Method.Name), () => GaveUp(context.Method.Name)),
+            new WatchedReader<TResponse>(call.ResponseStream, method, _explain, OnReply, () => GaveUp(method)),
             call.ResponseHeadersAsync,
             call.GetStatus,
             call.GetTrailers,
             () =>
             {
                 call.Dispose();
-                if (Interlocked.Exchange(ref ended, 1) == 0)
-                {
-                    End(running);
-                }
+                EndOnce();
             });
+
+        // A pass's stream says one thing and is then held open for as long as the pass, and nobody waits on it (B78).
+        void OnReply()
+        {
+            Answered(method);
+            if (method == "BeginPass")
+            {
+                EndOnce();
+            }
+        }
+
+        void EndOnce()
+        {
+            if (Interlocked.Exchange(ref ended, 1) == 0)
+            {
+                End(running);
+            }
+        }
     }
 
     private async Task<TResponse> ReplyAsync<TResponse>(Task<TResponse> reply, string method, WaitingCall running)

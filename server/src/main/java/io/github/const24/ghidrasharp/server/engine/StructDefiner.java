@@ -484,6 +484,30 @@ final class StructDefiner {
         return found;
     }
 
+    // The structs, unions, enums and typedefs data of a type is made of by value, by path: the type itself, and what it
+    // reaches through typedefs, arrays and members, never through a pointer. The walk holdersOf makes, the other way.
+    static List<String> madeOf(DataType type) {
+        Set<String> found = new TreeSet<>();
+        Deque<DataType> walk = new ArrayDeque<>(List.of(type));
+        while (!walk.isEmpty()) {
+            DataType held = walk.pop();
+            if (held instanceof Array array) {
+                walk.add(array.getDataType());
+            } else if (held instanceof BitFieldDataType bits) {
+                walk.add(bits.getBaseDataType());
+            } else if ((held instanceof TypeDef || held instanceof Composite || held instanceof Enum) && found.add(held.getPathName())) {
+                if (held instanceof TypeDef alias) {
+                    walk.add(alias.getDataType());
+                } else if (held instanceof Composite composite) {
+                    for (DataTypeComponent component : composite.getDefinedComponents()) {
+                        walk.add(component.getDataType());
+                    }
+                }
+            }
+        }
+        return List.copyOf(found);
+    }
+
     // A holder left out changes with the type, and what holds it in turn changes with it where its own length does: named
     // too, so that one refusal names every type the way round may have to state.
     private static String inTurn(List<Holding> left, Set<String> stated) {

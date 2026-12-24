@@ -185,8 +185,31 @@ public sealed class CallLimitContractTests
         await stuck;
     }
 
+    // The stream that holds a pass stays open for as long as its holder thinks, and counted as a call that waits it had a
+    // healthy JVM killed, with everything unsaved. What the pass's own caller asks counts as any call does.
+    [Fact]
+    public async Task A_pass_held_open_is_no_call_that_waits_and_a_stuck_call_inside_it_is_killed()
+    {
+        await using var run = await Watched.StartAsync(TimeSpan.FromSeconds(1), new OneLockEngine { Stuck = true });
+        await using var pass = await run.Client.BeginPassAsync(Ct);
+
+        await Task.Delay(TimeSpan.FromSeconds(3), Ct);
+        Assert.False(run.Killed.IsCompleted);
+
+        var stuck = pass.Client.ListMemoryBlocksAsync(Ct);
+        try
+        {
+            Assert.Contains("with 'ListMemoryBlocks' waiting", await run.Killed.WaitAsync(LongerThanTheKillTakes, Ct), StringComparison.Ordinal);
+        }
+        finally
+        {
+            run.Engine.Unstick();
+            await stuck;
+        }
+    }
+
     /// <summary>A client watched over the wire, with a kill that only records its reason.</summary>
-    private sealed class Watched(OneLockEngine engine, FakeServer server, ServerCallWatch watch, GhidraClient client, Task killed) : IAsyncDisposable
+    private sealed class Watched(OneLockEngine engine, FakeServer server, ServerCallWatch watch, GhidraClient client, Task<string> killed) : IAsyncDisposable
     {
         public OneLockEngine Engine => engine;
 
@@ -194,7 +217,7 @@ public sealed class CallLimitContractTests
 
         public GhidraClient Client => client;
 
-        public Task Killed => killed;
+        public Task<string> Killed => killed;
 
         public static async Task<Watched> StartAsync(TimeSpan limit, OneLockEngine engine)
         {

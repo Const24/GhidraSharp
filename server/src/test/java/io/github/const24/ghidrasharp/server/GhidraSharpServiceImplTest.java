@@ -2,14 +2,19 @@ package io.github.const24.ghidrasharp.server;
 
 import io.github.const24.ghidrasharp.proto.*;
 import io.github.const24.ghidrasharp.server.service.GhidraSharpServiceImpl;
+import io.grpc.Context;
 import io.grpc.ManagedChannel;
+import io.grpc.Metadata;
 import io.grpc.Server;
 import io.grpc.inprocess.InProcessChannelBuilder;
 import io.grpc.inprocess.InProcessServerBuilder;
+import io.grpc.stub.MetadataUtils;
+import io.grpc.stub.StreamObserver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -946,6 +951,128 @@ class GhidraSharpServiceImplTest {
         assertEquals("instruction", r.getDisplaced());
         assertEquals("00003002", r.getFirstInstruction());
         assertFalse(r.getUnknownType());
+        assertFalse(r.hasHeldShort());
+        assertEquals(
+                List.of(TakenData.newBuilder().setAddress("00003000").setDataType("undefined4").setLength(4).build(),
+                        TakenData.newBuilder().setAddress("00003004").setDataType("Hold[2]").setLength(24).addMadeOf("/Hold").addMadeOf("/Rec").build()),
+                r.getTakenList());
+    }
+
+    @Test
+    void a_preview_refused_for_data_held_short_names_that_data() {
+        PreviewDataTypeReply r = stub.previewDataType(
+                PreviewDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("held").build());
+
+        assertFalse(r.getSuccess());
+        assertEquals(TakenData.newBuilder().setAddress("00002ff8").setDataType("Rec").setLength(8).addMadeOf("/Rec").build(), r.getHeldShort());
+        assertEquals(0, r.getTakenCount());
+    }
+
+    /** A pass begun as a client begins one: the stream open, its one reply read. */
+    private static final class HeldPass implements StreamObserver<BeginPassReply> {
+        final List<BeginPassReply> replies = new ArrayList<>();
+        boolean completed;
+        Throwable failed;
+
+        @Override
+        public void onNext(BeginPassReply reply) {
+            replies.add(reply);
+        }
+
+        @Override
+        public void onError(Throwable t) {
+            failed = t;
+        }
+
+        @Override
+        public void onCompleted() {
+            completed = true;
+        }
+    }
+
+    private HeldPass begin(Context.CancellableContext caller) {
+        HeldPass held = new HeldPass();
+        caller.run(() -> GhidraSharpServiceGrpc.newStub(channel).beginPass(BeginPassRequest.getDefaultInstance(), held));
+        return held;
+    }
+
+    private GhidraSharpServiceGrpc.GhidraSharpServiceBlockingStub inPass(String pass) {
+        Metadata headers = new Metadata();
+        headers.put(Metadata.Key.of("ghidrasharp-pass", Metadata.ASCII_STRING_MARSHALLER), pass);
+        return stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+    }
+
+    @Test
+    void beginPass_holds_the_stream_and_a_cancel_rolls_the_pass_back() {
+        Context.CancellableContext caller = Context.current().withCancellation();
+
+        HeldPass held = begin(caller);
+
+        assertEquals(1, held.replies.size());
+        assertTrue(held.replies.get(0).getSuccess());
+        assertFalse(held.replies.get(0).getPass().isEmpty());
+        assertFalse(held.completed);
+        assertEquals(List.of("begin"), engine.passes);
+
+        caller.cancel(null);
+
+        assertEquals(List.of("begin", "roll back"), engine.passes);
+        // And the turn is anyone's again: a call of no pass is answered, where it would wait for ever.
+        assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> stub.previewDataType(PreviewDataTypeRequest.newBuilder().setAddress("0x3000").setDataType("Header").build())).getSuccess());
+    }
+
+    @Test
+    void endPass_passes_the_id_and_keep() {
+        for (boolean keep : new boolean[] {true, false}) {
+            engine.passes.clear();
+            HeldPass held = begin(Context.current().withCancellation());
+            String pass = held.replies.get(0).getPass();
+
+            endedAlready("another");
+            assertEquals(List.of("begin"), engine.passes);
+
+            assertTrue(stub.endPass(EndPassRequest.newBuilder().setPass(pass).setKeep(keep).build()).getSuccess());
+            assertEquals(List.of("begin", keep ? "keep" : "roll back"), engine.passes);
+            assertTrue(held.completed);
+
+            // Ended once: the same again reaches no engine.
+            endedAlready(pass);
+            assertEquals(2, engine.passes.size());
+        }
+    }
+
+    private void endedAlready(String pass) {
+        var refused = assertThrows(io.grpc.StatusRuntimeException.class,
+                () -> stub.endPass(EndPassRequest.newBuilder().setPass(pass).setKeep(true).build()));
+        assertEquals(io.grpc.Status.Code.FAILED_PRECONDITION, refused.getStatus().getCode());
+    }
+
+    @Test
+    void a_begin_the_engine_refuses_says_why_and_leaves_no_pass() {
+        engine.beginFails = "no program open; call OpenProgram first";
+
+        HeldPass held = begin(Context.current().withCancellation());
+
+        assertEquals("no program open; call OpenProgram first", held.replies.get(0).getError());
+        assertTrue(held.completed);
+        engine.beginFails = null;
+        assertTrue(assertTimeoutPreemptively(Duration.ofSeconds(10), () -> begin(Context.current().withCancellation())).replies.get(0).getSuccess());
+    }
+
+    @Test
+    void a_call_that_carries_a_pass_that_has_ended_is_refused_and_does_not_run() {
+        HeldPass held = begin(Context.current().withCancellation());
+        String pass = held.replies.get(0).getPass();
+        assertTrue(inPass(pass).setComment(SetCommentRequest.newBuilder().setAddress("0x1000").setComment("in it").build()).getSuccess());
+        stub.endPass(EndPassRequest.newBuilder().setPass(pass).build());
+
+        var late = assertThrows(io.grpc.StatusRuntimeException.class,
+                () -> inPass(pass).setComment(SetCommentRequest.newBuilder().setAddress("0x1000").setComment("late").build()));
+        assertEquals(io.grpc.Status.Code.FAILED_PRECONDITION, late.getStatus().getCode());
+        var sweep = assertThrows(io.grpc.StatusRuntimeException.class,
+                () -> inPass(pass).decompileFunctions(DecompileFunctionsRequest.newBuilder().setAll(true).build()).hasNext());
+        assertEquals(io.grpc.Status.Code.FAILED_PRECONDITION, sweep.getStatus().getCode());
     }
 
     @Test

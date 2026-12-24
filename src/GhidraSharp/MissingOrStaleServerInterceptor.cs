@@ -7,7 +7,8 @@ namespace Const24.GhidraSharp;
 /// Turns the gRPC failures whose raw form misleads into a <see cref="GhidraException"/> that says
 /// what to do: <see cref="StatusCode.Unavailable"/> (no server reachable),
 /// <see cref="StatusCode.Unimplemented"/> (the server is older than the client and lacks the called
-/// RPC), and <see cref="StatusCode.ResourceExhausted"/> (a reply past the message cap). Every other
+/// RPC), <see cref="StatusCode.ResourceExhausted"/> (a reply past the message cap), and
+/// <see cref="StatusCode.FailedPrecondition"/> (a call a pass has no place for, in the server's words). Every other
 /// status keeps its <see cref="RpcException"/> — flattening them all would throw away the status
 /// code, which is the only machine-readable thing a transport failure carries.
 /// Covers unary and server-streaming calls — the only shapes the client uses.
@@ -15,7 +16,7 @@ namespace Const24.GhidraSharp;
 internal sealed class MissingOrStaleServerInterceptor : Interceptor
 {
     private static readonly StatusCode[] Translated =
-        [StatusCode.Unavailable, StatusCode.Unimplemented, StatusCode.ResourceExhausted];
+        [StatusCode.Unavailable, StatusCode.Unimplemented, StatusCode.ResourceExhausted, StatusCode.FailedPrecondition];
 
     private const string Unreachable =
         "Could not reach a GhidraSharpServer. Start one — GhidraServer.StartAsync(...) spawns it, or run the launcher in " +
@@ -26,6 +27,10 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
         if (ex.StatusCode == StatusCode.Unavailable)
         {
             return new GhidraException(Unreachable, ex);
+        }
+        if (ex.StatusCode == StatusCode.FailedPrecondition)
+        {
+            return new GhidraException($"{method} failed: {ex.Status.Detail}", ex);
         }
         if (ex.StatusCode == StatusCode.ResourceExhausted)
         {
@@ -92,7 +97,7 @@ internal sealed class MissingOrStaleServerInterceptor : Interceptor
             {
                 return await inner.MoveNext(cancellationToken).ConfigureAwait(false);
             }
-            catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.Unimplemented)
+            catch (RpcException ex) when (ex.StatusCode is StatusCode.Unavailable or StatusCode.Unimplemented or StatusCode.FailedPrecondition)
             {
                 throw Translate(ex, method);
             }

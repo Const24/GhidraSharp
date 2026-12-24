@@ -2,18 +2,141 @@ using System.Globalization;
 using Const24.GhidraSharp.Protocol;
 using Google.Protobuf;
 using Grpc.Core;
+using Grpc.Core.Interceptors;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
 
 namespace Const24.GhidraSharp.Tests;
 
 /// <summary>
-/// What every fake stands on: a server of this client's wire, which a client asks for before its first call. A fake
-/// that answers <c>Ping</c> itself says the revision too, and one that is to be refused says another.
+/// What every fake stands on: a server of this client's wire, which a client asks for before its first call, and one that
+/// takes passes. A fake that answers <c>Ping</c> itself says the revision too, and one that is to be refused says another.
 /// </summary>
 internal abstract class CurrentWireFake : ProtoSvc.GhidraSharpServiceBase
 {
+    /// <summary>The passes opened on this fake. A fake given as an instance has one; one made for each call holds none open.</summary>
+    public FakePasses Passes { get; } = new();
+
     public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
         Task.FromResult(new PingReply { Message = "pong", WireRevision = GhidraClient.WireRevision });
+
+    public override Task BeginPass(BeginPassRequest request, IServerStreamWriter<BeginPassReply> responseStream, ServerCallContext context) =>
+        Passes.HoldAsync(responseStream, context.CancellationToken);
+
+    public override Task<EndPassReply> EndPass(EndPassRequest request, ServerCallContext context)
+    {
+        Passes.End(request.Pass, request.Keep ? FakePasses.Kept : FakePasses.RolledBack);
+        return Task.FromResult(new EndPassReply { Success = true });
+    }
+}
+
+/// <summary>
+/// The passes of a fake server, with the open one's id and how each ended. Beside the service it is an interceptor that
+/// refuses a call an open pass's caller made without its id: the real server holds such a call until the pass ends, which
+/// in one caller is for ever, and a refusal fails the test at the call that missed.
+/// </summary>
+internal sealed class FakePasses : Interceptor
+{
+    public const string Kept = "kept";
+    public const string RolledBack = "rolled back";
+    public const string Left = "left by its client";
+
+    private readonly Lock _gate = new();
+    private readonly List<string> _ended = [];
+    private readonly List<string> _calls = [];
+    private (string Id, TaskCompletionSource Ended)? _open;
+    private int _begun;
+
+    /// <summary>How each pass ended, in order: <see cref="Kept"/>, <see cref="RolledBack"/> or <see cref="Left"/>.</summary>
+    public IReadOnlyList<string> Ended
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _ended];
+            }
+        }
+    }
+
+    /// <summary>The calls made in a pass, by method, in order.</summary>
+    public IReadOnlyList<string> Calls
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _calls];
+            }
+        }
+    }
+
+    public async Task HoldAsync(IServerStreamWriter<BeginPassReply> stream, CancellationToken gone)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string id;
+        lock (_gate)
+        {
+            id = $"pass-{++_begun}";
+            _open = (id, ended);
+        }
+        await using var left = gone.Register(() => End(id, Left));
+        await stream.WriteAsync(new BeginPassReply { Success = true, Pass = id }, CancellationToken.None);
+        await ended.Task;
+    }
+
+    public void End(string pass, string how)
+    {
+        lock (_gate)
+        {
+            if (_open is not { } open || open.Id != pass)
+            {
+                if (how != Left)
+                {
+                    throw new RpcException(new Status(StatusCode.FailedPrecondition, $"no pass {pass} is open"));
+                }
+                return;
+            }
+            _open = null;
+            _ended.Add(how);
+            open.Ended.SetResult();
+        }
+    }
+
+    public override Task<TResponse> UnaryServerHandler<TRequest, TResponse>(
+        TRequest request, ServerCallContext context, UnaryServerMethod<TRequest, TResponse> continuation)
+    {
+        InItsTurn(context);
+        return continuation(request, context);
+    }
+
+    public override Task ServerStreamingServerHandler<TRequest, TResponse>(
+        TRequest request, IServerStreamWriter<TResponse> responseStream, ServerCallContext context, ServerStreamingServerMethod<TRequest, TResponse> continuation)
+    {
+        InItsTurn(context);
+        return continuation(request, responseStream, context);
+    }
+
+    private void InItsTurn(ServerCallContext context)
+    {
+        var method = context.Method[(context.Method.LastIndexOf('/') + 1)..];
+        if (method is "Ping" or "EndPass")
+        {
+            return;
+        }
+        var pass = context.RequestHeaders.GetValue("ghidrasharp-pass");
+        lock (_gate)
+        {
+            if (pass != _open?.Id)
+            {
+                throw new RpcException(new Status(
+                    StatusCode.FailedPrecondition, $"{method} was sent with {pass ?? "no pass"} while {_open?.Id ?? "none"} is open"));
+            }
+            if (pass is not null)
+            {
+                _calls.Add(method);
+            }
+        }
+    }
 }
 
 /// <summary>A server whose flow records have a gap of every kind, each count a number of its own.</summary>
@@ -507,12 +630,26 @@ internal sealed class HappyFake : CurrentWireFake
         });
 
     public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
-        Task.FromResult(request.DataType == "missing" ? new PreviewDataTypeReply { Error = "unknown data type: missing", UnknownType = true } : new PreviewDataTypeReply
+        Task.FromResult(request.DataType switch
         {
-            Success = true,
-            Replaced = "undefined4",
-            Displaced = "instruction",
-            FirstInstruction = "00003002",
+            "missing" => new PreviewDataTypeReply { Error = "unknown data type: missing", UnknownType = true },
+            "held" => new PreviewDataTypeReply
+            {
+                Error = "Rec at 00002ff8 holds 8 of its 12 bytes",
+                HeldShort = new Protocol.TakenData { Address = "00002ff8", DataType = "Rec", Length = 8, MadeOf = { "/Rec" } },
+            },
+            _ => new PreviewDataTypeReply
+            {
+                Success = true,
+                Replaced = "undefined4",
+                Displaced = "instruction",
+                FirstInstruction = "00003002",
+                Taken =
+                {
+                    new Protocol.TakenData { Address = "00003000", DataType = "undefined4", Length = 4 },
+                    new Protocol.TakenData { Address = "00003004", DataType = "Hold[2]", Length = 24, MadeOf = { "/Hold", "/Rec" } },
+                },
+            },
         });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context)
@@ -1044,6 +1181,9 @@ internal sealed class FailingFake : CurrentWireFake
 
     public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
         Task.FromResult(new PreviewDataTypeReply { Success = false, Error = Boom });
+
+    public override Task BeginPass(BeginPassRequest request, IServerStreamWriter<BeginPassReply> responseStream, ServerCallContext context) =>
+        responseStream.WriteAsync(new BeginPassReply { Success = false, Error = Boom });
 
     public override Task<DataTypesReply> ListDataTypes(DataTypesRequest request, ServerCallContext context) =>
         Task.FromResult(new DataTypesReply { Success = false, Error = Boom });

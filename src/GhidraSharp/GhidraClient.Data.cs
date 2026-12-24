@@ -281,6 +281,8 @@ public sealed partial class GhidraClient
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">Whatever <see cref="ApplyDataTypeAsync"/> would refuse before it cleared anything.</exception>
     /// <exception cref="UnknownDataTypeException">No type has that name or spelling.</exception>
+    /// <exception cref="DataHeldShortException">Data just before the place is held short of its type's length by what stands
+    /// there, and would grow into it: the exception carries that data.</exception>
     public async Task<DataTypePreview> PreviewDataTypeAsync(string address, string dataType, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
@@ -290,13 +292,24 @@ public sealed partial class GhidraClient
         if (!reply.Success)
         {
             var message = $"PreviewDataType failed: {reply.Error}";
-            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message) : new GhidraException(message);
+            throw reply.UnknownType ? new UnknownDataTypeException(dataType, message)
+                : reply.HeldShort is { } held ? new DataHeldShortException(ToTakenData(held), message)
+                : new GhidraException(message);
         }
         return new DataTypePreview
         {
             Replaced = Replaced(reply.Replaced),
             Displaced = reply.Displaced,
             FirstInstruction = NullIfEmpty(reply.FirstInstruction),
+            Taken = [.. reply.Taken.Select(ToTakenData)],
         };
     }
+
+    private static TakenData ToTakenData(Protocol.TakenData data) => new()
+    {
+        Address = data.Address,
+        DataType = data.DataType,
+        Length = data.Length,
+        MadeOf = [.. data.MadeOf],
+    };
 }

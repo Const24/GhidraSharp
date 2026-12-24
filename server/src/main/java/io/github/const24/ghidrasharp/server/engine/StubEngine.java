@@ -249,6 +249,16 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
+    public AckResult beginPass() {
+        return AckResult.failure("BeginPass not implemented yet (StubEngine)");
+    }
+
+    @Override
+    public AckResult endPass(boolean keep) {
+        return AckResult.failure("EndPass not implemented yet (StubEngine)");
+    }
+
+    @Override
     public MarkupAckResult setBookmark(String address, String type, String category, String comment) {
         return MarkupAckResult.failure("SetBookmark not implemented yet (StubEngine)");
     }

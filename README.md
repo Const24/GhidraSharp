@@ -198,6 +198,8 @@ each pointer, and `Analyze` the counts.
 - `ListComments` — every address that holds a comment, with its comments of all five types, over the program or a range,
   a page at a time
 - `SetBookmark` / `GetBookmarks` — bookmarks
+- `BeginPass` / `EndPass` (`BeginPassAsync`, a `GhidraPass`) — hold several writes together, read what they come to on the
+  program itself, and keep them all or have the program as it was; every other caller waits until the pass ends
 
 ### The escape hatch
 

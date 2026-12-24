@@ -137,3 +137,16 @@ public sealed class UnknownDataTypeException(string dataType, string message) : 
     /// <summary>The type as it was asked for.</summary>
     public string DataType { get; } = dataType;
 }
+
+/// <summary>
+/// A type cannot be laid at a place, since data just before it is held short of its type's length by what stands there: once
+/// the clear took that, the data would grow into the place. Laying <see cref="Held"/>'s own type again first gives it its
+/// whole length.
+/// </summary>
+/// <param name="held">The data held short, as it stands.</param>
+/// <param name="message">The server's message.</param>
+public sealed class DataHeldShortException(TakenData held, string message) : GhidraException(message)
+{
+    /// <summary>The data held short, as it stands: its <see cref="TakenData.Length"/> is the shorter one it has now.</summary>
+    public TakenData Held { get; } = held;
+}

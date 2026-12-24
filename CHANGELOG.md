@@ -535,7 +535,15 @@ below says what an older server answers, it is one that reports this client's wi
 - **`FunctionIndex.Holding(start, end)`** gives the functions whose body holds an address between two bounds, both included,
   from an index already read, for bounds in the form the server prints. ([D135](docs/mcp/decisions.md))
 - **`CreateLabelAsync`** names an address no symbol stands on, and **`PreviewDataTypeAsync`** says what `ApplyDataTypeAsync` would
-  take, with nothing written. ([B29](docs/bridge/decisions.md))
+  take, with nothing written: `Replaced` in words, the first eight items by name, and `Taken` with a row for every item, its
+  length and the types it is made of by value. Where data cut short holds the type back it throws `DataHeldShortException`,
+  whose `Held` is that data. ([B29, B79](docs/bridge/decisions.md))
+- **`BeginPassAsync` holds several writes together.** What is written through `GhidraPass.Client` is kept by `KeepAsync`; a pass
+  disposed without it is rolled back, and the program is as it was before the pass, with the edits made earlier and not saved.
+  So a caller reads what a row of edits comes to on the program itself, one opened read-only or imported with no project too.
+  Every other call waits on the server until the pass ends, one of the client it was opened from among them, but `PingAsync`.
+  A save, an open, an import, a close, an analysis, a script and a second pass throw a `GhidraException` inside one, and a
+  client that goes takes its pass with it. ([B78](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
   functions holding some addresses or over the whole program. `UndecodableFlowTargets` counts the places a decoded instruction's
   flow goes on to whose bytes the program's language does not decode, `UndecodableFlowSamples` gives the lowest ten, and

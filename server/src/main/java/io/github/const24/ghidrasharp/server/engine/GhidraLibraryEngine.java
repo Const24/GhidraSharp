@@ -184,6 +184,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // A byte array laid over a table can take thousands of items, and this text goes in a reply and a journal line.
     private static final int CLEARED_NAMED_AT_MOST = 8;
 
+    private static final int NO_TRANSACTION = -1;
+
     private final Object lock = new Object();
     private final String installDir;
 
@@ -200,6 +202,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     // What the loader found before any analyzer ran. Reported so a caller can see whether analysis
     // is what produced the functions, instead of running one to watch the count move.
     private int importedFunctionsBeforeAnalysis;
+    // An open pass's own transaction, on a program that stands in none of its project's.
+    private int passTransaction = NO_TRANSACTION;
 
     public GhidraLibraryEngine() {
         this.installDir = System.getenv("GHIDRA_INSTALL_DIR");
@@ -3167,6 +3171,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
      *
      * <p>So a failed mutation keeps whatever it managed to apply, which for these single-step
      * edits is nothing or all of it. Ghidra's own GhidraScript ends its transaction the same way.
+     * What takes edits back is the end of a pass, which ends the outer transaction itself ({@link #endPass}).
      */
     private <T> T mutate(String description, Mutation<T> body) throws Exception {
         int tx = program.startTransaction(description);
@@ -3174,6 +3179,49 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return body.apply();
         } finally {
             program.endTransaction(tx, true);
+        }
+    }
+
+    @Override
+    public AckResult beginPass() {
+        try {
+            synchronized (lock) {
+                if (program == null) {
+                    return AckResult.failure("no program open; call OpenProgram first");
+                }
+                // The one GhidraProject holds on a program it opened writable. The check point ends it as committed, so what
+                // stood unsaved before the pass is behind the point a roll back returns to (B78).
+                if (program.getCurrentTransactionInfo() != null) {
+                    project.checkPoint(program);
+                } else {
+                    passTransaction = program.startTransaction("GhidraSharp pass");
+                }
+                return AckResult.ok();
+            }
+        } catch (Exception e) {
+            return AckResult.failure(describe(e));
+        }
+    }
+
+    @Override
+    public AckResult endPass(boolean keep) {
+        try {
+            synchronized (lock) {
+                // Heard while what the events name still stands: a listener told afterwards of a function rolled back throws.
+                program.flushEvents();
+                if (passTransaction != NO_TRANSACTION) {
+                    int own = passTransaction;
+                    passTransaction = NO_TRANSACTION;
+                    program.endTransaction(own, keep);
+                } else if (keep) {
+                    project.checkPoint(program);
+                } else {
+                    project.rollback(program);
+                }
+                return AckResult.ok();
+            }
+        } catch (Exception e) {
+            return AckResult.failure(describe(e));
         }
     }
 
@@ -3745,26 +3793,45 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         try {
             synchronized (lock) {
                 DataTypeFit fit = fitToClear(address, dataType);
+                if (fit.heldShort() != null) {
+                    return DataTypePreview.heldShort(fit.refusal(), taken(fit.heldShort(), new HashMap<>()));
+                }
                 if (fit.refusal() != null) {
                     return DataTypePreview.failure(fit.refusal(), fit.unknownType());
                 }
                 ClearedUnits cleared = clearedBetween(fit.start(), fit.last());
-                return new DataTypePreview(true, "", cleared.replaced(), cleared.displaced(), cleared.firstInstruction());
+                Map<String, List<String>> walked = new HashMap<>();
+                List<TakenData> taken = cleared.data().stream().map(data -> taken(data, walked)).toList();
+                return new DataTypePreview(
+                        true, "", cleared.replaced(), cleared.displaced(), cleared.firstInstruction(), taken);
             }
         } catch (Exception e) {
             return DataTypePreview.failure(describe(e));
         }
     }
 
-    // unknownType tells the one refusal a caller acts on apart from the rest: no type has the name or spelling asked for.
-    private record DataTypeFit(DataType type, Address start, Address last, String refusal, boolean unknownType) {
+    // walked holds what each type of the call's items is made of, by its path: a table has one type a thousand times.
+    private static TakenData taken(Data data, Map<String, List<String>> walked) {
+        DataType type = data.getDataType();
+        return new TakenData(data.getAddress().toString(), nz(type.getName()), data.getLength(),
+                walked.computeIfAbsent(type.getPathName(), path -> StructDefiner.madeOf(type)));
+    }
+
+    // Two refusals a caller acts on, apart from the rest: unknownType, no type has the name or spelling asked for, and
+    // heldShort, the data that would grow over the place (D215).
+    private record DataTypeFit(
+            DataType type, Address start, Address last, String refusal, boolean unknownType, Data heldShort) {
 
         static DataTypeFit refused(String why) {
-            return new DataTypeFit(null, null, null, why, false);
+            return new DataTypeFit(null, null, null, why, false, null);
         }
 
         static DataTypeFit unknown(String why) {
-            return new DataTypeFit(null, null, null, why, true);
+            return new DataTypeFit(null, null, null, why, true, null);
+        }
+
+        static DataTypeFit behind(Data heldShort, String why) {
+            return new DataTypeFit(null, null, null, why, false, heldShort);
         }
     }
 
@@ -3795,7 +3862,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return DataTypeFit.refused(
                     placed.getLength() + " bytes of " + dataType + " at " + address + " run past the memory there");
         }
-        return new DataTypeFit(dt, addr, last, null, false);
+        return new DataTypeFit(dt, addr, last, null, false, null);
     }
 
     // What a write that clears the place refuses, and its preview alike. Ghidra lays data out over its type's length cut
@@ -3820,7 +3887,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             return fit;
         }
         String at = held.getAddress().toString();
-        return DataTypeFit.refused(nz(held.getDataType().getName()) + " at " + at + " holds " + held.getLength() + " of its "
+        return DataTypeFit.behind(held, nz(held.getDataType().getName()) + " at " + at + " holds " + held.getLength() + " of its "
                 + full + " bytes, cut short by what stands at " + cleared + ", and the clear this takes would let it take all "
                 + full + ", which reach " + fit.start() + ": set_type " + at + " again first to give it its " + full
                 + " bytes, or a type of at most " + room + " bytes there");
@@ -4040,7 +4107,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
-    private record ClearedUnits(String replaced, String displaced, String firstInstruction) {}
+    // The data both as rows and in words: the words name the first few, since they go in a reply and a journal line.
+    private record ClearedUnits(String replaced, String displaced, String firstInstruction, List<Data> data) {}
 
     // What clearing this range takes with it, and a type's length can run past the unit at its start.
     // The clear also widens to a unit straddling either end, so the walk starts from the containing one.
@@ -4049,20 +4117,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         CodeUnit straddling = listing.getCodeUnitContaining(first);
         AddressSet range = new AddressSet(straddling == null ? first : straddling.getMinAddress(), last);
 
+        List<Data> taken = new ArrayList<>();
+        listing.getDefinedData(range, true).forEach(taken::add);
         List<String> named = new ArrayList<>();
-        int taken = 0;
-        for (Data data : listing.getDefinedData(range, true)) {
-            if (++taken <= CLEARED_NAMED_AT_MOST) {
-                // A bare name would say it sat at the address asked about.
-                String name = nz(data.getDataType().getName());
-                named.add(data.getAddress().equals(first) ? name : name + " at " + data.getAddress().toString(false, 1));
-            }
+        for (Data data : taken.subList(0, Math.min(taken.size(), CLEARED_NAMED_AT_MOST))) {
+            // A bare name would say it sat at the address asked about.
+            String name = nz(data.getDataType().getName());
+            named.add(data.getAddress().equals(first) ? name : name + " at " + data.getAddress().toString(false, 1));
         }
-        String more = taken > CLEARED_NAMED_AT_MOST ? " and " + (taken - CLEARED_NAMED_AT_MOST) + " more" : "";
+        String more = taken.size() > CLEARED_NAMED_AT_MOST ? " and " + (taken.size() - CLEARED_NAMED_AT_MOST) + " more" : "";
         InstructionIterator instructions = listing.getInstructions(range, true);
         String firstInstruction = instructions.hasNext() ? instructions.next().getAddress().toString() : "";
-        String displaced = !firstInstruction.isEmpty() ? "instruction" : taken > 0 ? "data" : "none";
-        return new ClearedUnits(String.join(", ", named) + more, displaced, firstInstruction);
+        String displaced = !firstInstruction.isEmpty() ? "instruction" : !taken.isEmpty() ? "data" : "none";
+        return new ClearedUnits(String.join(", ", named) + more, displaced, firstInstruction, taken);
     }
 
     // The type lands on a buffer over memory and not in the listing, so the program is left as it was, and the
@@ -4317,6 +4384,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             // project, which would make every later call operate on it and the next open fail.
             project = null;
             program = null;
+            passTransaction = NO_TRANSACTION;
         }
     }
 

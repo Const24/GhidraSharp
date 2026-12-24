@@ -375,7 +375,10 @@ class FakeEngine implements GhidraEngine {
     public DataTypePreview previewDataType(String address, String dataType) {
         return "missing".equals(dataType)
                 ? DataTypePreview.failure("unknown data type: missing", true)
-                : new DataTypePreview(true, "", "undefined4", "instruction", "00003002");
+                : "held".equals(dataType)
+                ? DataTypePreview.heldShort("Rec at 00002ff8 holds 8 of its 12 bytes", new TakenData("00002ff8", "Rec", 8, List.of("/Rec")))
+                : new DataTypePreview(true, "", "undefined4", "instruction", "00003002",
+                        List.of(new TakenData("00003000", "undefined4", 4, List.of()), new TakenData("00003004", "Hold[2]", 24, List.of("/Hold", "/Rec"))));
     }
 
     private static DataResult data() {
@@ -409,6 +412,27 @@ class FakeEngine implements GhidraEngine {
     @Override
     public void closeProgram() {
         closeProgramCalls++;
+    }
+
+    /** What the passes came to, in order: a begin, and an end with whether it kept. */
+    final List<String> passes = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+
+    /** Why the next begin fails, or null. */
+    String beginFails;
+
+    @Override
+    public AckResult beginPass() {
+        if (beginFails != null) {
+            return AckResult.failure(beginFails);
+        }
+        passes.add("begin");
+        return AckResult.ok();
+    }
+
+    @Override
+    public AckResult endPass(boolean keep) {
+        passes.add(keep ? "keep" : "roll back");
+        return AckResult.ok();
     }
 
     @Override

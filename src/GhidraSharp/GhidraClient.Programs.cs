@@ -187,6 +187,45 @@ public sealed partial class GhidraClient
         }
     }
 
+    /// <summary>
+    /// Open a pass on the current program: the writes made through the pass's own <see cref="GhidraPass.Client"/> are kept
+    /// together, or rolled back together with the program as it was, the edits made before the pass and not saved among it.
+    /// Any program takes one, one opened read-only or imported with no project too. Waits for the calls under way, and for
+    /// another pass to end.
+    /// </summary>
+    /// <param name="ct">Cancellation token for the wait; the pass, once open, does not end with it.</param>
+    /// <exception cref="GhidraException">No program is open, or this is a pass's own client.</exception>
+    /// <returns>The pass, which a dispose without <see cref="GhidraPass.KeepAsync"/> rolls back.</returns>
+    public async Task<GhidraPass> BeginPassAsync(CancellationToken ct = default)
+    {
+        var held = _client.BeginPass(new BeginPassRequest(), cancellationToken: CancellationToken.None);
+        try
+        {
+            if (!await held.ResponseStream.MoveNext(ct))
+            {
+                throw new GhidraException("BeginPass failed: the server ended the pass without opening one");
+            }
+            var begun = held.ResponseStream.Current;
+            return begun.Success
+                ? new GhidraPass(new GhidraClient(this, begun.Pass), held, begun.Pass)
+                : throw new GhidraException($"BeginPass failed: {begun.Error}");
+        }
+        catch
+        {
+            held.Dispose();
+            throw;
+        }
+    }
+
+    internal async Task EndPassAsync(string pass, bool keep, CancellationToken ct)
+    {
+        var reply = await _client.EndPassAsync(new EndPassRequest { Pass = pass, Keep = keep }, cancellationToken: ct);
+        if (!reply.Success)
+        {
+            throw new GhidraException($"EndPass failed: {reply.Error}");
+        }
+    }
+
     private static void AddPlan(CreateProjectRequest request, ImportPlan plan)
     {
         foreach (var range in plan.MemoryPlan)

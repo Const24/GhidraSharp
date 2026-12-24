@@ -1,3 +1,6 @@
+using Const24.GhidraSharp.Protocol;
+using Grpc.Core;
+
 namespace Const24.GhidraSharp.Tests.Contract;
 
 /// <summary>A failing server surfaces as <see cref="GhidraException"/> naming the operation
@@ -30,6 +33,7 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         { "GetDataAt", c => c.GetDataAtAsync("0x1000") },
         { "ApplyDataType", c => c.ApplyDataTypeAsync("0x1000", "int") },
         { "PreviewDataType", c => c.PreviewDataTypeAsync("0x1000", "int") },
+        { "BeginPass", c => c.BeginPassAsync() },
         { "ListDataTypes", c => c.ListDataTypesAsync() },
         { "GetComments", c => c.GetCommentsAsync("0x1000") },
         { "ListComments", c => c.ListCommentsAsync() },
@@ -75,6 +79,37 @@ public sealed class ErrorContractTests(FailingServerFixture fixture) : IClassFix
         var ex = await Assert.ThrowsAnyAsync<GhidraException>(() => call(Client));
         Assert.StartsWith($"{operation} failed: ", ex.Message, StringComparison.Ordinal);
         Assert.Contains("boom", ex.Message, StringComparison.Ordinal);
+    }
+
+    // A roll back the engine could not make leaves the program with what the pass wrote, so a dispose may not pass it over.
+    [Fact]
+    public async Task A_pass_the_engine_could_not_end_says_so_kept_or_disposed()
+    {
+        await using var fake = await FakeServer.StartAsync(new UnendingPassFake());
+
+        await using (var kept = await fake.Client.BeginPassAsync(TestContext.Current.CancellationToken))
+        {
+            var refused = await Assert.ThrowsAsync<GhidraException>(() => kept.KeepAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("EndPass failed: the engine could not", refused.Message);
+        }
+        var disposed = await fake.Client.BeginPassAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("EndPass failed: the engine could not", (await Assert.ThrowsAsync<GhidraException>(() => disposed.DisposeAsync().AsTask())).Message);
+    }
+
+    private sealed class UnendingPassFake : CurrentWireFake
+    {
+        private int _ends;
+
+        // The dispose that follows a keep the engine failed finds the pass over, as on the real server.
+        public override Task<EndPassReply> EndPass(EndPassRequest request, ServerCallContext context)
+        {
+            if (++_ends == 2)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "the pass has ended"));
+            }
+            Passes.End(request.Pass, FakePasses.RolledBack);
+            return Task.FromResult(new EndPassReply { Error = "the engine could not" });
+        }
     }
 
     [Fact]

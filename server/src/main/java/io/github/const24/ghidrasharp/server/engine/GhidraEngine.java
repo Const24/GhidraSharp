@@ -273,6 +273,15 @@ public interface GhidraEngine {
     /** Close the current program/project, releasing its on-disk lock. No-op if nothing is open. */
     void closeProgram();
 
+    /**
+     * From here every write to the program is in one pass, until {@link #endPass} keeps them or takes them back. The caller
+     * holds the turn: one pass at a time, and no save, open, close, script or analysis inside it (B78).
+     */
+    AckResult beginPass();
+
+    /** Ends the pass: {@code keep} leaves its writes, and else the program is as {@link #beginPass} found it. */
+    AckResult endPass(boolean keep);
+
     /** All comment types at an address. */
     CommentsResult getComments(String address);
 
@@ -1184,12 +1193,22 @@ public interface GhidraEngine {
         }
     }
 
-    /** See {@link ApplyDataTypeResult} for {@code replaced}, {@code displaced} and {@code unknownType}; {@code firstInstruction} is the lowest one it would clear. */
-    record DataTypePreview(
-            boolean success, String error, String replaced, String displaced, String firstInstruction, boolean unknownType) {
+    /** A defined item as it stands; {@code madeOf} is the paths of the types it is made of by value (B79). */
+    record TakenData(String address, String dataType, int length, List<String> madeOf) {
+    }
 
-        public DataTypePreview(boolean success, String error, String replaced, String displaced, String firstInstruction) {
-            this(success, error, replaced, displaced, firstInstruction, false);
+    /**
+     * See {@link ApplyDataTypeResult} for {@code replaced}, {@code displaced} and {@code unknownType}; {@code firstInstruction}
+     * is the lowest one it would clear, {@code taken} each item it would take, and {@code heldShort} the data that holds a
+     * refused type back, or null.
+     */
+    record DataTypePreview(
+            boolean success, String error, String replaced, String displaced, String firstInstruction, boolean unknownType,
+            List<TakenData> taken, TakenData heldShort) {
+
+        public DataTypePreview(
+                boolean success, String error, String replaced, String displaced, String firstInstruction, List<TakenData> taken) {
+            this(success, error, replaced, displaced, firstInstruction, false, taken, null);
         }
 
         public static DataTypePreview failure(String error) {
@@ -1197,7 +1216,11 @@ public interface GhidraEngine {
         }
 
         public static DataTypePreview failure(String error, boolean unknownType) {
-            return new DataTypePreview(false, error, "", "", "", unknownType);
+            return new DataTypePreview(false, error, "", "", "", unknownType, List.of(), null);
+        }
+
+        public static DataTypePreview heldShort(String error, TakenData by) {
+            return new DataTypePreview(false, error, "", "", "", false, List.of(), by);
         }
     }
 

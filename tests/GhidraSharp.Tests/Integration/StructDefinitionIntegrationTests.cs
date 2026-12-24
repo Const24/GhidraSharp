@@ -265,13 +265,73 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Equal(HeldShort, await StandingAsync(bench, []));
         Assert.Contains("Rec at 000020a0 holds 8 of its 12 bytes, cut short by what stands at 000020a8", refused.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<GhidraException>(() => SetTypeAsync(bench, NextToTable, "int"));
-        await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(client => client.PreviewDataTypeAsync(NextToTable, "short", Ct)));
+        await Assert.ThrowsAsync<DataHeldShortException>(() => bench.WithClientAsync(client => client.PreviewDataTypeAsync(NextToTable, "short", Ct)));
         Assert.Equal(HeldShort, await StandingAsync(bench, []));
         Assert.Equal(lines, (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count);
 
         // The way out it names: Rec typed again takes its twelve bytes, the int with them.
         Assert.StartsWith("type applied", await SetTypeAsync(bench, TableAt, "Rec"), StringComparison.Ordinal);
         Assert.StartsWith("0x20a0: Rec of 12\n", await StandingAsync(bench, []), StringComparison.Ordinal);
+    }
+
+    // The words name eight items and count the rest, and say nothing of a length or of what a type holds; a caller that decides
+    // by what a type takes asks the rows. Each source is one a reader of C source by patterns gets wrong (B79).
+    [Theory]
+    [InlineData("struct Hold { struct Rec r; int y; };", "Hold", "/Hold /Rec")]
+    [InlineData("union U { struct Rec r; int y; };", "U", "/Rec /U")]
+    [InlineData("struct Hold { struct Rec r[2]; };", "Hold[2]", "/Hold /Rec")]
+    [InlineData("typedef struct Tag { int a; int b; } Name;", "Name", "/Name /Tag")]
+    [InlineData("typedef struct Rec Pair[2]; struct Hold { Pair p; };", "Hold", "/Hold /Pair /Rec")]
+    [InlineData("struct Hold { struct Rec/*x*/r; };", "Hold", "/Hold /Rec")]
+    [InlineData("enum Kind { One, Two }; struct Hold { enum Kind k; short s; };", "Hold", "/Hold /Kind")]
+    [InlineData("struct Hold { struct Rec *p; int y; };", "Hold", "/Hold")]
+    [InlineData("struct Hold { void (*f)(struct Rec r, int n); };", "Hold", "/Hold")]
+    [InlineData("", "short", "")]
+    public async Task A_preview_gives_every_item_it_would_take_with_its_length_and_what_it_is_made_of(string source, string laid, string madeOf)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        if (source.Length > 0)
+        {
+            Assert.Equal((true, null), Said(await DefineAsync(bench, cSource: source)));
+        }
+        // Twelve of a built-in type, where the words stop at eight, or one of the type stated.
+        var places = Enumerable.Range(0, source.Length > 0 ? 1 : 12).Select(i => $"0000{0x20a0 + (2 * i):x}").ToList();
+        foreach (var at in places)
+        {
+            await SetTypeAsync(bench, at, laid);
+        }
+
+        var (length, preview) = await bench.WithClientAsync(async client =>
+            ((await client.GetDataAtAsync(TableAt, Ct)).Length, await client.PreviewDataTypeAsync(TableAt, "char[24]", Ct)));
+
+        Assert.Equal(
+            places.Select(at => $"{at} {laid} {length} {madeOf}"),
+            preview.Taken.Select(taken => $"{taken.Address} {taken.DataType} {taken.Length} {string.Join(' ', taken.MadeOf)}"));
+        Assert.Equal(source.Length == 0, preview.Replaced!.EndsWith(" and 4 more", StringComparison.Ordinal));
+    }
+
+    // The refusal of D215 with the data that causes it as an answer; any other refusal of a type the program has carries none.
+    [Fact]
+    public async Task A_preview_names_the_data_held_short_that_a_refused_type_meets()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await DefineAsync(bench, "Hold", [new(0, "Rec", "r")]);
+        await SetTypeAsync(bench, NextToTable, "int");
+        await SetTypeAsync(bench, TableAt, "Hold");
+        await DefineAsync(bench, cSource: "struct Rec { int a; int b; int c; }; struct Hold { struct Rec r; };", replace: true);
+
+        var refused = await Assert.ThrowsAsync<DataHeldShortException>(
+            () => bench.WithClientAsync(client => client.PreviewDataTypeAsync(NextToTable, "short", Ct)));
+
+        Assert.Equal(
+            ("000020a0", "Hold", 8, "/Hold /Rec"),
+            (refused.Held.Address, refused.Held.DataType, refused.Held.Length, string.Join(' ', refused.Held.MadeOf)));
+        Assert.Contains("holds 8 of its 12 bytes", refused.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<GhidraException>(() => bench.WithClientAsync(client => client.PreviewDataTypeAsync("0x20fe", "int", Ct)));
     }
 
     // A step leaves undefined4 at a place, a size with no claim, or nothing, a clear, before a replace grows Rec and a later

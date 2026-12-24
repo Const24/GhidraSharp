@@ -47,6 +47,37 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal(("Reset", "00010000", "00000000"), (moved.Label, moved.Address, moved.DefinedAddress));
     }
 
+    // The id goes as call metadata on every call of the pass's client and on no other's, and the end says which way it went.
+    [Fact]
+    public async Task A_pass_sends_its_id_with_each_call_of_its_client_and_ends_kept_or_rolled_back()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var fake = new HappyFake();
+        await using var server = await FakeServer.StartAsync(fake);
+
+        await using (var pass = await server.Client.BeginPassAsync(ct))
+        {
+            await pass.Client.GetDataAtAsync("0x3000", ct);
+            await foreach (var _ in pass.Client.DecompileManyAsync(all: true, ct: ct))
+            {
+            }
+            // The fake refuses what the real server holds until the pass ends: another caller's call.
+            await Assert.ThrowsAsync<GhidraException>(() => server.Client.GetDataAtAsync("0x3000", ct));
+            await pass.KeepAsync(ct);
+            await Assert.ThrowsAsync<GhidraException>(() => pass.Client.GetDataAtAsync("0x3000", ct));
+        }
+        Assert.Equal([FakePasses.Kept], fake.Passes.Ended);
+        Assert.Equal(["GetDataAt", "DecompileFunctions"], fake.Passes.Calls);
+
+        var second = await server.Client.BeginPassAsync(ct);
+        await second.DisposeAsync();
+        await second.DisposeAsync();
+        Assert.Equal([FakePasses.Kept, FakePasses.RolledBack], fake.Passes.Ended);
+        // The pass's client is disposed of with nothing closed: the channel is its owner's.
+        await second.Client.DisposeAsync();
+        await server.Client.GetDataAtAsync("0x3000", ct);
+    }
+
     [Fact]
     public async Task OpenProgram_by_hash_sends_the_project_and_the_hash_and_maps_the_path_it_opened()
     {
@@ -437,6 +468,12 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
 
         var preview = await Client.PreviewDataTypeAsync("0x3000", "float", ct);
         Assert.Equal(("undefined4", "instruction", "00003002"), (preview.Replaced, preview.Displaced, preview.FirstInstruction));
+        Assert.Equal(
+            ["00003000 undefined4 4 ", "00003004 Hold[2] 24 /Hold,/Rec"],
+            preview.Taken.Select(taken => $"{taken.Address} {taken.DataType} {taken.Length} {string.Join(',', taken.MadeOf)}"));
+        var heldShort = await Assert.ThrowsAsync<DataHeldShortException>(() => Client.PreviewDataTypeAsync("0x3000", "held", ct));
+        Assert.Equal(("00002ff8", "Rec", 8, "/Rec"), (heldShort.Held.Address, heldShort.Held.DataType, heldShort.Held.Length, Assert.Single(heldShort.Held.MadeOf)));
+        Assert.Contains("holds 8 of its 12 bytes", heldShort.Message, StringComparison.Ordinal);
 
         // A type no name resolves is told apart from the engine's other refusals, which stay a plain GhidraException.
         var notApplied = await Assert.ThrowsAsync<UnknownDataTypeException>(() => Client.ApplyDataTypeAsync("0x3000", "missing", ct));

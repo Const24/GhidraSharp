@@ -139,6 +139,31 @@ public sealed record DataTypePreview
 
     /// <summary>The lowest instruction it would clear, which can start past the address asked about.</summary>
     public string? FirstInstruction { get; init; }
+
+    /// <summary>
+    /// Each defined item it would take, in address order: every one, where <see cref="Replaced"/> names the first few and
+    /// counts the rest.
+    /// </summary>
+    public required IReadOnlyList<TakenData> Taken { get; init; }
+}
+
+/// <summary>A defined item as it stands, which a type laid over it would take, or which holds one back.</summary>
+public sealed record TakenData
+{
+    /// <summary>Where it starts, as hex.</summary>
+    public required string Address { get; init; }
+
+    /// <summary>Its type's name, as <see cref="AppliedDataType.Replaced"/> gives it.</summary>
+    public required string DataType { get; init; }
+
+    /// <summary>The bytes it takes now, fewer than its type's where what stands behind it cuts it short.</summary>
+    public required int Length { get; init; }
+
+    /// <summary>
+    /// The paths of the structs, unions, enums and typedefs it is made of by value: its own type among them, and what that
+    /// reaches through typedefs, arrays and members. What a pointer points to is not here. Empty for a built-in type.
+    /// </summary>
+    public required IReadOnlyList<string> MadeOf { get; init; }
 }
 
 /// <summary>One field of a struct stated for <see cref="GhidraClient.DefineStructAsync(string, IReadOnlyList{StructField}, int, bool, bool, CancellationToken)"/>.</summary>

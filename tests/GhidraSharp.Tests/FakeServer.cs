@@ -1,4 +1,5 @@
 using System.Net;
+using Grpc.AspNetCore.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -30,7 +31,15 @@ internal sealed class FakeServer : IAsyncDisposable
 
     /// <summary>Start one on <paramref name="instance"/>, for a fake a test needs to hold state in and reach into.</summary>
     public static Task<FakeServer> StartAsync<TService>(TService instance) where TService : class =>
-        StartAsync<TService>(services => services.AddSingleton(instance));
+        StartAsync<TService>(services =>
+        {
+            services.AddSingleton(instance);
+            if (instance is CurrentWireFake { Passes: var passes })
+            {
+                services.AddSingleton(passes);
+                services.Configure<GrpcServiceOptions>(grpc => grpc.Interceptors.Add<FakePasses>());
+            }
+        });
 
     public static Task<FakeServer> StartAsync<TService>() where TService : class =>
         StartAsync<TService>(static _ => { });

@@ -1,3 +1,4 @@
+using Grpc.Core;
 using Grpc.Core.Interceptors;
 using Grpc.Net.Client;
 using Const24.GhidraSharp.Protocol;
@@ -27,8 +28,12 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     private const int MaxMessageBytes = 256 * 1024 * 1024;
 
     private readonly GrpcChannel _channel;
+    private readonly CallInvoker _invoker;
     private readonly ProtoSvc.GhidraSharpServiceClient _client;
     private readonly WireRevisionGate _wire;
+
+    // A pass's client shares its owner's channel, which only the owner closes.
+    private readonly bool _ownsChannel = true;
 
     // A server this library started runs in a folder of the launch's own, so a relative path sent as given would name
     // another file there than it names here. A server someone else started keeps its own folder, and its own reading (B55).
@@ -51,11 +56,28 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
         _wire = new WireRevisionGate(channel.CreateCallInvoker());
         // The first one named is the outermost, so the watch sees the transport's status first, and a ping the gate
         // could not get answered fails the call that waited on it as that call's own failure would.
-        var invoker = watch is null
+        _invoker = watch is null
             ? channel.Intercept(new MissingOrStaleServerInterceptor(), _wire)
             : channel.Intercept(new MissingOrStaleServerInterceptor(), watch, _wire);
-        _client = new ProtoSvc.GhidraSharpServiceClient(invoker);
+        _client = new ProtoSvc.GhidraSharpServiceClient(_invoker);
     }
+
+    // The client of a pass: its owner's in everything but the pass each of its calls names (B78).
+    private GhidraClient(GhidraClient owner, string pass)
+    {
+        _channel = owner._channel;
+        _ownsChannel = false;
+        _wire = owner._wire;
+        _sendsFullPaths = owner._sendsFullPaths;
+        _invoker = owner._invoker.Intercept(headers =>
+        {
+            headers.Add(PassKey, pass);
+            return headers;
+        });
+        _client = new ProtoSvc.GhidraSharpServiceClient(_invoker);
+    }
+
+    private const string PassKey = "ghidrasharp-pass";
 
     /// <summary>Connect to a server listening at <paramref name="address"/> (e.g. <c>http://127.0.0.1:50080</c>).</summary>
     /// <param name="address">The server's HTTP/2 base address.</param>
@@ -108,12 +130,18 @@ public sealed partial class GhidraClient : IAsyncDisposable, IDisposable
     }
 
     /// <inheritdoc/>
-    public void Dispose() => _channel.Dispose();
+    public void Dispose()
+    {
+        if (_ownsChannel)
+        {
+            _channel.Dispose();
+        }
+    }
 
     /// <inheritdoc/>
     public ValueTask DisposeAsync()
     {
-        _channel.Dispose();
+        Dispose();
         return ValueTask.CompletedTask;
     }
 }

@@ -144,6 +144,18 @@ service GhidraSharpService {
   // cleanup before shutting a server down; a no-op when nothing is open.
   rpc CloseProgram(CloseProgramRequest) returns (AckReply);
 
+  // Opens a pass on the current program: the writes made in it are kept together or rolled back together. Answers once,
+  // with the pass's id, and stays open as long as the pass: a stream that ends with no EndPass, its client gone or its
+  // call canceled, rolls the pass back. A call that carries the id in the metadata key ghidrasharp-pass belongs to the
+  // pass. Any other waits until the pass ends, but Ping, which never waits. Inside a pass SaveProgram, OpenProgram,
+  // CreateProject, CloseProgram, Analyze, RunScript and a second BeginPass are refused with FAILED_PRECONDITION, and so is
+  // a call that carries the id of a pass that has ended.
+  rpc BeginPass(BeginPassRequest) returns (stream BeginPassReply);
+
+  // Ends the open pass, once its calls on their way are through: keep leaves its writes in memory as any write is, until
+  // SaveProgram, and else the program is as it was before the pass, with the edits made before it and not saved.
+  rpc EndPass(EndPassRequest) returns (EndPassReply);
+
   // Comments at an address (all five Ghidra comment types).
   rpc GetComments(CommentsRequest) returns (CommentsReply);
   // Every address that holds a comment, with its comments of all five types, in address order and a page at a time:
@@ -1161,6 +1173,25 @@ message SaveProgramReply {
   string error = 2;
 }
 
+message BeginPassRequest {
+}
+
+message BeginPassReply {
+  bool success = 1;
+  string error = 2;
+  string pass = 3;  // what EndPass and the pass's own calls carry
+}
+
+message EndPassRequest {
+  string pass = 1;
+  bool keep = 2;
+}
+
+message EndPassReply {
+  bool success = 1;
+  string error = 2;
+}
+
 // Generic ack for small mutating calls.
 message AckReply {
   bool success = 1;
@@ -1200,6 +1231,20 @@ message PreviewDataTypeReply {
   string displaced = 4;          // as on ApplyDataTypeReply
   string first_instruction = 5;  // the lowest instruction it would clear, wherever in its bytes that starts
   bool unknown_type = 6;         // as on ApplyDataTypeReply
+  repeated TakenData taken = 7;  // each defined item it would take, in address order and however many
+  // On the refusal that data just before the place is cut short by what the clear would take, and would grow over the
+  // place: that data. Unset on any other reply.
+  TakenData held_short = 8;
+}
+
+// A defined data item as it stands.
+message TakenData {
+  string address = 1;           // hex; where it starts
+  string data_type = 2;         // its type's name, as replaced gives it
+  int32 length = 3;             // the bytes it takes now, fewer than its type's where it is cut short
+  // The paths of the structs, unions, enums and typedefs it is made of by value: its own type among them, and what that
+  // reaches through typedefs, arrays and members, but not what a pointer points to.
+  repeated string made_of = 4;
 }
 
 message CommentsRequest {
