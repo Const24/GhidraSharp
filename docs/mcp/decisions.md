@@ -7266,6 +7266,27 @@ reference is recorded, was the reader's to know, where `xrefs`, `find_strings`, 
   left out. There `find_undefined_code` lists the undecoded call's run, and a call through a register has no reference and is
   an `unresolved_call_site` of `flow_gaps`, as the text says.
 
+## D268 — `find_values` names the shorter stored forms of one value beside its matches too, at one place in the reply
+
+**Proposed (amends D207's bullet "The words on what is not found": where the forms stand, and when they are given).** A value
+a load widens from a shorter word is searched at that word's size, and D207 named those forms in `absence`, so with no match
+alone. A value the program stores whole in one place and as a shorter word in another answered with its one match and no
+word of the other: one match read as every place the value is, and the code that loads the shorter word was missed. A field
+report.
+
+- **`shorter_forms` stands at the top of the reply,** with matches and without, for one value that has any. It moves out of
+  `absence`, which keeps `scope` and `stored_form`: one fact at one place, on a tool no release has published.
+- **The description says what the forms are beside matches:** this search did not read them, and a shorter word can match
+  inside a match listed here, since the low bytes of a value stored whole are that word.
+- **A range gets none.** One whose two ends share their upper bytes has a shorter range that a load widens to it, as one
+  value has a shorter word; the field names a word to search with, and a caller of such a range shortens it as the
+  description says a value is stored.
+- **The forms come from the value alone,** with no call to the server. On a small constant they stand on most replies, three
+  entries at most.
+- Rejected: a second list beside the matches with the one in `absence` kept. One fact would have two places.
+- Rejected: searching the forms too and counting them. That is two more walks of the memory a call, for an answer one call
+  away.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
