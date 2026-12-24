@@ -7176,3 +7176,16 @@ code does.
   uses the value nowhere and clears it: the listing has the read, and the C names the register once, in the write, and
   warns of nothing. Red with the routine's read put straight at the loaded address, where the C names it twice. The
   waiting loop's `return` is in the C with the range volatile and not in the control.
+
+## D264 — the `launch` check fails a launch folder a start refuses, and makes no folder itself
+
+**Proposed (supersedes D258).** D258's check made a JVM's folder in the launch folder itself, because the client answered for
+the jar alone, and read `ok` over the two launches in which java ran in the launch folder. A start now refuses both, and
+`GhidraServer.PrepareLaunchFolder` makes a JVM's folder and removes it ([B71](../bridge/decisions.md)): so the client's answer
+covers the folder, by the public call there was, and what D258 rejected, a new member of the client, is not needed.
+
+- **The check asks the client and nothing else.** It is `ok` in one sentence, that java runs in a folder of each JVM's own in
+  the launch folder, or `failed` with the folder, what chose it and the client's words for what is wrong, and the remedy
+  `--launch-dir`, which on Windows names the length a start takes. Both `ok` texts for java in the launch folder leave.
+- **The tool decides by no limit of its own.** The remedy's 234 is in its words alone, as the MCP server sees the client's
+  public surface only, and a test holds that number to the one a start's refusal gives.

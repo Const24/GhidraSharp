@@ -51,10 +51,12 @@ through the ANSI code page and cuts at 32,767 characters. That jar is in the lau
 local application data or the one `LaunchDirectory` names, and java runs in a folder of each JVM's own there, so the client of a
 started server sends each file a request names by its full path, and the server's `main` writes the jar's
 classpath back into `java.class.path`, where Ghidra looks for its classes, and says so before it listens (B55, B70).
-The JVM's folder holds what it writes where it runs, a crash report among it, and its temp folder, `tmp`, through `TMP` and
-`TEMP` where java reads that path whole, on Windows under a launch folder of at most 234 characters; the server's dispose
-removes the temp folder once the JVM has exited, and the folder unless the JVM left anything else there; a start removes the
-jars and folders no start has used for a week (B69, B70).
+The JVM's folder holds what it writes where it runs, a crash report among it, and `tmp`, handed to java as `TMP` and `TEMP`,
+which is its temp folder on Windows, the one system where java reads them. A launch folder in which no JVM's folder can be
+made, or whose path on Windows is longer than 234 characters, past which java would not read `TMP` whole, is refused before
+java runs, by a start and by `PrepareLaunchFolder` through the same steps (B71). The server's dispose removes the temp folder
+once the JVM has exited, and the folder unless the JVM left anything else there; a start removes the jars and folders no
+start has used for a week (B69, B70).
 
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`

@@ -228,7 +228,7 @@ a JVM found dead. Four that a caller might take for reads are not `ReadOnly`: `d
 `function_fingerprints` write a file under the export folder (D146), `read_bytes` writes one there when given `toFile`
 (D180), and `server_info` creates the store and journal folders where they are missing and writes and deletes a probe
 file in each, and in the launch folder writes the jar that carries java's classpath where it is missing and makes and
-removes a JVM's folder, as a start does (D258), so a host that calls only read-only tools in some mode does not call it
+removes a JVM's folder, as a start does (D264), so a host that calls only read-only tools in some mode does not call it
 there. The startup report runs the same checks, so every start of this server writes there too. Those four and
 `open_program` are not `Destructive`: an export replaces no file, and deletes only what the three tools that export
 wrote more than seven days before, in the folders a program_id names, any program's (D169, D174, D196). The markup tools

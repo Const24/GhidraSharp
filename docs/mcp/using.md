@@ -142,16 +142,15 @@ parts a classpath, `;` on Windows and `:` elsewhere, and a Ghidra under a path t
 fails with the path, and so does an open.
 
 A start keeps the small jar that carries the classpath in a folder of its own, `ghidrasharp-launch` under the user's
-local application data. `--launch-dir` names another, for a user whose own cannot be written or lies deeper than
-the 258 characters Windows starts a process in, which the `launch` check says. Each JVM runs in a folder of its own
-there, `jvm-` and 16 hex digits, with its temp folder, `tmp`, in it, or in the launch folder itself where that folder
-would pass 258 characters, under a launch folder of 238 or more, or cannot be made, which the `launch` check then
-says. On Windows `tmp` takes a launch folder of at most 234 characters, past which java would not read its path
-whole: under a longer one, and with no folder of its own, a JVM takes the temp folder of the MCP server's
-environment. When the JVM is stopped the temp folder goes, and the JVM's folder too unless the JVM wrote something else
-there: a crash's `hs_err_pid` log and any dump it wrote, or a file a script wrote by a relative path. A script
-resolves a relative path where its JVM runs, to read or to write, one among the `args` of `run_script` included:
-hand a script full paths. A start removes the folders and jars there no start used for a week.
+local application data, and runs each JVM in a folder of its own there, `jvm-` and 16 hex digits, with, on Windows,
+its temp folder, `tmp`, in it. A start takes a launch folder in which a new folder can be made, on Windows one whose
+path has at most 234 characters, past which java would not read the path of `tmp` whole. It refuses any other, and
+the `launch` check of `server_info` fails, each saying why. `--launch-dir` names another, for a user whose own
+cannot be written or lies too deep. On other systems a JVM's temp folder is the system's, which every JVM shares.
+When the JVM is stopped `tmp` goes, and the JVM's folder too unless the JVM wrote something else there: a crash's
+`hs_err_pid` log and any dump it wrote, or a file a script wrote by a relative path. A script resolves a relative
+path where its JVM runs, to read or to write, one among the `args` of `run_script` included: hand a script full
+paths. A start removes the folders and jars there no start used for a week.
 
 **Give a call minutes, not seconds.** The first `open_program` of a binary imports and analyzes it, which takes
 minutes on a large one, and bringing back a suspended program starts a JVM. A client's own timeout for a call is

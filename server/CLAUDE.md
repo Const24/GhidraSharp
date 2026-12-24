@@ -59,13 +59,13 @@ Why each trap is handled the way it is: [`docs/bridge/decisions.md`](../docs/bri
     through it; whatever else the server reads from its environment has to be a full path.
 - **Each started JVM has a folder of its own in the launch folder,** `jvm-<hex>`, where java runs and so writes its crash
   report, and its temp folder `tmp` in it, handed to java as `TMP` and `TEMP`. On Windows that is java's temp folder, so
-  Ghidra's load, which deletes every cache file in its temp folder, reaches no other JVM's. The start makes the folder
-  before it settles the line: where its path would pass 258 characters java runs in the launch folder, with
-  `-XX:ErrorFile` and `-XX:ReplayDataFile` naming the folder relatively ahead of `JvmArgs`, and where it cannot be made
-  java runs there with none. The server's dispose waits for the JVM, removes `tmp`, and removes the folder unless the JVM
-  wrote anything else there, and a start removes jars and folders older than a week but a folder a live server holds. A
-  new place a JVM writes goes there, by a relative path or through the environment, never as an absolute path on the line
-  ([B69, B70](../docs/bridge/decisions.md)).
+  Ghidra's load, which deletes every cache file in its temp folder, reaches no other JVM's. A start refuses a launch folder
+  that cannot give a JVM both, before java runs: on Windows one of more than 234 characters, past which java does not read
+  `TMP` whole, and on every system one in which no new folder can be made. `PrepareLaunchFolder` takes the same steps, so a
+  check of the folder and a start agree: change them in that one place. The server's dispose waits for the JVM, removes
+  `tmp`, and removes the folder unless the JVM wrote anything else there, and a start removes jars and folders older than a
+  week but a folder a live server holds. A new place a JVM writes goes there, by a relative path or through the environment,
+  never as an absolute path on the line ([B69, B70, B71](../docs/bridge/decisions.md)).
 - **Server resolution** in `GhidraServer.StartAsync`: an explicit `ServerDirectory`, then an explicit
   `ArgFile`, then `GHIDRASHARP_SERVER_DIR`, then `AppContext.BaseDirectory/ghidrasharp-server`, which must
   contain `lib/`. Explicit options beat the environment, and `GhidraServer.Locate` says which won.
