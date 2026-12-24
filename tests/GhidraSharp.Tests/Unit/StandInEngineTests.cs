@@ -80,6 +80,61 @@ public sealed class StandInEngineTests
             await ProgramTools.CloseProgram(bench.Sessions, programId, force: true, Ct));
     }
 
+    // Each of these calls stood in no try but the pin of a name, and a refusal of one ended the pass: the tool answered with
+    // the error, and nothing after the line was replayed (D275). Ghidra gives no input that brings them there.
+    [Theory]
+    [InlineData("DefineFunction", "engine_refused")]
+    [InlineData("SetComment", "engine_refused")]
+    [InlineData("SetBookmark", "engine_refused")]
+    [InlineData("RenameSymbol", "rejected_name")] // where the name stands already and the write makes it the caller's
+    [InlineData("GetComments", "engine_refused")] // for the reads
+    public async Task A_call_the_engine_refuses_in_a_replay_is_a_failed_row_and_the_pass_goes_on(string refused, string reason)
+    {
+        await using var bench = await Bench.StartAsync(new RefusingEngine(refused));
+        var (programId, sha) = await bench.OpenAsync();
+        var (kind, slot, append) = refused switch
+        {
+            "DefineFunction" => ("define_function", null, bench.Journal.AppendDefineFunctionAsync(sha, RefusingEngine.RefusedAt, null, RefusingEngine.Stands)),
+            "SetBookmark" => ("bookmark", null, bench.Journal.AppendBookmarkAsync(sha, RefusingEngine.RefusedAt, "Note", "cat", null, RefusingEngine.Stands)),
+            "RenameSymbol" => ("rename", null, bench.Journal.AppendRenameAsync(sha, RefusingEngine.RefusedAt, null, RefusingEngine.Stands)),
+            _ => ("comment", "Pre", bench.Journal.AppendCommentAsync(sha, RefusingEngine.RefusedAt, "Pre", null, RefusingEngine.Stands)),
+        };
+        await append;
+        // Bookmarks are the last a pass writes, so this one is behind each refused line.
+        await bench.Journal.AppendBookmarkAsync(sha, "0x1002", "Note", "cat", null, "behind it");
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: true, ct: Ct);
+        var wet = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct);
+
+        var expected = $"applied bookmark 1; failed {kind} 1; row failed {kind} at 1000: {reason}";
+        Assert.Equal(expected, ToolReply.Replayed(wet));
+        Assert.Equal(true, ToolReply.Field(wet, "completed"));
+        var row = (ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(wet, "rows")!));
+        Assert.Equal((slot, RefusingEngine.Stands), (row.Slot, row.Wanted));
+        Assert.Contains(RefusingEngine.Words, row.Detail, StringComparison.Ordinal);
+        // A dry run sends no write, and is refused a read as the wet pass is.
+        if (refused == "GetComments")
+        {
+            Assert.Equal(expected, ToolReply.Replayed(dry));
+        }
+    }
+
+    // The server can answer a failure once it has committed the decoding, so what the refused call left is unsaved work,
+    // which a close asks about (D275).
+    [Fact]
+    public async Task After_a_refused_define_function_in_a_replay_the_program_has_unsaved_changes()
+    {
+        await using var bench = await Bench.StartAsync(new RefusingEngine("DefineFunction"));
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendDefineFunctionAsync(sha, RefusingEngine.RefusedAt, null, "made");
+
+        var wet = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct);
+
+        Assert.Equal("failed define_function 1; row failed define_function at 1000: engine_refused", ToolReply.Replayed(wet));
+        Assert.Equal(true, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+        await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;
@@ -112,6 +167,13 @@ public sealed class StandInEngineTests
             return new Bench(engine, sessions, journal, image);
         }
 
+        public async Task<(string ProgramId, string Sha)> OpenAsync()
+        {
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, Image, writable: true, ct: Ct);
+            var listed = Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(Sessions));
+            return ((string)ToolReply.Field(opened, "program_id")!, (string)ToolReply.Field(listed, "sha")!);
+        }
+
         public async ValueTask DisposeAsync()
         {
             await Sessions.DisposeAsync();
@@ -121,7 +183,7 @@ public sealed class StandInEngineTests
     }
 
     /// <summary>An engine with one program, which refuses every function after decoding the code for it.</summary>
-    private sealed class StandInEngine : CurrentWireFake
+    private class StandInEngine : CurrentWireFake
     {
         public override Task<PingReply> Ping(PingRequest request, ServerCallContext context) =>
             Task.FromResult(new PingReply { Message = "pong", GhidraVersion = "stand-in", ServerVersion = "stand-in", WireRevision = GhidraClient.WireRevision });
@@ -169,5 +231,60 @@ public sealed class StandInEngineTests
             ImageBase = 0,
             Analyzed = true,
         };
+    }
+
+    /// <summary>
+    /// An engine whose program has memory everywhere and nothing marked, which refuses the call named, at one address, and takes
+    /// every other. A name stands there where the refused call is the one that would make it the caller's.
+    /// </summary>
+    private sealed class RefusingEngine(string refused) : StandInEngine
+    {
+        public const string RefusedAt = "0x1000";
+        public const string Stands = "stands_there";
+        public const string Words = "refused by the stand-in";
+
+        // An empty error is a call the engine takes.
+        private string ErrorOf(string call, string address) => call == refused && address.EndsWith("1000", StringComparison.Ordinal) ? Words : "";
+
+        public override Task<DescribeAddressReply> DescribeAddress(DescribeAddressRequest request, ServerCallContext context) =>
+            Task.FromResult(new DescribeAddressReply { Success = true, Address = request.Address, MemoryBlock = "ram" });
+
+        public override Task<ListSymbolsReply> GetSymbolsAt(SymbolsAtRequest request, ServerCallContext context)
+        {
+            var reply = new ListSymbolsReply { Success = true };
+            if (refused == nameof(RenameSymbol))
+            {
+                reply.Symbols.Add(new Protocol.GhidraSymbol { Name = Stands, Address = request.Address, SymbolType = "Label", Source = "ANALYSIS", IsPrimary = true });
+            }
+            return Task.FromResult(reply);
+        }
+
+        public override Task<RenameSymbolReply> RenameSymbol(RenameSymbolRequest request, ServerCallContext context) =>
+            Task.FromResult(ErrorOf(nameof(RenameSymbol), request.Address) is { Length: > 0 } error
+                ? new RenameSymbolReply { Error = error }
+                : new RenameSymbolReply { Success = true, Address = request.Address, NewName = request.NewName });
+
+        public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
+            Task.FromResult(new DefineFunctionReply { Error = ErrorOf(nameof(DefineFunction), request.Address) });
+
+        public override Task<CommentsReply> GetComments(CommentsRequest request, ServerCallContext context) =>
+            Task.FromResult(ErrorOf(nameof(GetComments), request.Address) is { Length: > 0 } error
+                ? new CommentsReply { Error = error }
+                : new CommentsReply { Success = true, Address = request.Address });
+
+        public override Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context) =>
+            Task.FromResult(Taken(nameof(SetComment), request.Address));
+
+        public override Task<BookmarksReply> GetBookmarks(BookmarksRequest request, ServerCallContext context) =>
+            Task.FromResult(new BookmarksReply { Success = true });
+
+        public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+            Task.FromResult(Taken(nameof(SetBookmark), request.Address));
+
+        private MarkupAckReply Taken(string call, string address)
+        {
+            var error = ErrorOf(call, address);
+            return new MarkupAckReply { Success = error.Length == 0, Error = error };
+        }
     }
 }

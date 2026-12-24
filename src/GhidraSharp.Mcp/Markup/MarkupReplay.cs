@@ -295,23 +295,31 @@ internal sealed partial class MarkupReplay(
         }
 
         var place = where.Address;
-        switch (edit.Kind)
+        try
         {
-            case MarkupEntry.DefineFunctionKind:
-                await DefineAsync(edit, place).ConfigureAwait(false);
-                break;
-            case MarkupEntry.SetTypeKind:
-                await SetTypeAsync(edit, place).ConfigureAwait(false);
-                break;
-            case MarkupEntry.RenameKind:
-                await RenameAsync(edit, place).ConfigureAwait(false);
-                break;
-            case MarkupEntry.CommentKind:
-                await CommentAsync(edit, place).ConfigureAwait(false);
-                break;
-            default:
-                await BookmarkAsync(edit, place).ConfigureAwait(false);
-                break;
+            await (edit.Kind switch
+            {
+                MarkupEntry.DefineFunctionKind => DefineAsync(edit, place),
+                MarkupEntry.SetTypeKind => SetTypeAsync(edit, place),
+                MarkupEntry.RenameKind => RenameAsync(edit, place),
+                MarkupEntry.CommentKind => CommentAsync(edit, place),
+                _ => BookmarkAsync(edit, place),
+            }).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // A read or a write no closer reason is given for: the line fails and the pass goes on (D275). Each of these
+            // methods counts its line last, so none is counted twice.
+            Count(Failed, edit, new ReplayRow
+            {
+                Kind = edit.Kind,
+                Outcome = Failed,
+                Address = edit.Address,
+                Reason = ReplayReason.EngineRefused,
+                Slot = edit.Slot,
+                Wanted = edit.Wanted,
+                Detail = e.Message,
+            });
         }
     }
 
@@ -353,7 +361,17 @@ internal sealed partial class MarkupReplay(
             Count(Applied, edit);
             return;
         }
-        var outcome = await _client.DefineFunctionAsync(edit.InstructionSetBit ? AddressForm.WithLowBit(place) : place, edit.Wanted, ct).ConfigureAwait(false);
+        DefineFunctionOutcome outcome;
+        try
+        {
+            outcome = await _client.DefineFunctionAsync(edit.InstructionSetBit ? AddressForm.WithLowBit(place) : place, edit.Wanted, ct).ConfigureAwait(false);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // The server can fail such a call after the decoding is committed, and what it decoded stays.
+            NoteWrite();
+            throw;
+        }
         if (outcome.Refusal is null)
         {
             NoteWrite();
