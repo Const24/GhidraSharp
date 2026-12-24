@@ -7221,16 +7221,17 @@ a home where no Ghidra ran.
 rest of D263 stands).** D263 left the mask out of the tool's text for want of a test: a register byte read, masked with a
 value from the pool and written back prints the mask whole. What cuts it is the code around that access.
 
-- **The routine, on a hand-written SH-2 image under Ghidra 12.2.** The condition bit is set by a test of a register. A loop
-  reads a byte of the volatile range, by a displacement from a base the pool holds, and repeats on that bit. A 16-bit mask is
-  loaded from the pool, which lies in a read-only range, ANDed into the byte read, and the result written back to the byte.
-  The status register is copied out, ANDed with the register that holds the mask, and written back. A second loop with
-  nothing in it repeats while the condition bit is clear. The status register is copied out again, and its low byte goes to
-  the stack and back into the return register. The mask `0x55` is printed as `x & 1`, and `0x54` as `0` with the read gone
-  from the C.
-- **Seven controls print `x & 0x55`,** each the same routine with one thing changed: the same mask moved as an immediate; the
-  status register masked by another register; no write to the status register; no first loop; no second loop; a long word
-  through the stack in place of the byte; nothing through the stack.
+- **The routine, on a hand-written SH-2 image under Ghidra 12.1.2 and 12.2.** The condition bit is set by a test of a
+  register. A loop reads a byte of the volatile range, by a displacement from a base the pool holds, and repeats on that
+  bit. A 16-bit mask is loaded from the pool, which lies in a read-only range, ANDed into the byte read, and the result
+  written back to the byte. The status register is copied out, ANDed with the register that holds the mask, and written
+  back. A second loop with nothing in it repeats while the condition bit is clear. The status register is copied out again,
+  and its low byte goes to the stack and back into the return register. The mask `0x55` is printed as `x & 1`, and `0x54` as
+  `0` with the read gone from the C.
+- **Eight controls print `x & 0x55`,** each the same routine with one thing changed: the same mask moved as an immediate; the
+  status register masked by another register; no write to the status register; no first loop; no second loop; the second loop
+  repeating while the condition bit is set; a long word through the stack in place of the byte; nothing through the stack. So
+  the second loop's sense decides: the mask is cut where it repeats on a clear bit and whole where it repeats on a set one.
 - **`listing` gives the address the mask is loaded from, not the mask.** The known issue said that `listing` shows the mask.
   The row of the load names the address in the pool and not what is there, which `read_bytes` at that address gives.
 - **It is Ghidra's decompiler.** A script that makes a `DecompInterface` of its own, with Ghidra's default options, gets the
@@ -7240,11 +7241,10 @@ value from the pool and written back prints the mask whole. What cuts it is the 
   bit and where to read it, and the known issue also says where the cut was seen and under which Ghidra.
 - **Not claimed:** that the range has to be volatile, that the code the report came from prints so for the same reason, or
   that a processor other than SuperH shows it.
-- **What holds it:** `VolatileMaskTests`, on an image of its own: the routine, its twin with the even mask, the seven
-  controls, and the script. The cut is asserted under Ghidra 12.2 and later, the version the known issue names; what
-  `listing` and `read_bytes` give, the controls, and that the script's C has the store the server's has, under every version.
-  Ghidra 12.1.2, tried once, printed the same cut. Red with the first loop's branch taken out, where the C has `x & 0x55`;
-  with another word in the pool, where `read_bytes` gives that; with the even mask made odd; with the routine's own word put
-  back into a control; and with the script pointed at a control.
+- **What holds it:** `VolatileMaskTests`, on an image of its own: the routine, its twin with the even mask, the eight
+  controls, and the script, whose C has the store the server's has. All of it was run under Ghidra 12.1.2 and 12.2, and the
+  cut is asserted under each. Red with the first loop's branch taken out, where the C has `x & 0x55`; with another word in
+  the pool, where `read_bytes` gives that; with the even mask made odd; with the routine's own word put back into a control;
+  and with the script pointed at a control.
 - **What turns it red, and what leaves then.** A later Ghidra that prints the mask whole does, and the failure says so: the
   test of the cut, the mask's part of the known issue, and its sentences in the tool's text and `using.md` then leave.
