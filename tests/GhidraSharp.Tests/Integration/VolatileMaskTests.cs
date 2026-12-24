@@ -47,6 +47,7 @@ internal static class VolatileMaskImage
         ("no write to the status register", With((0x12, Nop))),
         ("no first loop", With((0x06, Nop))),
         ("no second loop", With((0x14, Nop))),
+        ("the second loop on the other sense of the condition", With((0x14, 0x89FE))),  // bt 14
         ("a long word through the stack", With((0x18, 0x2F06), (0x1A, 0x60F6))),        // mov.l r0,@-r15; mov.l @r15+,r0
         ("nothing through the stack", With((0x18, Nop), (0x1A, Nop))),
     ];
@@ -229,15 +230,9 @@ public sealed class VolatileMaskTests(VolatileMaskFixture fixture) : IClassFixtu
         return store.Value;
     }
 
-    // Asserted from 12.2, the version the known issue names; under an older one the class holds the rest alone (D278).
     private static async Task AssertCutAsync(ToolBench bench, string odd, string even)
     {
         var ghidra = (await bench.ClientCallAsync(client => client.PingAsync(Ct))).GhidraVersion;
-        if (Version.Parse(Regex.Match(ghidra, @"^\d+\.\d+").Value) < new Version(12, 2))
-        {
-            return;
-        }
-
         string Uncut(string mask, string expected, string c) =>
             $"Ghidra {ghidra} does not print x & {mask} as {expected} here. If it prints the mask whole, the cut is gone from Ghidra: the test " +
             "of it leaves, and with it what CHANGELOG.md's known issue, docs/mcp/using.md and open_program's memoryPlan text say of a " +
