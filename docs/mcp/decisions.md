@@ -7674,7 +7674,7 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
 
 ## D281 — a replay's pass is played on the engine, and a dry run is the wet pass rolled back
 
-**Proposed (amends D84 and D214, and D120's "dry or not").** A dry run worked out what a wet pass would do from the program as
+**Accepted (amends D84 and D214, and D120's "dry or not").** A dry run worked out what a wet pass would do from the program as
 it stood before the pass, and wrote nothing. But a line lands on what the lines before it left. So a line naming a type the
 replay had yet to make could not be asked about and was counted `applied` unchecked, a `define_function` could still be refused
 when tried, and a `set_type` the wet pass applies could come back `failed`, as the program held a length the lines ahead of it
@@ -7706,10 +7706,19 @@ would have ended.
   typedef with a body, a comment between two words of C source.
 - Rejected: one call that takes the whole replay. The rules a step is judged by would move into the server or travel with each
   step, and the replay's reads and refusals are the calls the tools make (B78).
+- **What holds it:** `StructDefinitionIntegrationTests` replays each of its live sequences, dry and wet, on a program that lacks an
+  edit before them: every count and row is equal, where three of the ten differed, a dry run saying `failed` for a line the wet
+  pass applied. `ReplayIntegrationTests` takes a line of each kind in a dry run on a program opened writable and on one opened
+  read-only: it says what writing would do, and every read, `unsaved_changes` and Ghidra's own flag are as before; red with the
+  dry pass kept. On the stand-in engine, `StandInEngineTests` reads how each pass ends: a dry one rolled back and a wet one kept,
+  red with the two turned round; a pass whose call fails under it rolled back, with no line and nothing unsaved, red with the
+  pass not disposed and with each write counted as it is made; every call of a replay with a line of each kind made in the pass,
+  red with one read through the session's client; and a forced close ending a dry replay, which held it off for as long as it ran
+  while it took no write turn.
 
 ## D282 — what a pass displaced is on record before the pass is kept, or the pass is rolled back
 
-**Proposed (amends D119's "A refused line holding a displaced value stops the pass" and "A pass that wrote leaves its line, cut off
+**Accepted (amends D119's "A refused line holding a displaced value stops the pass" and "A pass that wrote leaves its line, cut off
 or not", and D120).** A replay wrote a value and then its line, so where the journal refused the line one displaced value was on
 record in the reply alone, and the pass stopped there with what it had written so far in the program.
 
@@ -7725,3 +7734,9 @@ record in the reply alone, and the pass stopped there with what it had written s
   still in the last save, as the line of any edit lost with its server does.
 - **A `replay` line with `completed` false is read as it was,** from a journal written before this: an open says that a pass
   stopped part way. No pass writes one any more.
+- **What holds it:** `ReplayIntegrationTests`, the four tests that held a pass stopped at the refused line: with the journal read
+  only, and with one line of two refused, a name and a comment from elsewhere stand after the pass, a function has the code back
+  that the pass carved out of it, a function's name is as it was, no line is in the journal, and an open still counts the edits;
+  then a pass on a journal that takes lines leaves one for each value. Red with the pass kept in spite of the refusal.
+  `StandInEngineTests` ends the server under the last line of a pass and under the pass's own end: no `replay` line in either,
+  red with the death taken for a refusal, and with the line written though the end failed.
