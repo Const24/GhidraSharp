@@ -446,7 +446,7 @@ message Reference {
   bool is_primary = 8;        // the primary reference from that from-address/operand
   // A call made by a jump: the instruction at from_address is a jump by its encoding, and does not come back, as a tail
   // call does. Analysis types such a reference a call where the jump lands on a function's entry, and leaves it a jump,
-  // is_call false, where it goes to an import through its slot.
+  // is_call false, where it goes to a PE's import through its slot.
   bool tail_call = 9;
 }
 

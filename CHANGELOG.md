@@ -683,7 +683,7 @@ below says what an older server answers, it is one that reports this client's wi
   listing holds on them; each `FoundValue` names its block, its function and the instruction, defined data or undefined
   bytes holding it, and the result says what it covered as `FindBytesAsync`'s does. ([B38](docs/bridge/decisions.md))
 - **`GhidraReference.IsTailCall`** is true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a call because it
-  does not come back, and for a jump to an import through its slot, which Ghidra types as a jump, so `IsCall` is false there;
+  does not come back, and for a jump to a PE's import through its slot, which Ghidra types as a jump, so `IsCall` is false there;
   the reference keeps the type Ghidra gave it. False from an older server. ([B38, B75](docs/bridge/decisions.md))
 - **`GhidraImport.SlotAddress`** is the address of the slot the program reaches an import through, as a PE's import table gives
   it one, the lowest of several, or null where it has none; `GetReferencesToAsync` on it gives the instructions that read it.
@@ -984,8 +984,8 @@ below says what an older server answers, it is one that reports this client's wi
   `next_offset` passed as `start` and `offset`. `function` with a range is refused, and so are `address` with either end and
   one end alone. ([D132, D228](docs/mcp/decisions.md))
 - **`xrefs` and `anchors` rows carry `tail_call`,** true for a call made by a jump, a `bra` or `jmp @rN` Ghidra typed as a
-  call because it does not come back, and for a jump to an import through its slot, which keeps the type of a jump, `is_call`
-  false. A jump overridden to a plain call is not one. ([D132, D272](docs/mcp/decisions.md),
+  call because it does not come back, and for a jump to a PE's import through its slot, which keeps the type of a jump,
+  `is_call` false. A jump overridden to a plain call is not one. ([D132, D272](docs/mcp/decisions.md),
   [B42, B75](docs/bridge/decisions.md))
 - **`list_data`** lists the data a program defines in a range, or with `asType` reads its bytes one item after another as that
   type, writing nothing, paged by `next_start`. A pointer's row, there and in `data_at`, names `pointer_target_function` and

@@ -129,6 +129,27 @@ public sealed class PeImportsTests : IEngineGated
             await ToAsync(PeWithImports.SlotOf(PeWithImports.Datum)));
     }
 
+    // The control on another format: an ELF's stub jumps to the placeholder its loader made in memory, which Ghidra types as a
+    // call, so what the texts say of a jump to a PE's import is not said of every import.
+    [Fact]
+    public async Task An_elf_stubs_jump_through_its_slot_is_typed_as_a_call_and_is_a_tail_call()
+    {
+        await using var bench = await ToolBench.OpenAsync(ElfWithImports.Build().Image, writable: false, baseAddress: null, language: null);
+        var stubs = (await bench.ClientCallAsync(c => c.ListFunctionsAsync(ct: Ct))).Where(f => f.IsThunk).ToList();
+
+        Assert.Equal(4, stubs.Count);
+        foreach (var stub in stubs)
+        {
+            // The stub reads its slot too, by a reference that is no call.
+            var jump = Assert.Single(
+                Rows(await NavigationTools.Xrefs(bench.Sessions, bench.ProgramId, stub.EntryPoint, "from", ct: Ct)),
+                row => (string)Field(row, "type")! != "INDIRECTION");
+            Assert.Equal(
+                ("COMPUTED_CALL_TERMINATOR", true, false, true),
+                (Field(jump, "type"), Field(jump, "is_call"), Field(jump, "is_jump"), Field(jump, "tail_call")));
+        }
+    }
+
     private static readonly string[] Counts = ["references", "calls", "tail_calls", "jumps", "data", "other"];
 
     // Counted as a jump, the one tail call of the function was in no count of its calls.

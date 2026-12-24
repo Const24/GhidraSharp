@@ -516,8 +516,8 @@ A few are worth knowing about before you need them:
 - **`xrefs`** — each row names in `from_function` the function its `from` sits in, so no call per row is needed to
   find it. A row without one comes from outside every function, as a pointer in data does. Ghidra types a jump that
   does not come back as a call, so a tail call by `bra` or `jmp @r1` reads `UNCONDITIONAL_CALL` or `COMPUTED_CALL`, the
-  types of a call, and one through an import's slot reads `COMPUTED_JUMP`, `is_call` false; `tail_call` true marks both as
-  a call made by a jump (D272), and `anchors` rows carry it too. Instead of `address`,
+  types of a call, and one to a PE's import through its slot reads `COMPUTED_JUMP`, `is_call` false; `tail_call` true marks
+  both as a call made by a jump (D272), and `anchors` rows carry it too. Instead of `address`,
   `start` and `end` bound a range, end included, and `to` or `from` gives every reference into it or made from it, the
   reference graph of a region in one call. That reply holds at most `limit` rows and goes on from `next_start` and
   `next_offset`, passed as `start` and `offset`: a page can end inside one address's references, as on a function's entry

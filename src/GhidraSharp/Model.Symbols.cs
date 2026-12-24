@@ -68,8 +68,8 @@ public sealed record GhidraReference
     /// <summary>
     /// Whether this is a call made by a jump: the instruction at <see cref="FromAddress"/> is a jump by its encoding, and
     /// does not come back, as a tail call does. Where the jump lands on a function's entry analysis typed the reference a
-    /// call, and <see cref="IsCall"/> is true for it as for a call that returns; where it goes to an import through its
-    /// slot the reference is typed a jump, and <see cref="IsCall"/> is false.
+    /// call, and <see cref="IsCall"/> is true for it as for a call that returns; where it goes to a PE's import through
+    /// its slot the reference is typed a jump, and <see cref="IsCall"/> is false.
     /// </summary>
     public bool IsTailCall { get; init; }
 }
