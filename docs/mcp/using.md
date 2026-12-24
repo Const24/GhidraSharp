@@ -807,6 +807,8 @@ makes is counted `applied` unchecked, as a dry run makes no type, and the note s
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
+  A line of any other kind has reason `engine_refused` too where the engine refused a call the line needed, a read of what
+  stands at the place among them, with the engine's words in `detail`; the pass goes on to the line after it (D275).
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
