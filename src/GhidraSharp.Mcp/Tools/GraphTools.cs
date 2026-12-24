@@ -115,7 +115,7 @@ public sealed partial class GraphTools
             }
             var searched = await GapsAroundAsync(client, search, root, ct).ConfigureAwait(false);
             var route = search.Route ?? [];
-            var held = await UnitsOfCalleesAsync(client, edges, route, ct).ConfigureAwait(false);
+            var held = await UnitsOfCalleesAsync(client, route, ct).ConfigureAwait(false);
             return new
             {
                 direction,
@@ -151,7 +151,7 @@ public sealed partial class GraphTools
             ? await WhyTheWalkEndedAsync(client, walk, root, defined, ct).ConfigureAwait(false)
             : walk.StoppedBy;
         var page = Paginate.Of(walk.Edges, offset, limit);
-        var units = await UnitsOfCalleesAsync(client, edges, page.Items.Select(row => row.Edge.To), ct).ConfigureAwait(false);
+        var units = await UnitsOfCalleesAsync(client, page.Items.Select(row => row.Edge.To), ct).ConfigureAwait(false);
         var gaps = await GapsAroundAsync(client, walk, root, ct).ConfigureAwait(false);
         return new
         {
@@ -181,12 +181,12 @@ public sealed partial class GraphTools
 
     private static object Row(CallNode node) => new { name = node.Name, entry = node.Entry };
 
-    // A call a function that no edge leads on from: one with a call out of it has code (D274).
+    // Asked of each, an edge on from it or not: an edge says that something in the body calls, and not what is at the entry (D274).
     private static async Task<Dictionary<string, string?>> UnitsOfCalleesAsync(
-        GhidraClient client, CallEdges edges, IEnumerable<CallNode> callees, CancellationToken ct)
+        GhidraClient client, IEnumerable<CallNode> callees, CancellationToken ct)
     {
         var units = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var entry in callees.Select(c => c.Entry).Where(e => !edges.LeadOnFrom(e)).Distinct(StringComparer.Ordinal))
+        foreach (var entry in callees.Select(c => c.Entry).Distinct(StringComparer.Ordinal))
         {
             units[entry] = await CodeTools.CodeUnitOfCalleeAsync(client, entry, ct).ConfigureAwait(false);
         }

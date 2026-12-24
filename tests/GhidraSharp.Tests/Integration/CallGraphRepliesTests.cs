@@ -261,10 +261,53 @@ public sealed class CallGraphRepliesTests : IEngineGated
         var up = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, HeldData, "up", ct: Ct);
         Assert.Equal("data", ToolReply.Field(Assert.Single(Items(up)), "to_code_unit"));
 
-        // And on the last row of a search that ends there, the only one with no call out of it.
+        // And on the last step of a search that ends there.
         var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: HeldData, ct: Ct);
         Assert.Equal(
             [$"{Entry} ", $"{ReturnsTwo} ", $"{HeldData} data"],
+            ((IEnumerable<object>)ToolReply.Field(path, "path")!).Select(step => $"{ToolReply.Field(step, "entry")} {ToolReply.Field(step, "code_unit")}"));
+    }
+
+    // A walk goes on from each of these two, and was taken to mean code at the entry: the first instruction typed as data while
+    // the rest of the body calls, and a thunk by record on bytes nothing defines.
+    [Fact]
+    public async Task A_callee_that_calls_on_and_starts_with_no_instruction_says_what_is_there()
+    {
+        var image = FiveFunctions();
+        new byte[] { 0xB8, 2, 0, 0, 0, 0xE8, 0xE6, 0xFF, 0xFF, 0xFF, 0xFF, 0xD0, 0xC3 }.CopyTo(image, 0x50);   // MOV EAX,2; CALL 00401040; CALL EAX; RET
+        await using var bench = await ToolBench.OpenAsync(image, writable: true);
+        await bench.RunScriptAsync("StartWithNoCode", """
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.address.AddressSet;
+            import ghidra.program.model.symbol.RefType;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class StartWithNoCode extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    clearListing(toAddr(0x401050L), toAddr(0x401054L));
+                    createDWord(toAddr(0x401050L));
+                    var functions = currentProgram.getFunctionManager();
+                    var stub = toAddr(0x401a00L);
+                    currentProgram.getReferenceManager().addMemoryReference(
+                        toAddr(0x40105aL), stub, RefType.COMPUTED_CALL, SourceType.ANALYSIS, 0);
+                    functions.createFunction("stub", stub, new AddressSet(stub), SourceType.USER_DEFINED)
+                        .setThunkedFunction(functions.getFunctionAt(toAddr(0x401040L)));
+                }
+            }
+            """);
+
+        // Both ends of each edge, as a callee has one row for each function that calls it.
+        var down = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "down", depth: 3, ct: Ct);
+        Assert.Equal(
+            [
+                $"{Entry}>{LoadsFirstGlobal} ", $"{Entry}>{LoadsSecondGlobal} ", $"{Entry}>{ReturnsOne} ", $"{Entry}>{ReturnsTwo} data",
+                $"{ReturnsTwo}>{ReturnsOne} ", $"{ReturnsTwo}>{HeldNothing} undefined", $"{HeldNothing}>{ReturnsOne} ",
+            ],
+            Items(down).Select(row => $"{ToolReply.Field(row, "from_entry")}>{ToolReply.Field(row, "to_entry")} {ToolReply.Field(row, "to_code_unit")}"));
+
+        var path = await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, Entry, "path", target: HeldNothing, ct: Ct);
+        Assert.Equal(
+            [$"{Entry} ", $"{ReturnsTwo} data", $"{HeldNothing} undefined"],
             ((IEnumerable<object>)ToolReply.Field(path, "path")!).Select(step => $"{ToolReply.Field(step, "entry")} {ToolReply.Field(step, "code_unit")}"));
     }
 

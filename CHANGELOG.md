@@ -960,7 +960,7 @@ below says what an older server answers, it is one that reports this client's wi
   among the calls. The first 100 places are named. ([D108, D272](docs/mcp/decisions.md))
 - **`function`'s `calls` and `call_graph` say which callee holds no instruction.** `code_unit` on a row of `calls` and of a
   search's `path`, and `to_code_unit` on an edge's row, is `data` or `undefined` where no instruction starts at the callee, as
-  where Ghidra read a call's target out of a table and it is not code; on any other row it is left out.
+  where Ghidra read a call's target out of a table and it is not code; a row of code or of an import has none.
   ([D274](docs/mcp/decisions.md))
 - **`listing` from an address no instruction starts at gives `first_row_at` and `skipped_bytes`,** and its notice says what is at
   the address: undefined bytes nothing disassembled, defined data, the inside of an instruction, or no memory. A row gives in
