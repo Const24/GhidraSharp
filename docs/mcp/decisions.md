@@ -7217,7 +7217,7 @@ a home where no Ghidra ran.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
-**Proposed (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
+**Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
 rest of D263 stands).** D263 left the mask out of the tool's text for want of a test: a register byte read, masked with a
 value from the pool and written back prints the mask whole. What cuts it is the code around that access.
 
@@ -7238,10 +7238,13 @@ value from the pool and written back prints the mask whole. What cuts it is the 
   constants, so its C has neither the mask nor the register's address and says nothing of this.
 - **The texts name the mask again:** the tool's text and `using.md` say that a mask loaded from memory can read as its lowest
   bit and where to read it, and the known issue also says where the cut was seen and under which Ghidra.
-- **Not claimed:** that the range has to be volatile, that the code the report came from prints so for the same reason, that
-  a processor other than SuperH shows it, or what Ghidra 12.1 prints.
-- **What holds it:** `VolatileMaskTests`, on an image of its own: the routine, its twin with the even mask, and the seven
-  controls. The cut is asserted under Ghidra 12.2 and later; what `listing` and `read_bytes` give, and the controls, under
-  every version.
+- **Not claimed:** that the range has to be volatile, that the code the report came from prints so for the same reason, or
+  that a processor other than SuperH shows it.
+- **What holds it:** `VolatileMaskTests`, on an image of its own: the routine, its twin with the even mask, the seven
+  controls, and the script. The cut is asserted under Ghidra 12.2 and later, the version the known issue names; what
+  `listing` and `read_bytes` give, the controls, and that the script's C has the store the server's has, under every version.
+  Ghidra 12.1.2, tried once, printed the same cut. Red with the first loop's branch taken out, where the C has `x & 0x55`;
+  with another word in the pool, where `read_bytes` gives that; with the even mask made odd; with the routine's own word put
+  back into a control; and with the script pointed at a control.
 - **What turns it red, and what leaves then.** A later Ghidra that prints the mask whole does, and the failure says so: the
   test of the cut, the mask's part of the known issue, and its sentences in the tool's text and `using.md` then leave.
