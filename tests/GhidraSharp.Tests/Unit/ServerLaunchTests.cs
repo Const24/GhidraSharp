@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 
@@ -298,6 +299,53 @@ public sealed class ServerLaunchTests
         Assert.EndsWith("in GhidraServerOptions.LaunchDirectory.", message, StringComparison.Ordinal);
         Assert.False(File.Exists(record), "java ran");
         Assert.Equal([jar.FileName], launch.EnumerateFileSystemInfos().Select(entry => entry.Name));
+    }
+
+    // The launch folder takes the JVM's folder, and what is made in that one is refused, the file that holds it or its temp
+    // folder: each start so refused, and each check of the folder, would leave a jvm- folder there for a week.
+    [Theory]
+    [InlineData("host.lock")]
+    [InlineData("tmp")]
+    [SupportedOSPlatform("windows")]
+    public async Task A_JVM_s_folder_that_cannot_be_made_whole_is_removed_and_the_start_refused_before_java_runs(string refused)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder that takes nothing in it is made by an access rule");
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "launch.txt");
+        var options = scene.Options(java: FakeJava.RecordingItsLaunch(record, 3));
+        var jar = GhidraServer.PlanLaunch(options).Jar!;
+        var launch = new DirectoryInfo(jar.WriteTo(options.LaunchDirectory!));
+        // On the folders made in the launch folder alone, not on itself: a new file is refused there, or a new folder.
+        var inNewFolders = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, refused == "tmp" ? FileSystemRights.CreateDirectories : FileSystemRights.CreateFiles,
+            InheritanceFlags.ContainerInherit, PropagationFlags.InheritOnly, AccessControlType.Deny);
+        var rules = launch.GetAccessControl();
+        rules.AddAccessRule(inNewFolders);
+        launch.SetAccessControl(rules);
+        ServerLaunchFolder prepared;
+        List<string> afterTheCheck;
+        Exception? start;
+        try
+        {
+            prepared = GhidraServer.PrepareLaunchFolder(options)!;
+            afterTheCheck = Entries();
+            start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+        }
+        finally
+        {
+            rules.RemoveAccessRule(inNewFolders);
+            launch.SetAccessControl(rules);
+        }
+
+        // The system's message names what was refused, in the JVM's folder, so that folder was made and the rule is this row's.
+        var named = new Regex($@"\\jvm-[0-9a-f]{{16}}\\{Regex.Escape(refused)}'");
+        Assert.Matches(named, prepared.Problem);
+        Assert.Matches(named, Assert.IsType<IOException>(start).Message);
+        Assert.False(File.Exists(record), "java ran");
+        Assert.Equal([jar.FileName], afterTheCheck);
+        Assert.Equal([jar.FileName], Entries());
+
+        List<string> Entries() => [.. launch.EnumerateFileSystemInfos().Select(entry => entry.Name)];
     }
 
     // A jar, and a JVM's folder, outlived the starts that used them, which a launch folder gathered by the hundred: a start
