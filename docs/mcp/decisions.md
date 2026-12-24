@@ -7573,7 +7573,7 @@ value from the pool and written back prints the mask whole. What cuts it is the 
 
 ## D279 — `define_function` and `define_pointed_functions` tell every function they made, and each has a line
 
-**Proposed (makes D210's bullet "Journaled as `define_function` lines", one for each function made, hold for a stub's target;
+**Accepted (makes D210's bullet "Journaled as `define_function` lines", one for each function made, hold for a stub's target;
 amends D182's opening, that a jump into code no function holds is followed into the body, for code Ghidra takes for a stub).** At
 a stub that only jumps away Ghidra makes the stub a thunk and makes a function of what it jumps to as well, where none stands
 there, and so on along a chain of stubs (B77 in [`docs/bridge/decisions.md`](../bridge/decisions.md)). The reply and the journal
@@ -7607,6 +7607,25 @@ journal had no line for the target. A field report.
   row in `markup_history`, and its return where the stub's line does not bring it.
 - **Known limit: a replay of a line written before the field makes a stub's target with no word of it.** The function comes
   back as it did.
+- **Known limit: where a label's name is in the way at a stub's target, a dry run counts `applied` what the wet pass answers
+  with a `conflict` row.** The dry run makes no stub, so it finds a label there and no function whose name to compare. No test
+  keeps the dry run's side.
+- **What holds it:** `StubFunctionsTests`, on the image of B77. At the stub, at the stub of that stub and at a table that names
+  the second, the reply names each function the program gained and the journal has a line for each, the stub in its
+  `made_with_stub`: red with the server answering none, with its walk stopped after one link and with the table's lists
+  dropped in the tool; a stub of a function that stood names none and has one line. `ImportPlanIntegrationTests` holds
+  `import.seeded`, three for one seed, and the rows of `also_made`, red with the count of `created` rows alone;
+  `PointedFunctionsReplyTests` the cut and its total, red with the list given whole; `PointedFunctionsIntegrationTests` the bit
+  on the target's own line, without which a rebuilt store has ARM code there; `MarkupJournalTests` that a line without a stub
+  has no such field, red with the field on every line; and `NotAFunctionTests` that a line the journal refuses is told by its
+  function's address.
+  - For the replay, `StubFunctionsTests` defines the stub of the stub and rebuilds the store: a dry and a wet pass count its three
+    lines `applied` and the pass after them `existing`, red with the entries a definition also made not kept, where the wet pass had
+    one `applied` and two `existing`. So it is where the line between them or the target's holds a label's name, red with the
+    look taken out where a line holds a name. A label of another name at the target is one `conflict` with its row, and the
+    journal's line of what the replay displaced has it, red with the row left out. A line without the field replays as it did,
+    red with the field asked of every line. `ReplayIntegrationTests` holds the name on a function the same pass makes, red with
+    the dry run keeping no record.
 
 ## D280 — a name given for a stub is the stub's, by a rename in the same call
 
