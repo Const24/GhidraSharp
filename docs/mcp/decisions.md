@@ -7342,7 +7342,7 @@ of a list, a field of a struct's entry and a script's argument each came back so
   other refusal has.
 - Rejected: the check in each tool. The call never reached one.
 - **What holds it:** `LoneSurrogateTests` over a real server process and its stdio, since the SDK's own client writes U+FFFD:
-  seven places and halves with the whole sentence, red with the message filter's registration out, where the JSON-RPC error
+  eight places and halves with the whole sentence, red with the message filter's registration out, where the JSON-RPC error
   comes back; every place where any tool's schema takes a text, read from `tools/list`, red with top-level options alone
   looked at; a name at fault, among the options and in an entry, with the next call answered, red with that object's
   exception let out; and a whole pair and an option given twice, each answered as before. The last is red only with every
