@@ -7537,6 +7537,41 @@ answered with the error, what the pass had written before it was in no report, a
   refused `define_function` line and nothing else the program has unsaved changes and a close is refused, red with the
   note of the write out. That a server's death still ends the pass is held by no test.
 
+## D277 — a replay's applied line that replaces a standing value has a row, dry as wet
+
+**Proposed (amends D84's paragraph "Everything is compared before anything is written, by one rule" on what is said, not
+on what is written).** By D84 a value the journal itself held earlier is written over with no conflict. Where the
+journal's last word on a place is an edit no save reached, a pass so replaces a value a save did reach, and it counted the
+line `applied` with no row, dry and wet: what a wet pass would replace could not be read before it. A field report.
+
+- **An `applied` row of reason `value_replaced`,** with the members a conflict's row has: `kind`, `address`, `slot` on a
+  comment, `current`, what stands, and `wanted`, what the journal lays, empty where the line clears a comment. The same
+  row in a dry run, so the values are read before they go.
+- **Given where a value stands that somebody or something chose:** a name whose source is not Ghidra's own `DEFAULT`, a
+  comment's text, the note of a bookmark of that type and category, data of a type that says what its bytes hold, and a
+  type's layout, told on the last line that states the type. Not given for a name Ghidra computes, for data that gives
+  only a size, for code a clear takes again at every import (D187), for making a function, or for a superseded line, which
+  is counted nowhere else. A `define_function` line that finds its function standing under another name replaces that
+  name, and has a row.
+- **What stood is what stood before the pass's first write, and it is replaced where it does not stand at the pass's end,**
+  both read from the engine, in the pass that writes (D281). A pass lays data and takes it again on its way. So a `set_type`
+  line's row waits until every type is laid: a value is told on the last line that took it, a pass that lays the same value
+  again says nothing of it, and data laid again at the same type and another length is no loss.
+- **Every value is named, however many.** The engine's words for what a type takes stop at eight and count the rest, so the
+  row is made from the items themselves (B79).
+- **No value goes untold beside a conflict.** Where the conflict's line is laid, its row names in `current` the journal's
+  own values its bytes take beside the one no line explains, and a type line of several types each layout that goes. Where
+  the program's value is kept, that line takes nothing, and a line behind it that does has a row of its own. A type line
+  refused at its turn names in `current` the layout that a line of the pass ahead of it replaced.
+- **Rows of reason `value_replaced` come after all the others, and the note counts them,** so that the many of a rebuilt
+  project push no row that asks for something off the first page, and a caller who reads only counts learns that there is
+  something to read. No other row moves, an `applied` one of reason `no_symbol` among them, and a report that replaces no
+  value is as it was.
+- **Rejected: a row only for a value an earlier line of the journal wrote.** A name the importer or analysis gave, which a
+  line of the journal holds as its `old`, would still go untold.
+- **Known limit: two bookmarks at one address in two categories have two rows alike,** as a conflict's row names no
+  category either.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the

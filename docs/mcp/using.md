@@ -776,7 +776,8 @@ the journal takes lines does it from the start (D282).
 
 `replay_markup` puts the journal back into a project rebuilt without it. It defaults to a dry run, which reports what writing would do:
 `applied`, `existing`, `conflict`, `failed`, `unmapped`, `refused` and `other_form`, each counted by kind, with a row only for what was not
-clean. Run it before deleting a store as well: on a program that already carries its journal, everything but the lines in another form
+clean and for an applied line that replaces a value standing there; the rows of those lines come after all the others. Run it before
+deleting a store as well: on a program that already carries its journal, everything but the lines in another form
 should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
 and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false where the journal refused the lines
 of what the pass displaced and the pass was rolled back: the counts then say what it came to, and nothing is written. After such a
@@ -810,7 +811,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   outcome the program holds: each type as the run's last line for it states it, a line of C source laid out around a type a later
   line of the run states again, and each place as the run left it. Those lines are `existing`, so on a program that carries its
   journal every line is, and the rest replay in order. A type line among them is `applied`, `conflict` where a type it states
-  stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code. A
+  stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code,
+  with a layout in `current` where a line of the pass ahead of it replaced one. A
   `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
   with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
   is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
@@ -821,6 +823,15 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   stands at the place among them, with the engine's words in `detail`; the pass goes on to the line after it (D275).
 - **`refused`** counts script runs, which are never run again, so whatever a script did is not replayed. A row names the calls its text mentions.
   That is a hint, and an empty list does not make a script read-only.
+- **`value_replaced`** on an `applied` row means the line writes over a value the program holds and the journal has on record,
+  as where the journal's last word is an edit no save reached and a save holds the one before it. `current` is what stands,
+  `wanted` what the journal lays, empty where it clears a comment, and a comment's row has its `slot`. A dry run gives the same
+  rows, so read what a replay will replace there, before it is written. A name replaces one that Ghidra did not compute, a
+  comment or a bookmark one with words, a `set_type` data of a type that says what its bytes hold, each item it takes named in
+  `current`, and a `define_struct` line a layout, told on the last line that states the type; the values of `define_struct` and
+  `set_type` lines are those that stood before the pass and do not stand after it. Where such a line is a `conflict` and the
+  journal's value is kept, the values of the journal's own that it takes stand in its row's `current`, beside the one no line
+  explains (D277).
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.
