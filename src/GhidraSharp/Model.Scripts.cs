@@ -129,8 +129,8 @@ public sealed record FlowGaps
     public IReadOnlyList<string> UnresolvedCallSiteSamples { get; init; } = [];
 
     /// <summary>
-    /// Instructions the listing holds in no function's body: a routine nothing calls at a known address, or data
-    /// something decoded as code. Counted for the whole program alone; <c>null</c> where the call named addresses.
+    /// Instructions the listing holds in no function's body, a routine nothing calls at a known address among them, and
+    /// data something decoded as code. Counted for the whole program alone; <c>null</c> where the call named addresses.
     /// </summary>
     public int? InstructionsOutsideFunctions { get; init; }
 

@@ -7229,6 +7229,10 @@ count could be had only by taking the instructions of every fingerprint row from
   `samples` gives the lowest ten starts, each an address `listing` reads from.
 - **It is a lead, and the note says so.** A routine nothing calls at a known address looks like this, and so does data
   something decoded as code. The count is of what Ghidra's listing holds, with no judgment of ours on which it is (D224).
+- **Those two are not all it can be.** A system library of 16,108 functions for 64-bit x86 has 3,040 such instructions in 905 runs:
+  838 runs are one `INT3` each, 48 start where a function's own flow goes, with 1,508 instructions, and 19 are neither. Of
+  the lowest ten runs seven are such an `INT3`. The number is that of a census of the listing less the instructions of every
+  fingerprint row.
 - **The import's reply does not carry the count,** though it makes the same walk: the survey is where a program is taken
   stock of.
 - Rejected: ten sampled instructions with no runs, as above.
