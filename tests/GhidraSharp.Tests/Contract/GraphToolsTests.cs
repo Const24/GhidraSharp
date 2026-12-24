@@ -318,9 +318,10 @@ public sealed class GraphToolsTests
         Assert.Equal(["00001100", "00001140"], (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
         Assert.Equal(
             "A lead, not a verdict: each run is instructions the listing holds one after another in no function's body. A routine " +
-            "nothing calls at a known address looks like this, and so does data something decoded as code. listing reads a run from " +
-            "its start, define_function there makes it a function, and until then decompile_all, function_fingerprints and " +
-            "list_functions leave it out.",
+            "nothing calls at a known address looks like this, and so do data something decoded as code, padding between functions " +
+            "that was decoded, and code a function jumps to that its body leaves out. samples gives the starts of the longest " +
+            "runs, longest first. listing reads a run from its start, define_function there makes it a function, and until then " +
+            "decompile_all, function_fingerprints and list_functions leave it out.",
             ToolReply.Field(outside, "note"));
 
         // The control: functions hold every instruction, and the count alone says so.

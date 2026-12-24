@@ -287,10 +287,7 @@ public sealed class FlowWalkImageTests : IEngineGated
         await using var bench = await Bench.OpenAsync(
             image, seeds: "00002106\tfunction\n" + string.Concat(runs.Select(run => $"{run}\tcode\n")));
         // The fixture's premises: two functions, one of them in two ranges, and a word of defined data between two runs.
-        Assert.Equal(
-            ["00002000: 00002000-00002003", "00002106: 00002106-0000210b 00002112-00002115"],
-            (await bench.WithClientAsync(c => c.ListFunctionsAsync(ct: Ct))).Select(f =>
-                $"{f.EntryPoint}: {string.Join(' ', f.Body.Select(range => $"{range.Start}-{range.End}"))}"));
+        Assert.Equal(["00002000: 00002000-00002003", "00002106: 00002106-0000210b 00002112-00002115"], await BodiesAsync(bench));
         Assert.Equal((true, 2), await bench.WithClientAsync(async c => await c.GetDataAtAsync("00002126", Ct) is { } word ? (word.Defined, word.Length) : default));
 
         var gaps = await bench.WithClientAsync(c => c.GetFlowGapsAsync(ct: Ct));
@@ -305,6 +302,60 @@ public sealed class FlowWalkImageTests : IEngineGated
         var outside = ToolReply.Field(survey, "code_outside_functions")!;
         Assert.Equal(12, ToolReply.Field(outside, "runs"));
         Assert.Equal(longest, (IEnumerable<string>)ToolReply.Field(outside, "samples")!);
+    }
+
+    // Most of the runs of a real library were padding the listing holds as code, which the survey's note names (D266). The seed
+    // stands for whatever decoded it there.
+    [Fact]
+    public async Task Decoded_padding_between_two_functions_is_counted_as_a_run()
+    {
+        byte[] image =
+        [
+            0x31, 0xC0, 0xC3,           // xor eax,eax; ret: the entry's function
+            0xCC, 0xCC, 0xCC,           // int3, three times: the padding, decoded at its first alone, as int3 goes on to nothing
+            0x31, 0xC0, 0x40, 0xC3,     // xor eax,eax; inc eax; ret: the function after it
+        ];
+        await using var bench = await Bench.OpenAsync(
+            image, "x86:LE:32:default", "0x1000", seeds: "00001006\tfunction\n00001003\tcode\n");
+
+        // The fixture's premise: the two functions stand on both sides of the padding, and neither holds it.
+        Assert.Equal(["00001000: 00001000-00001002", "00001006: 00001006-00001009"], await BodiesAsync(bench));
+        Assert.Equal((1, 1, "00001003"), await OutsideFunctionsAsync(bench));
+    }
+
+    // The other runs of that library a function's own flow went to. Here it is a jump through a register whose value is in a
+    // pool: analysis follows it and decodes what it goes to, and the function keeps the body it had.
+    [Fact]
+    public async Task Code_a_function_jumps_to_that_its_body_leaves_out_is_counted_as_a_run()
+    {
+        var image = FlowImage.Of(
+            0x120,
+            (0x000, [0xE105, 0x2118, 0x8902, 0xE001, 0x000B, 0x0009]),  // mov #5,r1; tst r1,r1; bt 0x200c; mov #1,r0; rts; nop
+            (0x00C, [0xD001, 0x402B, 0x0009]),                          // mov.l @(0x2014),r0; jmp @r0; nop
+            (0x014, [0x0000, 0x2100]),                                  // the pool word
+            (0x100, [0xE203, 0x322C, 0x000B, 0x0009]));                 // mov #3,r2; add r2,r2; rts; nop
+        await using var bench = await Bench.OpenAsync(image);
+
+        // The fixture's premises: the jump is known to go there, and the one function's body ends before the pool.
+        var flow = Assert.Single(await bench.WithClientAsync(c => c.GetReferencesFromAsync("0000200e", Ct)));
+        Assert.Equal(("00002100", "COMPUTED_JUMP"), (flow.ToAddress, flow.ReferenceType));
+        Assert.Equal(["00002000: 00002000-00002011"], await BodiesAsync(bench));
+        Assert.Equal((4, 1, "00002100"), await OutsideFunctionsAsync(bench));
+    }
+
+    private static async Task<List<string>> BodiesAsync(Bench bench) =>
+        [.. (await bench.WithClientAsync(c => c.ListFunctionsAsync(ct: Ct))).Select(f =>
+            $"{f.EntryPoint}: {string.Join(' ', f.Body.Select(range => $"{range.Start}-{range.End}"))}")];
+
+    // What the survey says of code no function holds: the instructions, the runs, and where the runs start.
+    private static async Task<(int? Instructions, int? Runs, string Samples)> OutsideFunctionsAsync(Bench bench)
+    {
+        var survey = await GraphTools.SurveyProgram(bench.Sessions, bench.ProgramId, ct: Ct);
+        var outside = ToolReply.Field(survey, "code_outside_functions")!;
+        return (
+            (int?)ToolReply.Field(survey, "instructions_outside_functions"),
+            (int?)ToolReply.Field(outside, "runs"),
+            string.Join(' ', (IEnumerable<string>)ToolReply.Field(outside, "samples")!));
     }
 
     // What the survey's note says of a run: listing reads it, the tools that go by functions leave it out, and

@@ -141,9 +141,10 @@ public sealed partial class GraphTools
 
     internal const string CodeOutsideFunctionsNote =
         "A lead, not a verdict: each run is instructions the listing holds one after another in no function's body. A routine " +
-        "nothing calls at a known address looks like this, and so does data something decoded as code. listing reads a run " +
-        "from its start, define_function there makes it a function, and until then decompile_all, function_fingerprints and " +
-        "list_functions leave it out.";
+        "nothing calls at a known address looks like this, and so do data something decoded as code, padding between functions " +
+        "that was decoded, and code a function jumps to that its body leaves out. samples gives the starts of the longest runs, " +
+        "longest first. listing reads a run from its start, define_function there makes it a function, and until then " +
+        "decompile_all, function_fingerprints and list_functions leave it out.";
 
     internal const string UndecodableNote =
         "Code flows on to each of these places and stops: its bytes decode to no instruction of this language, so the " +

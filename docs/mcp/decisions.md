@@ -7247,7 +7247,10 @@ count could be had only by taking the instructions of every fingerprint row from
 - **What holds it:** `GraphToolsTests` holds the fields, the note and their absence at 0, red with the object given at 0.
   `FlowWalkImageTests` holds the note's last sentence on a run beside one function: `listing` reads it from its start,
   `list_functions`, `function_fingerprints` and `decompile_all` have the one function, and after `define_function` at the run
-  each has both; red with the run made a function by the fixture. The counts themselves are B73's.
+  each has both; red with the run made a function by the fixture. It holds the two readings the note gained as well: an `int3`
+  decoded between two functions of an x86 image is a run, and so is what a jump through a register goes to, which analysis
+  follows and decodes while the function keeps the body it had; both red with the look-up of the holder taken out. The counts
+  themselves are B73's.
 
 ## D267 — an `anchors` reply with no row says what it looked in, and a call from code no function holds is a row
 
