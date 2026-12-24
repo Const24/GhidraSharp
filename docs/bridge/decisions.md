@@ -2028,5 +2028,5 @@ set, and `JMP dword ptr [slot]` keeps a reference of type `COMPUTED_JUMP` to the
 - **The reference's type, `is_call` and `is_jump` stay as Ghidra recorded them:** `COMPUTED_JUMP`, false and true.
 - **Rejected: a jump to any function's entry told as a tail call.** One inside a program that keeps the type of a jump is one
   Ghidra gave no override, a thunk's own among them, and whether it leaves for good is Ghidra's to say.
-- **What holds it:** `PeImportsTests` (D272 in the MCP log). `ReferencesImageTests` and `Sh2ImageTests` hold what B38 and B42
+- **What holds it:** `PeImportsTests` (D272 in the MCP log), on a PE and on an ELF. `ReferencesImageTests` and `Sh2ImageTests` hold what B38 and B42
   decided, unchanged.

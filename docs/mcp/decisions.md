@@ -7420,12 +7420,14 @@ told a caller not to try the one address that does answer.
 
 **Accepted (adds to D132, which put `tail_call` on the rows of `xrefs` and `anchors`, and to D183's groups).** A function
 that ends in a jump through an import's slot hands control to the import and does not come back, as one that ends in a jump to a
-function of the program does. The second read `tail_call` true and the first false: `tail_call` was asked of a reference Ghidra
-types as a call, and it types a jump to an import as a jump (B75). So a caller counting who calls an import by `is_call` and
+function of the program does. The second read `tail_call` true and the first false on a PE: `tail_call` was asked of a reference
+Ghidra types as a call, and it types a jump to a PE's import as a jump (B75). So a caller counting who calls an import by `is_call` and
 `tail_call` missed every such function, and `function` with `detail` `calls` did not list the import at all.
 
 - **`tail_call` is true of it, and `is_call` stays false,** as `type` and `is_call` are Ghidra's own. The text of `xrefs` says
   both cases and what is true of both, that control does not come back.
+- **The second case is a PE's import, and the texts say so.** An ELF's stub jumps to the placeholder its loader made, and Ghidra
+  types that as a call, `is_call` true, so it is the first case.
 - **A stub that is one jump through the slot is a tail call too.** One rule, and the row says the truth. The call to the stub
   stays a plain call.
 - **The grouped `xrefs` counts a reference among `calls` when it is a call or a tail call,** so `tail_calls` stays a part of
@@ -7437,7 +7439,8 @@ types as a call, and it types a jump to an import as a jump (B75). So a caller c
   bridge log), and its texts say that a jump into another function is none.
 - **What holds it:** `PeImportsTests`: the type and the three flags of every reference to an import called, jumped to and
   behind a stub, and of what reads two of the slots; the counts of five functions grouped; and the import and its site in
-  `function`'s `calls`, with no edge, no count and the words of `scope` on it. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
+  `function`'s `calls`, with no edge, no count and the words of `scope` on it; and on an ELF each stub's jump, typed as a call,
+  with `is_call` and `tail_call` true. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
 
 ## D273 — a name that is an import's is refused with its `xref_address`, and the texts say what `external_functions` leaves out
 
