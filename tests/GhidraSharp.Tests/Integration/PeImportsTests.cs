@@ -169,6 +169,26 @@ public sealed class PeImportsTests : IEngineGated
         Assert.Equal(PeWithImports.Jumped, Field(calls[1], "name"));
     }
 
+    // By the reply's own words a call with no edge in call_graph was one the count holds, and this one is in neither.
+    [Fact]
+    public async Task An_import_only_jumped_to_is_among_the_calls_with_no_edge_and_no_count_and_the_reply_says_so()
+    {
+        await using var bench = await OpenAsync();
+        var jumped = (await bench.ClientCallAsync(c => c.ListImportsAsync(null, Ct))).Single(i => i.Name == PeWithImports.Jumped);
+
+        var function = await CodeTools.Function(bench.Sessions, bench.ProgramId, PeWithImports.JumpsThroughTheSlot, "calls", ct: Ct);
+
+        Assert.Contains(jumped.ExternalAddress, CallsOf(function).Select(call => Field(call, "to")));
+        Assert.Equal(0, Field(function, "calls_into_no_function"));
+        var edge = Assert.Single(Items(await GraphTools.CallGraph(bench.Sessions, bench.ProgramId, PeWithImports.JumpsThroughTheSlot, "down", ct: Ct)));
+        Assert.Equal(PeWithImports.CallsTheSlot, Field(edge, "to_entry"));
+        Assert.Contains(
+            "calls_into_no_function counts the calls here to an address in memory where no function starts, which call_graph has no edge for. " +
+            "An import Ghidra made no function of, as one only jumped to through its slot, is in calls with no edge there either, and in no count.",
+            (string)Field(function, "scope")!,
+            StringComparison.Ordinal);
+    }
+
     // The two counts read as one count off by some, and what a row without a function is was said nowhere.
     [Fact]
     public async Task External_functions_counts_the_rows_of_imports_that_are_functions_and_total_the_rest_too()

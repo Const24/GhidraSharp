@@ -227,8 +227,9 @@ public sealed class CodeTools
 
     internal const string CallsScope =
         "calls and data hold the references analysis recorded from the body, so an indirect call it did not resolve " +
-        "is in neither: unresolved_call_sites counts those. calls_into_no_function counts the calls here whose target " +
-        "no function starts at, which call_graph has no edge for.";
+        "is in neither: unresolved_call_sites counts those. calls_into_no_function counts the calls here to an address in " +
+        "memory where no function starts, which call_graph has no edge for. An import Ghidra made no function of, as one only " +
+        "jumped to through its slot, is in calls with no edge there either, and in no count.";
 
     // What the code calls, reads and compares against, without the decompile (D108).
     internal static async Task<object> CallsOf(GhidraClient client, string address, CancellationToken ct)
