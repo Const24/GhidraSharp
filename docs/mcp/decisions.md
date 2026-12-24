@@ -7292,6 +7292,40 @@ report.
   apart from it, as the word a `mov.w` reads: the search for it gives one match and names `0x8000` at size 2, and that search
   finds the word and the low half of the match; red as the first.
 
+## D269 — a text that holds half of a surrogate pair is refused naming its option, ahead of the SDK's reading of the call
+
+**Proposed (extends D16 and D241, whose filters never saw such a call).** JSON's grammar takes `"\ud83d"`, half of a
+surrogate pair with no other half, and JavaScript's and Python's serializers write one for a text cut in the middle of an
+emoji. No string holds it as UTF-8, and .NET's JSON refuses to write it. The SDK reads a call's parameters by writing them out
+and reading them back, ahead of every call filter, so such a call was answered with a JSON-RPC error, code -32603, "An error
+occurred.", naming neither the tool nor the option: sent to the server before this change, the text of a comment, one entry
+of a list, a field of a struct's entry and a script's argument each came back so. A field report, of a comment.
+
+- **An incoming message filter, `LoneSurrogate`, stands ahead of that reading.** For a `tools/call` whose parameters cannot be
+  written out it finds the first text at fault among the arguments, in the order the call gives them, leaves an empty text in
+  place of each, so that the call can be read, and leaves the place among the message's items, which the SDK hands on to the
+  call filters.
+- **`HoldToSchema` refuses it, first of all it refuses,** so the answer is a tool result with `isError` true, as of every other
+  refusal of an option (D229), and the tool never runs: `'comment' cannot read option 'text': character 1 of it is \ud83d,
+  half of a surrogate pair with no other half`. The character is counted from 0 in UTF-16, as `find_bytes` counts it in its
+  own refusal and a client's string is indexed. In a list the option is `'args[1]'`, and inside an entry `'name' in
+  fields[1]`.
+- **A name that holds the half cannot be told back:** `'comment' was given an option whose name holds half of a surrogate
+  pair; it takes ...`, with the tool's options, and inside an entry `an option in fields[1] whose name ...` with the entry's
+  fields, as the other refusals list them.
+- **Only a call that cannot be written out is looked into.** A look into its arguments indexes their names, which throws where
+  an option is given twice, and such a call binds the last value and is answered as it was.
+- **It is of every tool and every text,** so a new tool needs nothing.
+- **D103's sentence "A lone surrogate is refused for the same reason" was true of a direct call alone.** No call over the
+  protocol reached that refusal of `find_bytes`. It stays, as the decoder's status has to be answered for.
+- **Known limit: an option given twice beside a half in the same object.** The object cannot be looked into, and the call is
+  answered as before.
+- **Known limit: a client whose serializer writes U+FFFD for the half, .NET's among them,** sends a text that says nothing of
+  it, and the text is taken as sent.
+- Rejected: an `McpException` thrown by the message filter itself. It is answered as a JSON-RPC error, another shape than every
+  other refusal has.
+- Rejected: the check in each tool. The call never reached one.
+
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 
 **Accepted (amends D263's bullet "A mask can be printed as its lowest bit", which knew the mask from a report alone; the
