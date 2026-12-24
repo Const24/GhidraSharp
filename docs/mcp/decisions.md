@@ -7195,3 +7195,20 @@ covers the folder, by the public call there was, and what D258 rejected, a new m
   start is refused, the same folder without the rule is `ok`, and each holds the jar alone after the check. Red, each for
   its cause: the remedy's number left at 258; a check that passes any folder of up to 258 characters; and a
   `PrepareLaunchFolder` that returns after the jar, where the check read `ok` over a start that was refused.
+
+## D265 — the suite's home is given no folder of Ghidra's cache
+
+**Proposed (supersedes D259's bullets "The suite's fixture makes `ghidra\fscache2\new` in the home" and "The tests change
+alone", and in its "What holds it" the fixture's record of what it made and the homes given the folders).** The server makes
+the two folders itself now ([B72](../bridge/decisions.md)), so the duty has one home, and the suite runs on what a user has:
+a home where no Ghidra ran.
+
+- **`SuiteTemp.PrepareGhidraCache` goes,** with the list of the folders, the record of what the fixture made and the test of
+  that record. The fixture still points `LOCALAPPDATA` at the home (D253).
+- **The tests of the cache's folders are a class of their own,** `GhidraCacheFoldersTests` in the serial core, each on a home
+  given nothing. The one that reads the folders after a first import now takes what the server made from the home itself,
+  between the start and the import, and holds no list of its own.
+- **Six first creations at once stay a smoke.** Without the folders they fail by chance alone (D259), so that test cannot be
+  seen red on demand, and its comment says so.
+- The one server the suite starts that makes no such folders is release 0.7.0's, in the serial core, where no other start
+  meets it.

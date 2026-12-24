@@ -1921,3 +1921,30 @@ refusal, and named the temp folder in the last alone.
   what a start removes from the launch folder (B69) is held in literal days, six kept and eight removed, red with the week
   at one day and at thirty; a held folder's files, not its name alone, are looked for after a start, red with the folder
   read as not held, where the name still stood.
+
+## B72 — the server makes the two folders of Ghidra's file cache as Ghidra loads
+
+**Proposed.** A JVM builds Ghidra's file cache on its first import, and the cache makes its folder, `fscache2` in Ghidra's
+user cache folder, and `new` in it by a check and then a make. A JVM whose check finds no folder and whose make finds the
+one another JVM made in between fails that import, `CreateProject failed: RuntimeException: Failed to init global cache`;
+[D259](../mcp/decisions.md) has Ghidra's lines and the measures. So servers started at once on a machine where Ghidra has
+never run all started, and one of them could fail its first project; a second try passed. `GhidraServerPool` starts its
+servers so. D259 gave the two folders to the test suite's home and left the product as it was.
+
+- **The server makes both right after Ghidra's application is initialized,** which is inside the `Ping` a start waits for and
+  so before any import: by `Files.createDirectories`, which takes a folder another process made as made. Ghidra's own check
+  then finds both, and no JVM makes either by the racing call.
+- **In the folder Ghidra answers,** `Application.getUserCacheDirectory()`. Ghidra has chosen and made it by then, by its
+  `application.cachedir` property, `XDG_CACHE_HOME` or the platform's own place, so the server holds no rule for any system,
+  and the client has none to copy.
+- **What makes them is a class of its own,** `FileCacheFolders`, which takes a folder and names nothing of Ghidra, so the
+  Gradle tests, which run no Ghidra code, reach it.
+- **Best effort.** Where the folders cannot be made the start goes on, and an import says so in Ghidra's words, as before.
+- **Two names of Ghidra's are copied.** Should a newer Ghidra rename them, ours are two empty folders and the race is back: a
+  test reads the folders of a home after a first import and names the one Ghidra made.
+- **It is not claimed that every such start succeeds.** Off Windows each start of Ghidra takes the owner's rights off its
+  cache folder and puts them back (`FileUtilities.setOwnerOnlyPermissions` in Ghidra 12.2's `Utility`), and in between a
+  folder another JVM makes there can be refused. That is read in its sources and was not seen.
+- Rejected: a retry, Ghidra's file system service asked for at the start until it answers. It copies no name, but it starts
+  the cache's cleaning and its timer at every start, cannot tell a lost race from a cache that cannot be written, and leaves
+  no test that turns red on demand.

@@ -127,6 +127,10 @@ Each was invisible from the call site and expensive to find.
 - **Where addresses count words, the printed number is not a byte offset.** AVR8's code space prints byte 5
   as `code:0002.1`, and every function body ends in that form. The text does not say how wide a word is,
   so the client can order such addresses and only the server can add to one (B16, B17).
+- **Ghidra makes the two folders of its file cache by a check and then a make,** on a JVM's first import, and fails the
+  import whose make finds a folder another JVM made in between. So `ensureInitialized` makes both first, through
+  `FileCacheFolders`, in the folder `Application.getUserCacheDirectory()` answers. The two names are copied from Ghidra: a
+  version that renames them brings the race back, and `GhidraCacheFoldersTests` then names the folder it made (B72).
 - **`PseudoDisassembler.disassemble(address, context, isInDelaySlot)` never reads its flag** (Ghidra 12.2). An instruction
   read through it in a delay slot comes back unmarked, `nop` where the listing writes `_nop`, so `DecodeInstructions`
   parses a slot itself with `Language.parse(..., true)` after `setTargetContextForDisassembly` (B42).

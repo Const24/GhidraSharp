@@ -1186,6 +1186,9 @@ below says what an older server answers, it is one that reports this client's wi
   ([D215](docs/mcp/decisions.md))
 - A `LinkageError` from any call reached the client as a bare `UNKNOWN`; it carries its cause, and one a script throws is that
   script's failure.
+- Servers started at the same moment on a machine where Ghidra has never run could fail their first project on
+  `Failed to init global cache`: a server now makes those folders of Ghidra's cache as it starts, in a way that takes a
+  folder another server made. ([B72](docs/bridge/decisions.md))
 - One caller's timeout stopped an import or a resume another caller was waiting on. ([D82](docs/mcp/decisions.md))
 - `list_languages` kept a failed first fetch as its answer until the server restarted.
 - A journal read beside an edit refused the edit. ([D41](docs/mcp/decisions.md))
@@ -1379,12 +1382,6 @@ below says what an older server answers, it is one that reports this client's wi
 
 ### Known issues
 
-- **Servers started at the same moment on a machine where Ghidra has never run can fail their first project.** Ghidra makes
-  the folders of its cache on a server's first import, and a server that loses the race to another fails it with
-  `CreateProject failed: RuntimeException: Failed to init global cache <cache>\fscache2`, where `<cache>` is Ghidra's cache
-  folder, `%LOCALAPPDATA%\ghidra` on Windows. A second start passes, as the folder then exists. 0.7.0 behaves the same.
-  It was met once, by six servers starting at once, and not in 91 rounds since of six or twelve at once.
-  ([D259](docs/mcp/decisions.md))
 - **Over a `volatile` range the decompiled C can leave out a read and shorten a mask.** A read whose value the code
   does not use can be absent from the C with no warning, and `x & M`, with `M` loaded from memory and the result written
   to a volatile byte, was seen printed as `x & 1` or as `0`. Both are Ghidra's decompiler, seen on SuperH code;

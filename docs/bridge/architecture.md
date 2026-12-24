@@ -61,7 +61,8 @@ start has used for a week (B69, B70).
 **`GhidraEngine`** is the Java interface the service talks to. `GhidraLibraryEngine` is the real
 implementation; `StubEngine` answers the transport without Ghidra present, and the tests' `FakeEngine`
 answers with canned data. That seam is what lets the wire contract be tested without a Ghidra install,
-which is most of what the Java test suite does.
+which is most of what the Java test suite does. As it loads Ghidra, for the `Ping` a start waits for, the real engine makes
+the two folders of Ghidra's file cache, which JVMs importing for the first time at once race to make (B72).
 
 ## One program per JVM
 
