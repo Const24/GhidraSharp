@@ -290,7 +290,8 @@ public sealed class ServerLaunchTests
 
     // A jar, and a JVM's folder, outlived the starts that used them, which a launch folder gathered by the hundred: a start
     // removes those last written more than a week before, but its own jar, which it touches, and the folder of a JVM whose
-    // host still holds it; and it leaves every name no start gives.
+    // host still holds it; and it leaves every name no start gives. The days are written out, eight and six, because the
+    // public texts say a week: a test that read the constant would follow it to any number.
     [Fact]
     public async Task A_start_removes_the_jars_and_JVM_folders_no_start_has_used_for_a_week_and_touches_its_own_jar()
     {
@@ -299,44 +300,82 @@ public sealed class ServerLaunchTests
         var launch = options.LaunchDirectory!;
         var jar = GhidraServer.PlanLaunch(options).Jar!;
         var ownJar = Path.Combine(jar.WriteTo(launch), jar.FileName);
-        var agedJar = Write(launch, "0123456789abcdef.jar");
-        var agedDraft = Write(launch, $"0123456789abcdef.jar.{Guid.NewGuid():N}.tmp");
-        var recentJar = Write(launch, "fedcba9876543210.jar");
-        var ended = Directory.CreateDirectory(Path.Combine(launch, "jvm-0123456789abcdef")).FullName;
-        Write(ended, "hs_err_pid1.log");
+        var agedJar = Written(launch, "0123456789abcdef.jar");
+        var agedDraft = Written(launch, $"0123456789abcdef.jar.{Guid.NewGuid():N}.tmp");
+        var recentJar = Written(launch, "fedcba9876543210.jar");
+        var recentDraft = Written(launch, $"fedcba9876543210.jar.{Guid.NewGuid():N}.tmp");
+        var agedFolder = Directory.CreateDirectory(Path.Combine(launch, "jvm-0123456789abcdef")).FullName;
+        Written(agedFolder, "hs_err_pid1.log");
+        var recentFolder = Directory.CreateDirectory(Path.Combine(launch, "jvm-00000000fedcba98")).FullName;
+        Written(recentFolder, "hs_err_pid3.log");
         var held = JvmFolder.TryCreate(launch, "jvm-fedcba9876543210")!;
-        var looseReport = Write(launch, "hs_err_pid2.log");
+        var looseReport = Written(launch, "hs_err_pid2.log");
         var notes = Directory.CreateDirectory(Path.Combine(launch, "notes")).FullName;
-        var aged = DateTime.UtcNow - LaunchFolder.KeptFor - TimeSpan.FromHours(1);
+        var eightDaysAgo = DateTime.UtcNow - TimeSpan.FromDays(8);
+        var sixDaysAgo = DateTime.UtcNow - TimeSpan.FromDays(6);
         foreach (var file in new[] { ownJar, agedJar, agedDraft, looseReport })
         {
-            File.SetLastWriteTimeUtc(file, aged);
+            File.SetLastWriteTimeUtc(file, eightDaysAgo);
         }
-        foreach (var folder in new[] { ended, held.Path, notes })
+        foreach (var folder in new[] { agedFolder, held.Path, notes })
         {
-            Directory.SetLastWriteTimeUtc(folder, aged);
+            Directory.SetLastWriteTimeUtc(folder, eightDaysAgo);
         }
+        File.SetLastWriteTimeUtc(recentJar, sixDaysAgo);
+        File.SetLastWriteTimeUtc(recentDraft, sixDaysAgo);
+        Directory.SetLastWriteTimeUtc(recentFolder, sixDaysAgo);
         try
         {
             var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
 
             Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
             Assert.Equal(
-                new[] { ownJar, recentJar, held.Path, looseReport, notes }.Select(Path.GetFileName).Order(StringComparer.Ordinal),
+                new[] { ownJar, recentJar, recentDraft, recentFolder, held.Path, looseReport, notes }.Select(Path.GetFileName).Order(StringComparer.Ordinal),
                 Directory.EnumerateFileSystemEntries(launch).Select(Path.GetFileName).Order(StringComparer.Ordinal));
-            Assert.True(File.GetLastWriteTimeUtc(ownJar) > aged + TimeSpan.FromHours(2), $"the start's own jar was last written at {File.GetLastWriteTimeUtc(ownJar):O}");
+            Assert.True(File.GetLastWriteTimeUtc(ownJar) > sixDaysAgo, $"the start's own jar was last written at {File.GetLastWriteTimeUtc(ownJar):O}");
         }
         finally
         {
             held.End(jvmExited: true);
         }
+    }
 
-        static string Write(string folder, string name)
+    // The name of a held folder says nothing of what is in it: on Windows a delete of the folder takes every file but the
+    // lock, stops there and leaves the name, over a running JVM whose temp files are gone. So the files are looked for.
+    [Fact]
+    public async Task A_start_leaves_what_is_in_the_folder_of_a_JVM_whose_host_holds_it_however_old()
+    {
+        using var scene = new Scene();
+        var options = scene.Options();
+        var held = JvmFolder.TryCreate(Directory.CreateDirectory(options.LaunchDirectory!).FullName, "jvm-fedcba9876543210")!;
+        var temp = Directory.CreateDirectory(held.TempPath!).FullName;
+        string[] files = [Written(held.Path, "gc.log"), Written(temp, "ghidra1.cache")];
+        var eightDaysAgo = DateTime.UtcNow - TimeSpan.FromDays(8);
+        foreach (var file in files)
         {
-            var path = Path.Combine(folder, name);
-            File.WriteAllText(path, "");
-            return path;
+            File.SetLastWriteTimeUtc(file, eightDaysAgo);
         }
+        Directory.SetLastWriteTimeUtc(temp, eightDaysAgo);
+        Directory.SetLastWriteTimeUtc(held.Path, eightDaysAgo);
+        try
+        {
+            var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
+
+            Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
+            Assert.All(files, file => Assert.True(File.Exists(file), $"{file} went from under a JVM whose host holds its folder"));
+        }
+        finally
+        {
+            held.End(jvmExited: true);
+        }
+    }
+
+    // An empty file of this name in the folder, by its full path.
+    private static string Written(string folder, string name)
+    {
+        var path = Path.Combine(folder, name);
+        File.WriteAllText(path, "");
+        return path;
     }
 
     /// <summary>A server folder and a Ghidra install with one jar each, which is all a launch reads of them, and a java that exits with 3.</summary>
