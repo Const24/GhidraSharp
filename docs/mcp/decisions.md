@@ -7431,12 +7431,13 @@ types as a call, and it types a jump to an import as a jump (B75). So a caller c
 - **The grouped `xrefs` counts a reference among `calls` when it is a call or a tail call,** so `tail_calls` stays a part of
   `calls`, and such a jump leaves `jumps`.
 - **`function` with `detail` `calls` lists what a tail call reaches,** and the import behind a stub so stands in the stub's own
-  `calls`.
+  `calls`. An import only jumped to is no function, so such a row has no edge in `call_graph`, and `calls_into_no_function`,
+  which counts calls to an address in memory, leaves it out; the reply's `scope` says so.
 - **`call_graph` gains no edge.** Its edges are Ghidra's own list of what a function calls, which holds no such jump (B13 in the
   bridge log), and its texts say that a jump into another function is none.
 - **What holds it:** `PeImportsTests`: the type and the three flags of every reference to an import called, jumped to and
   behind a stub, and of what reads two of the slots; the counts of five functions grouped; and the import and its site in
-  `function`'s `calls`. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
+  `function`'s `calls`, with no edge, no count and the words of `scope` on it. Red with the external half of the server's rule taken out, and with `is_call` alone counted or listed.
 
 ## D273 — a name that is an import's is refused with its `xref_address`, and the texts say what `external_functions` leaves out
 
