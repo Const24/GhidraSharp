@@ -82,21 +82,50 @@ public sealed class ServerLaunchTests
         var refused = await Record.ExceptionAsync(() => GhidraServer.StartAsync(tooLong, Ct));
 
         Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(ran).Message, StringComparison.Ordinal);
-        var given = FakeJava.ReadRecord(record);
-        Assert.Equal(longest.LaunchDirectory, Path.GetDirectoryName(given["CD"]));
-        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(given["CD"]));
-        Assert.Equal(Path.Combine(given["CD"], "tmp"), given["TMP"]);
-        Assert.Equal(259, given["TMP"].Length);
-        const string problem =
-            "its path is 235 characters, and on Windows a start takes one of at most 234: a JVM's temp folder in it is 25 characters " +
-            "longer, and java reads that path whole only up to 259";
-        Assert.Equal(new ServerLaunchFolder(tooLong.LaunchDirectory, problem), prepared);
+        AssertRanUnderTheLongest(longest.LaunchDirectory!, record);
+        Assert.Equal(new ServerLaunchFolder(tooLong.LaunchDirectory, OneTooLong), prepared);
         var message = Assert.IsType<IOException>(refused).Message;
-        Assert.Contains($"'{tooLong.LaunchDirectory}', from GhidraServerOptions.LaunchDirectory. It cannot: {problem}.", message, StringComparison.Ordinal);
+        Assert.Contains($"'{tooLong.LaunchDirectory}', from GhidraServerOptions.LaunchDirectory. It cannot: {OneTooLong}.", message, StringComparison.Ordinal);
         Assert.EndsWith(
             "Name a folder this user can write, with a path of at most 234 characters, in GhidraServerOptions.LaunchDirectory.",
             message, StringComparison.Ordinal);
         Assert.False(Directory.Exists(tooLong.LaunchDirectory), "a folder no start takes was made");
+    }
+
+    // A folder can be named with a separator at its end, and is as long as without it: counted, the separator had a folder of
+    // 234 characters refused as one of 235, over a temp folder java reads whole.
+    [Fact]
+    public async Task A_launch_folder_named_with_a_separator_at_its_end_is_measured_and_used_without_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "java reads its temp folder from TMP on Windows alone");
+        using var scene = new Scene();
+        var record = Path.Combine(scene.Root, "longest.txt");
+        var longest = scene.FolderOfLength(234, "launch");
+        var tooLong = scene.FolderOfLength(235, "launch");
+
+        var ran = await Record.ExceptionAsync(() => GhidraServer.StartAsync(
+            scene.Options(launchDirectory: longest + Path.DirectorySeparatorChar, java: FakeJava.RecordingItsLaunch(record, 3)), Ct));
+        var refused = await Record.ExceptionAsync(() => GhidraServer.StartAsync(scene.Options(launchDirectory: tooLong + Path.DirectorySeparatorChar), Ct));
+
+        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(ran).Message, StringComparison.Ordinal);
+        AssertRanUnderTheLongest(longest, record);
+        Assert.Contains(
+            $"'{tooLong}', from GhidraServerOptions.LaunchDirectory. It cannot: {OneTooLong}.",
+            Assert.IsType<IOException>(refused).Message, StringComparison.Ordinal);
+    }
+
+    private const string OneTooLong =
+        "its path is 235 characters, and on Windows a start takes one of at most 234: a JVM's temp folder in it is 25 characters " +
+        "longer, and java reads that path whole only up to 259";
+
+    // Java ran in a JVM's folder in the launch folder, with that folder's tmp as its temp folder, at the longest path java reads.
+    private static void AssertRanUnderTheLongest(string launchFolder, string record)
+    {
+        var given = FakeJava.ReadRecord(record);
+        Assert.Equal(launchFolder, Path.GetDirectoryName(given["CD"]));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(given["CD"]));
+        Assert.Equal(Path.Combine(given["CD"], "tmp"), given["TMP"]);
+        Assert.Equal(259, given["TMP"].Length);
     }
 
     // 0.7 wrote nothing at a start, so a folder that cannot be written is a new way to fail: the refusal names the

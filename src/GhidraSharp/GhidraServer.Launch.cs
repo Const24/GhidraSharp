@@ -194,7 +194,8 @@ public sealed partial class GhidraServer
             // No temp folder in its place: that one can be everyone's, and a jar found there is taken as the classpath.
             return new ServerLaunchFolder(null, "this user has no local application data folder to keep it under");
         }
-        var folder = Path.GetFullPath(named);
+        // A separator at the end of the name is no part of the folder's length, nor of the paths below it.
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(named));
         if (folder.Length > JvmFolder.LongestLaunchFolder)
         {
             return new ServerLaunchFolder(folder,
