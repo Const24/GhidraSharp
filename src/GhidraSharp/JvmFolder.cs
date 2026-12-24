@@ -4,10 +4,10 @@ namespace Const24.GhidraSharp;
 
 /// <summary>
 /// A folder of one started JVM's own in the launch folder: where java runs, so that what a JVM writes where it runs, a crash
-/// report, a dump, a file an option names relatively, is no other JVM's; and its temp folder, <c>tmp</c> in it where java reads
-/// that path whole (<see cref="TempPath"/>), through <c>TMP</c> and <c>TEMP</c>, so that what Ghidra keeps there is no other
-/// JVM's (B69, B70). The process that started the JVM holds a file in it open while the JVM may run, which is how a start that
-/// removes aged folders (<see cref="LaunchFolder.RemoveAged"/>) tells this one from a folder nothing ends any more.
+/// report, a dump, a file an option names relatively, is no other JVM's; and <c>tmp</c> in it, handed to java as <c>TMP</c> and
+/// <c>TEMP</c>, which on Windows is its temp folder, so that what Ghidra keeps there is no other JVM's (B69, B70, B71). The
+/// process that started the JVM holds a file in it open while the JVM may run, which is how a start that removes aged folders
+/// (<see cref="LaunchFolder.RemoveAged"/>) tells this one from a folder nothing ends any more.
 /// </summary>
 internal sealed class JvmFolder
 {
@@ -18,8 +18,17 @@ internal sealed class JvmFolder
     private const string CrashReportPattern = "hs_err_pid*.log";
 
     // Java on Windows reads java.io.tmpdir from TMP whole up to 259 characters: measured with JDK 25, one of 260 came back
-    // a character short and a longer one fell back to the user's profile.
-    private const int WindowsTempPathLimit = 259;
+    // a character short, without the separator the property ends in, and a longer one fell back to the user's profile.
+    internal const int WindowsTempPathLimit = 259;
+
+    // What a JVM's temp folder adds to the launch folder's path: a separator before each of the two names.
+    internal static readonly int TempPathBelowLaunchFolder = 1 + Prefix.Length + HexDigits + 1 + TempFolderName.Length;
+
+    /// <summary>
+    /// The longest path a launch folder can have, or <c>null</c> off Windows: under a longer one java would not read the path of
+    /// a JVM's temp folder there whole (B71).
+    /// </summary>
+    public static int? LongestLaunchFolder => OperatingSystem.IsWindows() ? WindowsTempPathLimit - TempPathBelowLaunchFolder : null;
 
     private readonly FileStream _held;
     private int _ended;
@@ -33,8 +42,8 @@ internal sealed class JvmFolder
     /// <summary>The folder by its full path.</summary>
     public string Path { get; }
 
-    /// <summary>The JVM's temp folder in it where java can take it as one, else <c>null</c>: the JVM then takes the one it inherits.</summary>
-    public string? TempPath => TempPathIn(Path);
+    /// <summary>The folder in it that java is handed as its temp folder, by its full path.</summary>
+    public string TempPath => System.IO.Path.Combine(Path, TempFolderName);
 
     /// <summary>The crash report the JVM wrote here, by its full path, or <c>null</c>.</summary>
     public string? CrashReport
@@ -60,43 +69,29 @@ internal sealed class JvmFolder
         name.Length == Prefix.Length + HexDigits && name.StartsWith(Prefix, StringComparison.Ordinal) && LaunchJar.IsLowerHex(name.AsSpan(Prefix.Length));
 
     /// <summary>
-    /// The JVM options that put a crash report and a replay file in the folder <paramref name="name"/> names, by a path
-    /// relative to the launch folder, for a JVM that runs there and not in its own: nothing absolute reaches the command line (B55).
+    /// Makes the folder <paramref name="name"/> in <paramref name="launchFolder"/>, with its temp folder, and holds it. Where any
+    /// of the three cannot be made, nothing of it is left and what the system refused it with is thrown.
     /// </summary>
-    public static string[] CrashOptions(string name) =>
-    [
-        "-XX:ErrorFile=" + System.IO.Path.Combine(name, "hs_err_pid%p.log"),
-        "-XX:ReplayDataFile=" + System.IO.Path.Combine(name, "replay_pid%p.log"),
-    ];
-
-    /// <summary>
-    /// Makes the folder <paramref name="name"/> in <paramref name="launchFolder"/>, with its temp folder, and holds it, or
-    /// returns <c>null</c> where the launch folder takes no new folder: one that holds the jar already need not be writable
-    /// (B55), and java then runs there with the temp folder it inherits.
-    /// </summary>
-    public static JvmFolder? TryCreate(string launchFolder, string name)
+    /// <exception cref="IOException">The launch folder takes no new folder.</exception>
+    /// <exception cref="UnauthorizedAccessException">The launch folder takes none from this user.</exception>
+    public static JvmFolder Create(string launchFolder, string name)
     {
         var path = System.IO.Path.Combine(launchFolder, name);
+        Directory.CreateDirectory(path);
+        FileStream? held = null;
         try
         {
-            Directory.CreateDirectory(path);
-            var held = new FileStream(System.IO.Path.Combine(path, HeldFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-            if (TempPathIn(path) is { } temp)
-            {
-                Directory.CreateDirectory(temp);
-            }
-            return new JvmFolder(path, held);
+            held = new FileStream(System.IO.Path.Combine(path, HeldFileName), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            var own = new JvmFolder(path, held);
+            Directory.CreateDirectory(own.TempPath);
+            return own;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null;
+            held?.Dispose();
+            Settle(() => Directory.Delete(path, recursive: true));
+            throw;
         }
-    }
-
-    private static string? TempPathIn(string path)
-    {
-        var temp = System.IO.Path.Combine(path, TempFolderName);
-        return !OperatingSystem.IsWindows() || temp.Length <= WindowsTempPathLimit ? temp : null;
     }
 
     /// <summary>
@@ -137,12 +132,11 @@ internal sealed class JvmFolder
         {
             return;
         }
-        var temp = System.IO.Path.Combine(Path, TempFolderName);
         Settle(() =>
         {
-            if (Directory.Exists(temp))
+            if (Directory.Exists(TempPath))
             {
-                Directory.Delete(temp, recursive: true);
+                Directory.Delete(TempPath, recursive: true);
             }
             File.Delete(System.IO.Path.Combine(Path, HeldFileName));
         });

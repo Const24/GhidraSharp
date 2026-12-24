@@ -36,8 +36,9 @@ public sealed class ServerLaunchTests
     {
         var options = new GhidraServerOptions();
 
-        var prepared = GhidraServer.PrepareLaunchFolder(LaunchJar.For([Path.GetFullPath("server.jar")]), options, ownFolder: null);
+        var prepared = GhidraServer.PrepareLaunchFolder(LaunchJar.For([Path.GetFullPath("server.jar")]), options, userFolder: null, out var own);
 
+        Assert.Null(own);
         Assert.Equal(new ServerLaunchFolder(null, "this user has no local application data folder to keep it under"), prepared);
         var refusal = GhidraServer.LaunchFolderRefusal(prepared, options);
         Assert.StartsWith(
@@ -64,32 +65,42 @@ public sealed class ServerLaunchTests
         Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
     }
 
-    // Windows starts a process in a folder of 258 characters and none in one of 259, which it calls an invalid
-    // directory name beside the java's path: the start names the folder and the option before java runs.
+    // Java on Windows reads its temp folder whole from a TMP of up to 259 characters, and a JVM's is 25 longer than the launch
+    // folder: from 235 to 258 a start ran java all the same, with the temp folder of the process that started it, whose cache
+    // files Ghidra's load deletes, and said nothing (B71). The numbers are written out, as the public texts give them.
     [Fact]
-    public async Task A_launch_folder_one_character_too_long_for_Windows_is_refused_by_name_and_the_longest_it_takes_runs_java()
+    public async Task A_launch_folder_too_long_for_the_JVM_s_temp_folder_is_refused_by_name_and_the_longest_it_takes_runs_java()
     {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "java reads its temp folder from TMP on Windows alone");
         using var scene = new Scene();
-        var longest = scene.Options(launchDirectory: scene.FolderOfLength(258, "launch"));
-        var tooLong = scene.Options(launchDirectory: scene.FolderOfLength(259, "launch"));
+        var record = Path.Combine(scene.Root, "longest.txt");
+        var longest = scene.Options(launchDirectory: scene.FolderOfLength(234, "launch"), java: FakeJava.RecordingItsLaunch(record, 3));
+        var tooLong = scene.Options(launchDirectory: scene.FolderOfLength(235, "launch"));
 
         var ran = await Record.ExceptionAsync(() => GhidraServer.StartAsync(longest, Ct));
         var prepared = GhidraServer.PrepareLaunchFolder(tooLong);
         var refused = await Record.ExceptionAsync(() => GhidraServer.StartAsync(tooLong, Ct));
 
         Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(ran).Message, StringComparison.Ordinal);
-        Assert.Equal(tooLong.LaunchDirectory, prepared!.Path);
-        Assert.Contains("259 characters", prepared.Problem, StringComparison.Ordinal);
+        var given = FakeJava.ReadRecord(record);
+        Assert.Equal(longest.LaunchDirectory, Path.GetDirectoryName(given["CD"]));
+        Assert.Matches("^jvm-[0-9a-f]{16}$", Path.GetFileName(given["CD"]));
+        Assert.Equal(Path.Combine(given["CD"], "tmp"), given["TMP"]);
+        Assert.Equal(259, given["TMP"].Length);
+        const string problem =
+            "its path is 235 characters, and on Windows a start takes one of at most 234: a JVM's temp folder in it is 25 characters " +
+            "longer, and java reads that path whole only up to 259";
+        Assert.Equal(new ServerLaunchFolder(tooLong.LaunchDirectory, problem), prepared);
         var message = Assert.IsType<IOException>(refused).Message;
-        Assert.Contains($"'{tooLong.LaunchDirectory}', from GhidraServerOptions.LaunchDirectory", message, StringComparison.Ordinal);
-        Assert.Contains("its path is 259 characters, and Windows starts no process in a folder whose path is longer than 258", message, StringComparison.Ordinal);
-        Assert.Contains("in GhidraServerOptions.LaunchDirectory.", message, StringComparison.Ordinal);
-        Assert.False(Directory.Exists(tooLong.LaunchDirectory), "a folder no java can run in was made");
+        Assert.Contains($"'{tooLong.LaunchDirectory}', from GhidraServerOptions.LaunchDirectory. It cannot: {problem}.", message, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "Name a folder this user can write, with a path of at most 234 characters, in GhidraServerOptions.LaunchDirectory.",
+            message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(tooLong.LaunchDirectory), "a folder no start takes was made");
     }
 
     // 0.7 wrote nothing at a start, so a folder that cannot be written is a new way to fail: the refusal names the
-    // option that moves it. A folder that holds the jar already is read and not written, so it need not be writable.
+    // option that moves it.
     [Fact]
     public async Task A_launch_folder_that_cannot_be_written_is_refused_with_the_option_that_names_another()
     {
@@ -224,38 +235,11 @@ public sealed class ServerLaunchTests
         Assert.DoesNotContain(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal) || arg.StartsWith("-XX:ReplayDataFile=", StringComparison.Ordinal));
     }
 
-    // Windows starts no process in a folder whose path is longer than 258 characters, and a JVM's folder is 21 longer than
-    // the launch folder: under a launch folder that deep java runs there, as it did before its folder was where it ran, and
-    // the line names the JVM's folder relatively as the place of its crash report and its compiler's replay file.
-    [Fact]
-    public async Task Under_a_launch_folder_too_deep_for_the_JVM_s_own_java_runs_in_the_launch_folder_and_names_its_crash_files_place()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
-        using var scene = new Scene();
-        var record = Path.Combine(scene.Root, "launch.txt");
-        var options = scene.Options(launchDirectory: scene.FolderOfLength(240, "launch"), java: FakeJava.RecordingItsLaunch(record, 3));
-        var jar = GhidraServer.PlanLaunch(options).Jar!.FileName;
-
-        var start = await Record.ExceptionAsync(() => GhidraServer.StartAsync(options, Ct));
-
-        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
-        var given = FakeJava.ReadRecord(record);
-        Assert.Equal(options.LaunchDirectory, given["CD"]);
-        var args = given["ARGS"].Split(' ');
-        Assert.Equal(["-cp", jar, GhidraServer.MainClass], args[^3..]);
-        var errorFile = Assert.Single(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal))["-XX:ErrorFile=".Length..];
-        var own = Path.GetDirectoryName(errorFile)!;
-        Assert.Matches("^jvm-[0-9a-f]{16}$", own);
-        Assert.Equal(Path.Combine(own, "hs_err_pid%p.log"), errorFile);
-        Assert.Contains($"-XX:ReplayDataFile={Path.Combine(own, "replay_pid%p.log")}", args);
-    }
-
-    // A launch folder that holds the jar need not be writable (B55), and one that takes no new folder gives a JVM none: java
-    // runs in the launch folder with the temp folder it inherits, as before its JVMs had folders, and no option names a folder
-    // that is not there.
+    // A launch folder can hold the jar and take no new folder. A start ran java in it then, with the temp folder of the process
+    // that started it, whose cache files Ghidra's load deletes, and said nothing: it refuses such a folder at any length (B71).
     [Fact]
     [SupportedOSPlatform("windows")]
-    public async Task A_launch_folder_that_takes_no_new_folder_runs_java_in_it_with_no_folder_of_the_JVM_s_own()
+    public async Task A_launch_folder_that_takes_no_new_folder_is_refused_before_java_runs()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "the folder that holds the jar and takes no folder is made by an access rule");
         using var scene = new Scene();
@@ -278,13 +262,12 @@ public sealed class ServerLaunchTests
             launch.SetAccessControl(rules);
         }
 
-        Assert.Contains("exited with code 3", Assert.IsType<InvalidOperationException>(start).Message, StringComparison.Ordinal);
-        var given = FakeJava.ReadRecord(record);
-        Assert.Equal(launch.FullName, given["CD"]);
-        Assert.Equal(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), given["TMP"]);
-        var args = given["ARGS"].Split(' ');
-        Assert.Equal(["-cp", jar.FileName, GhidraServer.MainClass], args[^3..]);
-        Assert.DoesNotContain(args, arg => arg.StartsWith("-XX:ErrorFile=", StringComparison.Ordinal));
+        var message = Assert.IsType<IOException>(start).Message;
+        Assert.Contains(
+            $"'{launch.FullName}', from GhidraServerOptions.LaunchDirectory. It cannot: it takes no new folder, and each JVM runs in a folder of " +
+            "its own there. ", message, StringComparison.Ordinal);
+        Assert.EndsWith("in GhidraServerOptions.LaunchDirectory.", message, StringComparison.Ordinal);
+        Assert.False(File.Exists(record), "java ran");
         Assert.Equal([jar.FileName], launch.EnumerateFileSystemInfos().Select(entry => entry.Name));
     }
 
@@ -308,7 +291,7 @@ public sealed class ServerLaunchTests
         Written(agedFolder, "hs_err_pid1.log");
         var recentFolder = Directory.CreateDirectory(Path.Combine(launch, "jvm-00000000fedcba98")).FullName;
         Written(recentFolder, "hs_err_pid3.log");
-        var held = JvmFolder.TryCreate(launch, "jvm-fedcba9876543210")!;
+        var held = JvmFolder.Create(launch, "jvm-fedcba9876543210");
         var looseReport = Written(launch, "hs_err_pid2.log");
         var notes = Directory.CreateDirectory(Path.Combine(launch, "notes")).FullName;
         var eightDaysAgo = DateTime.UtcNow - TimeSpan.FromDays(8);
@@ -347,15 +330,14 @@ public sealed class ServerLaunchTests
     {
         using var scene = new Scene();
         var options = scene.Options();
-        var held = JvmFolder.TryCreate(Directory.CreateDirectory(options.LaunchDirectory!).FullName, "jvm-fedcba9876543210")!;
-        var temp = Directory.CreateDirectory(held.TempPath!).FullName;
-        string[] files = [Written(held.Path, "gc.log"), Written(temp, "ghidra1.cache")];
+        var held = JvmFolder.Create(Directory.CreateDirectory(options.LaunchDirectory!).FullName, "jvm-fedcba9876543210");
+        string[] files = [Written(held.Path, "gc.log"), Written(held.TempPath, "ghidra1.cache")];
         var eightDaysAgo = DateTime.UtcNow - TimeSpan.FromDays(8);
         foreach (var file in files)
         {
             File.SetLastWriteTimeUtc(file, eightDaysAgo);
         }
-        Directory.SetLastWriteTimeUtc(temp, eightDaysAgo);
+        Directory.SetLastWriteTimeUtc(held.TempPath, eightDaysAgo);
         Directory.SetLastWriteTimeUtc(held.Path, eightDaysAgo);
         try
         {

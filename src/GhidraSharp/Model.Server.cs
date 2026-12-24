@@ -85,12 +85,13 @@ public sealed record ServerCommandLine(int Length, int? Limit, int? CodePage, st
 
 /// <summary>
 /// The launch folder a start keeps the jar that carries the classpath in (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
-/// Java runs in a folder of the JVM's own there, and the command line names the jar from it, relatively; where that folder
-/// would be too deep for Windows to start a process in, or cannot be made, java runs in the launch folder itself.
+/// Java runs in a folder of the JVM's own there, and the command line names the jar from it, relatively: a start refuses a
+/// launch folder in which that folder cannot be made, and on Windows one whose path has more than 234 characters.
 /// </summary>
 /// <param name="Path">The folder by its full path: <see cref="GhidraServerOptions.LaunchDirectory"/>, else
 /// <c>ghidrasharp-launch</c> under the user's local application data; <c>null</c> where no option names one and the user
 /// has no such folder.</param>
-/// <param name="Problem">Why a start cannot use the folder, or <c>null</c> when the jar is in it: the jar is not there and
-/// could not be written, or the path is longer than Windows starts a process in.</param>
+/// <param name="Problem">Why a start cannot use the folder, or <c>null</c> when the jar is in it and a JVM's folder can be made
+/// there: the jar is not there and could not be written, no new folder can be made, or on Windows the path has more than 234
+/// characters.</param>
 public sealed record ServerLaunchFolder(string? Path, string? Problem);

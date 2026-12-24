@@ -34,42 +34,10 @@ public sealed class JvmArgsTests
 
             var launch = GhidraServer.PlanLaunch(options);
 
-            Assert.Matches("^jvm-[0-9a-f]{16}$", launch.OwnFolder);
             Assert.Equal(
                 ["-Xmx8192m", "-XX:+ExitOnOutOfMemoryError", "-XX:+UseG1GC", "-cp", Path.Combine("..", launch.Jar!.FileName), "io.example.Main"],
                 launch.Args);
-            Assert.NotEqual(launch.OwnFolder, GhidraServer.PlanLaunch(options).OwnFolder);
         });
-
-    // Under a launch folder so deep that Windows would start no process in the JVM's own, java runs in the launch folder, and
-    // the line names the JVM's folder for both files by a path relative to it, so that nothing absolute reaches the line, and
-    // before the caller's options, so that one of theirs naming a place wins.
-    [Fact]
-    public void Under_a_launch_folder_too_deep_for_the_JVM_s_own_the_line_puts_its_crash_files_there_before_the_callers_options()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows limits the folder a process starts in");
-        WithArgFile(argFile =>
-        {
-            File.WriteAllText(argFile, "-cp server.jar\nio.example.Main\n");
-            var temp = Path.GetTempPath();
-            var deep = Path.Combine(temp, new string('p', 240 - temp.Length - "\\launch".Length), "launch");
-            Assert.Equal(240, deep.Length);
-            var options = new GhidraServerOptions { ArgFile = argFile, JvmArgs = ["-XX:+UseG1GC"], LaunchDirectory = deep };
-
-            var launch = GhidraServer.PlanLaunch(options);
-
-            Assert.Matches("^jvm-[0-9a-f]{16}$", launch.OwnFolder);
-            Assert.Equal(
-                [
-                    "-Xmx8192m", "-XX:+ExitOnOutOfMemoryError",
-                    $"-XX:ErrorFile={Path.Combine(launch.OwnFolder!, "hs_err_pid%p.log")}",
-                    $"-XX:ReplayDataFile={Path.Combine(launch.OwnFolder!, "replay_pid%p.log")}",
-                    "-XX:+UseG1GC", "-cp", launch.Jar!.FileName, "io.example.Main",
-                ],
-                launch.Args);
-            Assert.False(Directory.Exists(deep), "a plan made a folder");
-        });
-    }
 
     [Theory]
     [InlineData(null, true, null, "-XX:+ExitOnOutOfMemoryError")]

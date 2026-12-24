@@ -25,14 +25,13 @@ public sealed class GhidraServerOptions
 
     /// <summary>
     /// The folder a start keeps the small jar that carries the classpath in, and a folder of each JVM's own, <c>jvm-</c> and
-    /// 16 hex digits, where java runs and so writes its crash report, with the JVM's temp folder in it where java can read that
-    /// path whole, on Windows where this folder's path has at most 234 characters; else the JVM takes this process's temp folder.
-    /// The server's dispose removes the temp folder, and the JVM's folder unless the JVM wrote anything else there, such as a
-    /// crash report.
+    /// 16 hex digits, where java runs and so writes its crash report, with, on Windows, the JVM's temp folder in it. The
+    /// server's dispose removes the temp folder, and the JVM's folder unless the JVM wrote anything else there, such as a crash
+    /// report.
     /// Leave <c>null</c> for <c>ghidrasharp-launch</c> under the user's local application data. Name one the user can write
-    /// and no other user can: a jar found there is taken as the classpath. On Windows its full path has at most 258
-    /// characters, and where a JVM's folder would be longer java runs in this one
-    /// (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
+    /// and no other user can: a jar found there is taken as the classpath. A start refuses one in which no new folder can be
+    /// made, and on Windows one whose full path has more than 234 characters, past which java does not read the path of a JVM's
+    /// temp folder there whole (<see cref="GhidraServer.PrepareLaunchFolder(GhidraServerOptions?)"/>).
     /// </summary>
     public string? LaunchDirectory { get; init; }
 

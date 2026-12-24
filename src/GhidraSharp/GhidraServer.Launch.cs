@@ -42,53 +42,26 @@ public sealed partial class GhidraServer
     internal const string MainClass = "io.github.const24.ghidrasharp.server.GhidraSharpServer";
 
     /// <summary>
-    /// What a start hands java, and where java runs. A launch with a jar that carries the classpath runs java in the folder
-    /// of the JVM's own it names, <see cref="OwnFolder"/>, made in the launch folder, and names the jar from there; where
-    /// that folder would be too deep for Windows to start a process in, java runs in the launch folder and the line names
-    /// the JVM's folder as the place of its crash files; and where the start could not make the folder, java runs in the
-    /// launch folder with none (B70). A launch with no jar runs java where this process runs.
+    /// What a start hands java. A launch with a jar that carries the classpath runs java in the folder of the JVM's own that the
+    /// start makes in the launch folder, and names the jar from there (B70); one with no jar runs java where this process runs.
     /// </summary>
     /// <param name="JvmOptions">This client's own options, which come first.</param>
     /// <param name="CallerOptions">The options of <see cref="GhidraServerOptions.JvmArgs"/> and of an argfile, before the classpath.</param>
     /// <param name="Jar">The jar that carries the classpath, or <c>null</c> where an argfile java reads itself names none.</param>
     /// <param name="AfterClassPath">The main class and its arguments, or the argfile java reads itself.</param>
-    /// <param name="OwnFolder">The name of the JVM's own folder in the launch folder, or <c>null</c> where it has none.</param>
-    /// <param name="RunsInOwnFolder">Whether java runs in that folder, rather than in the launch folder.</param>
     internal sealed record ServerLaunch(
-        IReadOnlyList<string> JvmOptions, IReadOnlyList<string> CallerOptions, LaunchJar? Jar, IReadOnlyList<string> AfterClassPath,
-        string? OwnFolder, bool RunsInOwnFolder)
+        IReadOnlyList<string> JvmOptions, IReadOnlyList<string> CallerOptions, LaunchJar? Jar, IReadOnlyList<string> AfterClassPath)
     {
         /// <summary>The arguments java is handed, JVM options first, as java takes no option after the classpath's main class.</summary>
-        public List<string> Args
-        {
-            get
-            {
-                List<string> args = [.. JvmOptions];
-                if (OwnFolder is { } own && !RunsInOwnFolder)
-                {
-                    // Before the caller's options, so that one of theirs naming another place wins: java takes the last.
-                    args.AddRange(JvmFolder.CrashOptions(own));
-                }
-                args.AddRange(CallerOptions);
-                if (Jar is { } jar)
-                {
-                    args.AddRange(["-cp", RunsInOwnFolder ? Path.Combine("..", jar.FileName) : jar.FileName]);
-                }
-                args.AddRange(AfterClassPath);
-                return args;
-            }
-        }
-
-        /// <summary>The launch a start makes where it could not make the JVM's own folder: java runs in the launch folder.</summary>
-        public ServerLaunch WithNoOwnFolder() => this with { OwnFolder = null, RunsInOwnFolder = false };
+        public List<string> Args =>
+            [.. JvmOptions, .. CallerOptions, .. Jar is { } jar ? (string[])["-cp", Path.Combine("..", jar.FileName)] : [], .. AfterClassPath];
     }
 
     internal static List<string> BuildLaunchArgs(GhidraServerOptions options) => PlanLaunch(options).Args;
 
     // Java on Windows reads its command line through the ANSI code page, and Windows takes 32,767 characters of one, so
     // no path of the server or of Ghidra goes there: the classpath is the Class-Path of a jar that holds nothing else,
-    // and the line names that jar from the folder java runs in (B55). Where java runs is planned by the launch folder's
-    // path, before any folder is made, so that what a start measures is the line it hands java, or a longer one (B70).
+    // and the line names that jar from the folder java runs in (B55, B70).
     internal static ServerLaunch PlanLaunch(GhidraServerOptions options)
     {
         var server = Locate(options);
@@ -105,18 +78,18 @@ public sealed partial class GhidraServer
             if (read.ClassPath is null)
             {
                 // Nothing here to carry: java reads this one itself, as it always did, from the folder this process runs in,
-                // and runs with no folder of its own there.
-                return new ServerLaunch(OwnJvmOptions(options), options.JvmArgs ?? [], null, ["@" + server.Path], null, false);
+                // with no folder of its own there and this process's temp folder.
+                return new ServerLaunch(OwnJvmOptions(options), options.JvmArgs ?? [], null, ["@" + server.Path]);
             }
             var jar = LaunchJar.For(read.ClassPath);
             RefuseWhatGhidraCannotRunFrom(jar.ClassPath, options);
-            return WithItsOwnFolder(options, [.. options.JvmArgs ?? [], .. read.Before], jar, read.After);
+            return new ServerLaunch(OwnJvmOptions(options), [.. options.JvmArgs ?? [], .. read.Before], jar, read.After);
         }
         if (server.Path is not null)
         {
             var jar = LaunchJar.For(ServerClassPath(server.Path, options));
             RefuseWhatGhidraCannotRunFrom(jar.ClassPath, options);
-            return WithItsOwnFolder(options, options.JvmArgs ?? [], jar, [MainClass]);
+            return new ServerLaunch(OwnJvmOptions(options), options.JvmArgs ?? [], jar, [MainClass]);
         }
 
         var env = Environment.GetEnvironmentVariable("GHIDRASHARP_SERVER_DIR");
@@ -185,15 +158,12 @@ public sealed partial class GhidraServer
     public static IReadOnlyList<string>? LocateClassPath(GhidraServerOptions? options = null) =>
         PlanLaunch(options ?? new GhidraServerOptions()).Jar?.ClassPath;
 
-    // A process's working directory takes MAX_PATH less the separator Windows adds and the terminator: measured, java
-    // starts in a folder of 258 characters, and in one of 259 the start fails as "the directory name is invalid".
-    private const int WindowsWorkingDirectoryLimit = 258;
-
     /// <summary>
     /// The launch folder a start with these options keeps the jar that carries the classpath in, and makes each JVM's own
-    /// folder in, where java runs, with that jar made sure of there, as a start does first: a jar found whole is left, and
-    /// one missing is written. Starts nothing. <c>null</c> where the launch is an argfile that names no classpath, which
-    /// java reads itself from the folder this process runs in.
+    /// folder in, where java runs, asked as a start asks it: its path's length, on Windows at most 234 characters; the jar,
+    /// where one found whole is left and one missing is written; and a JVM's folder, made there and removed again. Starts
+    /// nothing. <c>null</c> where the launch is an argfile that names no classpath, which java reads itself from the folder
+    /// this process runs in.
     /// </summary>
     /// <param name="options">The options a launch would be given.</param>
     /// <exception cref="InvalidOperationException">No server is found, or the launch is one a start refuses for a path of
@@ -202,38 +172,55 @@ public sealed partial class GhidraServer
     public static ServerLaunchFolder? PrepareLaunchFolder(GhidraServerOptions? options = null)
     {
         options ??= new GhidraServerOptions();
-        return PlanLaunch(options).Jar is { } jar ? PrepareLaunchFolder(jar, options) : null;
+        if (PlanLaunch(options).Jar is not { } jar)
+        {
+            return null;
+        }
+        var folder = PrepareLaunchFolder(jar, options, LaunchJar.DefaultFolder(), out var own);
+        // No JVM runs in this one: a start makes its own.
+        own?.End(jvmExited: true);
+        return folder;
     }
 
-    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options) =>
-        PrepareLaunchFolder(jar, options, LaunchJar.DefaultFolder());
-
-    // ownFolder is the user's own folder for launch jars, LaunchJar.DefaultFolder, or null where the user has none.
-    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options, string? ownFolder)
+    // The steps a start and a check of the folder share, so that the two agree (B71). userFolder is the user's own folder for
+    // launch jars, LaunchJar.DefaultFolder, or null where the user has none; own is the JVM's folder, which the caller ends, or
+    // null where the folder has a problem.
+    internal static ServerLaunchFolder PrepareLaunchFolder(LaunchJar jar, GhidraServerOptions options, string? userFolder, out JvmFolder? own)
     {
-        if (LaunchFolderPath(options, ownFolder) is not { } folder)
+        own = null;
+        var named = string.IsNullOrWhiteSpace(options.LaunchDirectory) ? userFolder : options.LaunchDirectory;
+        if (named is null)
         {
             // No temp folder in its place: that one can be everyone's, and a jar found there is taken as the classpath.
             return new ServerLaunchFolder(null, "this user has no local application data folder to keep it under");
         }
-        // Java runs here where its own folder would be too deep, so a folder it cannot run in is no launch folder.
-        if (!JavaCanRunIn(folder))
+        var folder = Path.GetFullPath(named);
+        if (folder.Length > JvmFolder.LongestLaunchFolder)
         {
             return new ServerLaunchFolder(folder,
-                $"its path is {folder.Length} characters, and Windows starts no process in a folder whose path is longer than {WindowsWorkingDirectoryLimit}");
+                $"its path is {folder.Length} characters, and on Windows a start takes one of at most {JvmFolder.LongestLaunchFolder}: a JVM's temp " +
+                $"folder in it is {JvmFolder.TempPathBelowLaunchFolder} characters longer, and java reads that path whole only up to {JvmFolder.WindowsTempPathLimit}");
         }
         try
         {
             jar.WriteTo(folder);
-            return new ServerLaunchFolder(folder, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return new ServerLaunchFolder(folder, $"the jar that carries java's classpath, {jar.FileName}, is not in it and could not be written. {e.Message}");
         }
+        try
+        {
+            own = JvmFolder.Create(folder, JvmFolder.NewName());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new ServerLaunchFolder(folder, $"it takes no new folder, and each JVM runs in a folder of its own there. {e.Message}");
+        }
+        return new ServerLaunchFolder(folder, null);
     }
 
-    /// <summary>What a start throws where <see cref="PrepareLaunchFolder(LaunchJar, GhidraServerOptions)"/> found a problem.</summary>
+    /// <summary>What a start throws where <see cref="PrepareLaunchFolder(GhidraServerOptions?)"/> finds a problem.</summary>
     internal static string LaunchFolderRefusal(ServerLaunchFolder folder, GhidraServerOptions options) =>
         "A start keeps the jar that carries the classpath in a folder of its own, and runs java in a folder of the JVM's own there: " +
         (folder.Path is null
@@ -242,7 +229,7 @@ public sealed partial class GhidraServer
                 ? $"'{folder.Path}', under the user's local application data"
                 : $"'{folder.Path}', from GhidraServerOptions.LaunchDirectory") +
         $". It cannot: {folder.Problem!.TrimEnd('.')}. Name a folder this user can write" +
-        (OperatingSystem.IsWindows() ? $", with a path of at most {WindowsWorkingDirectoryLimit} characters," : "") +
+        (JvmFolder.LongestLaunchFolder is { } longest ? $", with a path of at most {longest} characters," : "") +
         " in GhidraServerOptions.LaunchDirectory.";
 
     private static List<string> OwnJvmOptions(GhidraServerOptions options)
@@ -258,26 +245,6 @@ public sealed partial class GhidraServer
         }
         return args;
     }
-
-    // A JVM's own folder is where java runs, unless its path would pass what Windows starts a process in: then java runs in
-    // the launch folder, which a start refuses past that length already.
-    private static ServerLaunch WithItsOwnFolder(GhidraServerOptions options, IReadOnlyList<string> callerOptions, LaunchJar jar, IReadOnlyList<string> after)
-    {
-        var own = JvmFolder.NewName();
-        var launchFolder = LaunchFolderPath(options, LaunchJar.DefaultFolder());
-        var runsInOwn = launchFolder is null || JavaCanRunIn(Path.Combine(launchFolder, own));
-        return new ServerLaunch(OwnJvmOptions(options), callerOptions, jar, after, own, runsInOwn);
-    }
-
-    // The launch folder by its full path: the option's, else the user's own (LaunchJar.DefaultFolder), or null where the user
-    // has none.
-    private static string? LaunchFolderPath(GhidraServerOptions options, string? userFolder)
-    {
-        var named = string.IsNullOrWhiteSpace(options.LaunchDirectory) ? userFolder : options.LaunchDirectory;
-        return named is null ? null : Path.GetFullPath(named);
-    }
-
-    private static bool JavaCanRunIn(string folder) => !OperatingSystem.IsWindows() || folder.Length <= WindowsWorkingDirectoryLimit;
 
     // An explicit ServerDirectory, else what a launch with nothing configured would find.
     internal static string? ResolveServerDirectory(GhidraServerOptions options) =>

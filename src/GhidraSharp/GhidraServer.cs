@@ -127,7 +127,7 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
     /// classpath's entries, a Ghidra install whose path holds <c>!</c>, or on Windows one so long that the decompiler's
     /// path passes 259 characters.</exception>
     /// <exception cref="IOException">The launch folder cannot be used: the jar that carries the classpath is not there and
-    /// could not be written, or its path is longer than Windows starts a process in
+    /// could not be written, no new folder can be made in it for the JVM, or on Windows its path has more than 234 characters
     /// (<see cref="PrepareLaunchFolder(GhidraServerOptions?)"/>).</exception>
     /// <exception cref="TimeoutException"><see cref="GhidraServerOptions.StartupTimeout"/> ran out.</exception>
     /// <exception cref="Win32Exception">The java could not be started. This message, and that of a server that exited
@@ -157,25 +157,15 @@ public sealed partial class GhidraServer : IAsyncDisposable, IDisposable
         JvmFolder? own = null;
         if (launch.Jar is { } jar)
         {
-            var folder = PrepareLaunchFolder(jar, options);
-            if (folder.Problem is not null)
+            var folder = PrepareLaunchFolder(jar, options, LaunchJar.DefaultFolder(), out own);
+            if (own is null)
             {
                 throw new IOException(LaunchFolderRefusal(folder, options));
             }
-            // Made before the line is settled, as the line names the jar from where java runs: a launch folder that takes no
-            // new folder runs java with none, there (B70).
-            own = JvmFolder.TryCreate(folder.Path!, launch.OwnFolder!);
-            if (own is null)
-            {
-                launch = launch.WithNoOwnFolder();
-            }
-            psi.WorkingDirectory = launch.RunsInOwnFolder ? own!.Path : folder.Path!;
+            psi.WorkingDirectory = own.Path;
             // Ghidra wipes the cache files of its temp folder as it loads, whoever made them: a JVM's own is no other's (B69).
-            if (own?.TempPath is { } temp)
-            {
-                psi.Environment["TMP"] = temp;
-                psi.Environment["TEMP"] = temp;
-            }
+            psi.Environment["TMP"] = own.TempPath;
+            psi.Environment["TEMP"] = own.TempPath;
             LaunchFolder.RemoveAged(folder.Path!, DateTime.UtcNow);
         }
         foreach (var arg in launch.Args)
