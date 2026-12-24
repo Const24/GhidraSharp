@@ -2054,3 +2054,26 @@ without the name it was given.
   thing whoever made the function: a stub analysis found took the name before this.
 - **Rejected: another name first and then the stated one,** which would store the stated name on a stub that reads it. The stub
   would then keep that name when its target is renamed, and D261 found nothing there to pin.
+
+## B77 — the server names each function a definition made beside the one asked for
+
+**Proposed (extends B59).** `DefineFunction`, each row of `DefinePointedFunctions` and each function seed of an import
+answered for the function at the address asked for and no other. Of code that only jumps away Ghidra makes a thunk, and where
+no function stands at what it jumps to it makes one there first, by the command it makes any function with, which looks for a
+thunk again: so a chain of stubs becomes functions link by link, up to one that stands or one that is no stub
+(`CreateThunkFunctionCmd.getReferencedFunction` in Ghidra 12.2's `Base`). The reply named the first of them.
+
+- **`also_made` names the others,** nearest to the stub first: a `MadeFunction` each, with `entry`, `name` and
+  `instruction_set_bit`, on `DefineFunctionReply` and on `SeedOutcome`, so that a call on one address, a table and an
+  import's seeds say it alike. It is empty where the definition made one function.
+- **The program's count of functions either side of the command bounds the walk** along the new thunk's chain. A link is made
+  only where the one before it was, so what the command made is the chain's first links, and every link past them stood
+  before the call.
+- **An external function and a loader's placeholder for one are left out,** as every count of functions leaves them out (D36
+  in [`docs/mcp/decisions.md`](../mcp/decisions.md)). A stub of an import can make its import an external function.
+- **Each has its own instruction-set bit,** read as B59 reads the stub's, since a caller that records the entry alone makes
+  code of the other set there on a program where that code does not stand yet.
+- **The wire's revision stays 2,** which no release has published.
+- **Rejected: a listener on the program's events around the command,** which would name a function whatever made it. It would
+  also see a target made before a `not_a_function`, which no input reaches (D113 there), and it would have to flush the
+  program's event queue at every row of a table.

@@ -7570,3 +7570,32 @@ value from the pool and written back prints the mask whole. What cuts it is the 
   and with the script pointed at a control.
 - **What turns it red, and what leaves then.** A later Ghidra that prints the mask whole does, and the failure says so: the
   test of the cut, the mask's part of the known issue, and its sentences in the tool's text and `using.md` then leave.
+
+## D279 — `define_function` and `define_pointed_functions` tell every function they made, and each has a line
+
+**Proposed (makes D210's bullet "Journaled as `define_function` lines", one for each function made, hold for a stub's target;
+amends D182's opening, that a jump into code no function holds is followed into the body, for code that only jumps away).** At
+a stub that only jumps away Ghidra makes the stub a thunk and makes a function of what it jumps to as well, where none stands
+there, and so on along a chain of stubs (B77 in [`docs/bridge/decisions.md`](../bridge/decisions.md)). The reply and the journal
+named the stub alone: a table was seen to count one function less than it made, `import.seeded` of `open_program` was short by
+the targets of its seeds, though it is there so that what analysis found can be read by taking it off, and a reader of the
+journal had no line for the target. A field report.
+
+- **`define_function` answers `also_made`,** a row of `entry` and `name` for each, nearest to the stub first, absent where
+  there is none.
+- **`define_pointed_functions` answers `also_made`** with the `stub` each came with, and `also_made_total` where the list is
+  cut, by one size budget with the pointers' rows. `created` stays a count of pointers, since `created`, `existing` and
+  `failed` are together every slot: what the call made is `created` and the whole of `also_made`. A slot that names a target
+  the stub's slot already made is `existing`, as the second of two slots that name one address is.
+- **`import.seeded` counts them, and `import.seeds.also_made` lists them,** a row of `address`, the seed's own, `entry` and
+  `name` for each, a pointer's among them.
+- **Each has a `define_function` line of its own,** right after the stub's: `old` null, `new` its name, `instruction_set_bit`
+  where its code stands under that set, and `made_with_stub`, the stub's address. `markup_history` then shows it, and a
+  replay makes it by its own line, in its own instruction set, where the stub's line has not brought it.
+- **A replay counts the line of a function the same pass made with a stub `applied`,** wet as dry. On a rebuilt project a stub
+  made before its target makes the target too, whose line a wet pass then found `existing` where the dry run had counted it
+  `applied`.
+- **Rejected: a list on the stub's own line.** It is the smaller change, and it gives up the rule D210 states, the target's
+  row in `markup_history`, and its return where the stub's line does not bring it.
+- **Known limit: a replay of a line written before the field makes a stub's target with no word of it.** The function comes
+  back as it did.

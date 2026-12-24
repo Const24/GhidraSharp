@@ -435,7 +435,8 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
   `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
   [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
-  `instruction_set_bit` when the address's low bit named the instruction set, an `import` line's `placement` carries
+  `instruction_set_bit` when the address's low bit named the instruction set, and `made_with_stub`, a stub's address, when
+  Ghidra made the function with that stub; an `import` line's `placement` carries
   `context` when the import stated context register values, and a `set_type` line carries `length`, the bytes of the data
   it laid.
 - **A script's source is not in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal, and `markup_history` with
@@ -490,6 +491,9 @@ below says what an older server answers, it is one that reports this client's wi
   and, except after `not_a_function`, leaves the program as it was; after `not_a_function` the code decoding made stays, with no
   journal line. `DecodingStopped` lists each place the new function's flow ran into what decoding could not follow, which the
   function ends short of. ([D68, D93, D113](docs/mcp/decisions.md))
+- **`DefineFunctionOutcome.AlsoMade` and `SeedOutcome.AlsoMade` name what else a definition made,** a `MadeFunction` each: of
+  code that only jumps away Ghidra makes a stub, and makes a function of what it jumps to as well where none stands there, and
+  so on along a chain of stubs. ([B77](docs/bridge/decisions.md))
 - **`DefinePointedFunctionsAsync`** reads a table of code pointers at an address of the open program and makes a function
   where each leads, by the rule a pointer table of an `ImportPlan` is read by: a slot that holds 0 is unused, one with no
   bytes is a row, and code that already stands is not decoded again. It returns a `SeedOutcome` for each pointer, in the
@@ -748,9 +752,14 @@ below says what an older server answers, it is one that reports this client's wi
   function where each leads, as a `pointers` row of the seed file does at an import. A table the code installs at run
   time is learned from the open program, and stating it in the seed file meant another import with its own journal.
   Each function made is journaled as a `define_function` line. The reply counts `created`, `existing` and `failed`, and
-  lists a row for each pointer up to 256 or as many as its size holds, with `pointers_total` when it lists fewer.
+  lists a row for each pointer up to 256 or as many as its size holds, with `pointers_total` when it lists fewer. A stub's
+  target made with it is no pointer's: `also_made` lists it, with the `stub`, and `also_made_total` counts them when it
+  lists fewer.
   `open_program`'s `seedFile` description now says that no table is read unless a row states it.
-  ([D210, D220](docs/mcp/decisions.md))
+  ([D210, D220, D279](docs/mcp/decisions.md))
+- **`define_function` at a stub, and an import's seed at one, tell every function they made.** `also_made` gives the entry and
+  name of each function Ghidra made of what the stub jumps to, `import.seeded` counts them, `import.seeds.also_made` lists
+  them, and each function a call made has a `define_function` line. ([D279](docs/mcp/decisions.md))
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
   entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D210](docs/mcp/decisions.md))

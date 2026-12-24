@@ -258,7 +258,9 @@ Four more things only you can know, all part of the import's identity, so one th
   analysis
   and code seeds before it, because function seeds before it lost real instructions when measured. Without the parameter, `<sha>.seeds.tsv`
   (`<sha>-<tag>.seeds.tsv` for an import after the first) beside the
-  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. A name stated for
+  journal is read when an import happens. `import.seeds` counts them apart from what analysis found and lists what failed. `import.seeded`
+  is how many functions they made, those Ghidra made of what a seed's stub jumps to among them, which `import.seeds.also_made` lists. A
+  name stated for
   a function
   analysis also found is the name it gets, counted as `named`, and `replaced_names` lists any name it took the place of that something had
   chosen. Reopening
@@ -659,6 +661,10 @@ A few are worth knowing about before you need them:
   tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
   `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
   defining the target first keeps it out, and `analyze` splits it off too (D182).
+  - **Code that only jumps away is a stub.** Ghidra makes of it a thunk, the stub alone, and makes a function of what it
+    jumps to as well where none stands there, and so on along a chain of stubs. `also_made` gives the `entry` and `name` of
+    each, nearest to the stub first, and each has a journal line of its own, with the stub's address in `made_with_stub`
+    (D279).
   - **An odd address on ARM is Thumb.** Under a language that keeps its instruction set in an address's low bit, `0x8001`
     makes the function at `0x8000` decoded as Thumb, `entry` is the even address, and the journal line carries
     `instruction_set_bit` so that `replay_markup` decodes it the same way. Code is not decoded twice: where ARM code
@@ -667,7 +673,9 @@ A few are worth knowing about before you need them:
   function where each leads: what a `pointers` row of the seed file does at an import, for a table found once the program
   is open. `pointers` has a row for each slot in table order, `{pointer, target, outcome, name, reason}`, the first of
   them up to 256 or as many as the reply's size holds, with `pointers_total` when it lists fewer than there are; `created`,
-  `existing` and `failed` count every slot. A slot that holds 0
+  `existing` and `failed` count every slot. A stub's target made with it is no slot's: `also_made` lists it, `{entry, name,
+  stub}`, with `also_made_total` when it lists fewer than there are, so what the call made is `created` and those (D279). A
+  slot that holds 0
   is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
   ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
   table again. Call `analyze` afterwards for what the new functions call.

@@ -130,7 +130,7 @@ commit the server that wrote it was built from (D164):
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`, `length` (the bytes of the data laid)         |
-| `define_function` | `address`, `old` (the function it took its body from), `new`, `instruction_set_bit` when true   |
+| `define_function` | `address`, `old` (the function carved), `new`, `instruction_set_bit` if true, `made_with_stub`  |
 | `define_struct`   | `name`, `fields` and `size`, or `source`; `types`, `old` (a replaced layout), `new`             |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
@@ -161,6 +161,9 @@ What the lines say beyond their fields:
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
 - `replay`: a `replay_markup` that wrote to the program.
+- `define_function`: `old` is the function it took its body from. `made_with_stub` is on the line of a function nobody
+  asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what the stub
+  jumps to (D279).
 - `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
   with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D194).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
