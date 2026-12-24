@@ -705,14 +705,15 @@ public sealed partial class AnnotationTools
         "reach code or data past its first byte; onConflict says whose stands, and keeping the journal's writes a line " +
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
-        "a hint and not proof. Writing needs a writable program, and save_program keeps it. A journal that refuses a line " +
-        "does not make the reply a failure: what was written is counted, notice says what the journal lacks, and a pass " +
-        "stops at a refused line holding what it displaced, with completed false and no line after it counted.")]
+        "a hint and not proof. Writing needs a writable program, and save_program keeps it. A dry run takes the program's write " +
+        "turn and plays the pass whole, rolled back at its end, so it says what a wet one does. A journal that refuses a line " +
+        "does not make the reply a failure: notice says what the journal lacks, and where it refuses the lines holding what " +
+        "the pass displaced, the pass is rolled back, with completed false.")]
     public static async Task<object> ReplayMarkup(
         SessionManager sessions,
         MarkupJournal journal,
         [Description("The program_id to compare with its journal.")] string programId,
-        [Description("Read and report, writing nothing. Defaults to true.")] bool dryRun = true,
+        [Description("Report what the pass comes to and leave the program as it is. Defaults to true.")] bool dryRun = true,
         [Description("Who wins where the program holds another value than the journal's line: keep_journal (default), since analysis can be run again and the journal cannot, or keep_program."), AllowedValues("keep_journal", "keep_program")] string onConflict = "keep_journal",
         [Description("Row offset to start the page at.")] int offset = 0,
         [Description(Paginate.LimitDescription)] int limit = 100,
@@ -728,37 +729,28 @@ public sealed partial class AnnotationTools
         {
             RequireWritable(s);
         }
-        // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42).
-        using var turn = dryRun ? null : await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
+        // The one turn for the whole pass: compare-then-write holds only if no other edit lands in between (D42). A dry run
+        // writes too, in a pass rolled back (D281).
+        using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var history = await MarkupReplay.ResolvedAsync(s, await journal.ReadAsync(s.StoreKey, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         var fold = MarkupFold.Of(history);
         var baseline = ImportLines.Compare(history);
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
-        var replay = new MarkupReplay(s, journal, fold, dryRun, onConflict == "keep_journal", turn?.Closing ?? ct);
-        var completed = false;
-        string? lineRefused = null;
-        try
-        {
-            completed = await replay.RunAsync(ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            // A pass cut off has still written what it wrote.
-            if (!dryRun && (completed || replay.Wrote))
-            {
-                lineRefused = await RecordAsync(
-                    () => journal.AppendReplayAsync(
-                        s.StoreKey,
-                        journalSha,
-                        replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
-                        onConflict,
-                        completed,
-                        replay.Total(MarkupReplay.Applied),
-                        replay.Total(MarkupReplay.Conflict)),
-                    ReplayUnrecorded,
-                    "this pass's replay line").ConfigureAwait(false);
-            }
-        }
+        var replay = await MarkupReplay.RunAsync(s, journal, fold, dryRun, onConflict == "keep_journal", turn.Closing, ct).ConfigureAwait(false);
+        // After the pass is kept: a line above a pass that ended otherwise would say that the journal's edits are back (D282).
+        var lineRefused = !replay.Kept
+            ? null
+            : await RecordAsync(
+                () => journal.AppendReplayAsync(
+                    s.StoreKey,
+                    journalSha,
+                    replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit).Digest,
+                    onConflict,
+                    completed: true,
+                    replay.Total(MarkupReplay.Applied),
+                    replay.Total(MarkupReplay.Conflict)),
+                ReplayUnrecorded,
+                "this pass's replay line").ConfigureAwait(false);
         // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.
         var notice = string.Join(' ', new[] { replay.Unrecorded, lineRefused }.OfType<string>());
         return replay.Report(journalSha, s.ImageBase, onConflict, baseline, offset, limit, notice.Length == 0 ? null : notice).Reply;

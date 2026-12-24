@@ -120,10 +120,7 @@ internal sealed partial record TypeDefinition(string? Name, IReadOnlyList<Struct
     /// <summary>A type's name, from its path.</summary>
     public static string NameOf(string path) => path[(path.LastIndexOf('/') + 1)..];
 
-    /// <summary>The words its source or its fields' types are written in: every type it names is among them.</summary>
-    public IReadOnlySet<string> Words() => WordsOf(Source ?? string.Join(' ', Fields.Select(field => field.Type)));
-
-    /// <summary>The words of a type's spelling or of C declarations, a name being one word.</summary>
+    /// <summary>The words of a type's spelling, a name being one word.</summary>
     public static IReadOnlySet<string> WordsOf(string text) =>
         Word().Matches(text).Select(match => match.Value).ToHashSet(StringComparer.Ordinal);
 

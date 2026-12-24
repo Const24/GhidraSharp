@@ -77,11 +77,13 @@ internal static class ReplayReason
 }
 
 /// <summary>
-/// One pass of a journal's fold over one program: each place is compared before anything is written, so a place
-/// that already holds what the journal wants takes no write and no line, and a second pass finds nothing to do.
+/// One pass of a journal's fold over one program: each place is compared before it is written, so a place that already
+/// holds what the journal wants takes no write and no line, and a second pass finds nothing to do. It is played in a pass
+/// on the engine, so each line meets what those before it left, and a dry run is the same, rolled back (D281).
 /// </summary>
 internal sealed partial class MarkupReplay(
     ProgramSession session,
+    GhidraClient client,
     MarkupJournal journal,
     JournalFold fold,
     bool dryRun,
@@ -99,7 +101,8 @@ internal sealed partial class MarkupReplay(
     private const string Source = "USER_DEFINED";
     private const string Placeholder = "DEFAULT";
 
-    private readonly GhidraClient _client = session.Client;
+    // The pass's own: a call through the session's client would wait for this pass, which waits for it.
+    private readonly GhidraClient _client = client;
     private readonly Dictionary<string, SortedDictionary<string, int>> _counts = new()
     {
         [Applied] = [],
@@ -120,19 +123,41 @@ internal sealed partial class MarkupReplay(
     private int _scriptsMentioningChange;
     // The comments at each address, read before any of them is written.
     private readonly Dictionary<string, GhidraComments> _comments = new(StringComparer.Ordinal);
-    // Lines a dry run counts by what writing would do, unchecked: each names a type a define_struct line this replay
-    // states before it makes, which a dry run does not write, so the store has no such type to ask about.
-    private int _uncheckedInDryRun;
-    // Where this pass made a function, by its line or with a stub, and in a dry run where it counted one as made (D279).
-    private readonly HashSet<string> _made = new(StringComparer.Ordinal);
+    // What this pass took that no line of the journal holds, for the lines a pass kept leaves.
+    private readonly List<DisplacedValue> _displaced = [];
+    private int _writes;
+    // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
+    private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Walk every type definition, every edit and then every script, stopping between them if <paramref name="caller"/> leaves. <c>false</c>
-    /// when the journal refused a line holding what a write displaced, after which nothing more is written.
+    /// Plays the fold over the program in a pass and keeps it, or in a dry run rolls it back. The caller holds the program's write
+    /// turn. An exception rolls it back too, <paramref name="caller"/> leaving among them, and so does a journal that refuses the
+    /// lines of what the pass displaced: <see cref="Unrecorded"/> then says so. <paramref name="closing"/> ends every wait on the
+    /// engine, as the session's JVM goes with it.
     /// </summary>
-    public async Task<bool> RunAsync(CancellationToken caller)
+    public static async Task<MarkupReplay> RunAsync(
+        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
     {
-        // Named before anything is written, so a pass that stops still names each (D219).
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
+        var pass = await session.Client.BeginPassAsync(either.Token).ConfigureAwait(false);
+        await using (pass.ConfigureAwait(false))
+        {
+            var replay = new MarkupReplay(session, pass.Client, journal, fold, dryRun, keepJournal, closing);
+            await replay.PlayAsync(caller).ConfigureAwait(false);
+            if (!dryRun && await replay.RecordDisplacedAsync().ConfigureAwait(false))
+            {
+                await pass.KeepAsync(closing).ConfigureAwait(false);
+                // Not as each is written: a pass rolled back leaves nothing unsaved.
+                session.NoteEdit(replay._writes);
+                replay.Kept = true;
+            }
+            return replay;
+        }
+    }
+
+    // Every type definition, every edit and then every script, stopping between them if the caller leaves.
+    private async Task PlayAsync(CancellationToken caller)
+    {
         foreach (var other in fold.InOtherForm ?? [])
         {
             Count(InOtherForm, other.Kind, new ReplayRow
@@ -154,40 +179,28 @@ internal sealed partial class MarkupReplay(
             if (!typesReplayed && edit.Kind != MarkupEntry.DefineFunctionKind)
             {
                 typesReplayed = true;
-                if (!await ReplayInJournalOrderAsync(caller).ConfigureAwait(false))
-                {
-                    return false;
-                }
+                await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
             }
             if (fold.InJournalOrder && edit.Kind == MarkupEntry.SetTypeKind)
             {
                 continue;
             }
             await PlaceAsync(edit).ConfigureAwait(false);
-            if (Unrecorded is not null)
-            {
-                return false;
-            }
         }
-        if (!typesReplayed && !await ReplayInJournalOrderAsync(caller).ConfigureAwait(false))
+        if (!typesReplayed)
         {
-            return false;
+            await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
         }
         foreach (var script in fold.Scripts)
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
-        Completed = true;
-        return true;
     }
 
-    /// <summary>Whether the pass reached the end of the fold, so that every line of the journal is counted somewhere.</summary>
-    public bool Completed { get; private set; }
+    /// <summary>Whether what the pass wrote is in the program: never of a dry run, nor where <see cref="Unrecorded"/> says why.</summary>
+    public bool Kept { get; private set; }
 
-    /// <summary>Whether this pass wrote to the program, so that a pass cut off still has a line to leave.</summary>
-    public bool Wrote { get; private set; }
-
-    /// <summary>What the journal could not record of this pass, for the caller, who holds the only copy; <c>null</c> when it took every line.</summary>
+    /// <summary>Why the pass was rolled back, where the journal refused the lines of what it displaced; else <c>null</c>.</summary>
     public string? Unrecorded { get; private set; }
 
     /// <summary>How many fell in <paramref name="bucket"/>, across every kind.</summary>
@@ -226,8 +239,8 @@ internal sealed partial class MarkupReplay(
             body.sha256,
             body.image_base,
             body.dry_run,
-            // Beside the digest, as on the pass's replay line: a pass that stopped counts no line after the stop (D120).
-            completed = Completed,
+            // Beside the digest, as on the pass's replay line (D120): false of a pass the journal had rolled back (D282).
+            completed = Unrecorded is null,
             body.on_conflict,
             body.journal,
             body.applied,
@@ -247,14 +260,9 @@ internal sealed partial class MarkupReplay(
 
     private string Note()
     {
-        var note = new StringBuilder(dryRun
-            ? "Nothing was written: the buckets say what writing would do, except that a define_function may still be refused when tried."
-            : "Written to this JVM: save_program keeps it.");
-        if (_uncheckedInDryRun > 0)
-        {
-            note.Append(FormattableString.Invariant(
-                $" Counted as applied unchecked: {_uncheckedInDryRun}, the lines that name a type a define_struct line of this replay makes, which a dry run does not write."));
-        }
+        var note = new StringBuilder(Kept
+            ? "Written to this JVM: save_program keeps it."
+            : "Nothing was written: the buckets say what writing would do.");
         if (fold.Scripts.Count > 0)
         {
             note.Append(FormattableString.Invariant(
@@ -325,23 +333,6 @@ internal sealed partial class MarkupReplay(
         }
     }
 
-    // As RecordDisplacedAsync: the layout a replace took is on record nowhere else.
-    private async Task RecordReplacedTypesAsync(FoldedType type, string stood)
-    {
-        try
-        {
-            await journal.AppendDefineStructAsync(session.StoreKey, type.Definition, type.Types, stood, MarkupEntry.ReplayActor).ConfigureAwait(false);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Unrecorded =
-                $"The journal did not take the line holding what this pass displaced ({e.Message}): the define_struct replaced {stood}, " +
-                "and this reply is the only record of that. The pass stopped there, so nothing after it " +
-                "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
-                "takes lines finds that existing and goes on from there.";
-        }
-    }
-
     private async Task DefineAsync(FoldedEdit edit, string place)
     {
         var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
@@ -358,12 +349,6 @@ internal sealed partial class MarkupReplay(
             }
             return;
         }
-        if (dryRun)
-        {
-            _made.Add(place);
-            Count(Applied, edit);
-            return;
-        }
         DefineFunctionOutcome outcome;
         try
         {
@@ -378,11 +363,10 @@ internal sealed partial class MarkupReplay(
         if (outcome.Refusal is null)
         {
             NoteWrite();
-            _made.Add(place);
-            _made.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
+            _madeWithAStub.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
             if (outcome.CarvedFrom is { } holder)
             {
-                await RecordDisplacedAsync(edit, holder, outcome.Name, carved: true).ConfigureAwait(false);
+                _displaced.Add(new DisplacedValue(edit, null, holder, outcome.Name));
             }
             Count(Applied, edit);
             return;
@@ -395,10 +379,9 @@ internal sealed partial class MarkupReplay(
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
     }
 
-    // What a define_function line counts where its function stands: a stub's definition of this pass can have made it, and
-    // the dry run, which made nothing, counted the line applied (D279).
+    // What a define_function line counts where its function stands.
     private string StoodOrMade(FoldedEdit edit, string place) =>
-        edit.Kind == MarkupEntry.DefineFunctionKind && _made.Contains(place) ? Applied : Existing;
+        edit.Kind == MarkupEntry.DefineFunctionKind && _madeWithAStub.Contains(place) ? Applied : Existing;
 
     private async Task SetTypeAsync(FoldedEdit edit, string place)
     {
@@ -459,9 +442,9 @@ internal sealed partial class MarkupReplay(
                 Detail = onCode ? $"keeping the journal clears the code from {taking.FirstInstruction}" : null,
             }
             : null;
-        if (dryRun || (row is not null && !keepJournal))
+        if (row is not null && !keepJournal)
         {
-            Count(row is null ? Applied : Conflict, edit, row);
+            Count(Conflict, edit, row);
             return;
         }
         AppliedDataType applied;
@@ -477,7 +460,7 @@ internal sealed partial class MarkupReplay(
         NoteWrite();
         if (applied.Displaced != "none")
         {
-            await RecordDisplacedAsync(edit, applied.Replaced ?? applied.Displaced, spelled).ConfigureAwait(false);
+            _displaced.Add(new DisplacedValue(edit, null, applied.Replaced ?? applied.Displaced, spelled));
         }
         Count(row is null ? Applied : Conflict, edit, row);
     }
@@ -488,12 +471,6 @@ internal sealed partial class MarkupReplay(
         var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
         if (symbols.FirstOrDefault(symbol => symbol.IsPrimary) is not { } primary)
         {
-            // A dry run makes no function, and the wet pass finds the one this pass made there to name.
-            if (_made.Contains(place))
-            {
-                Count(Applied, edit);
-                return;
-            }
             await LabelAsync(edit, place, wanted).ConfigureAwait(false);
             return;
         }
@@ -510,7 +487,7 @@ internal sealed partial class MarkupReplay(
         {
             // Analysis gave it the same name, which later analysis could take back. Writing the name changes its
             // source and nothing a reader compares, so this stays an existing with no line of its own.
-            if (!dryRun && primary.Source != Source)
+            if (primary.Source != Source)
             {
                 try
                 {
@@ -539,9 +516,9 @@ internal sealed partial class MarkupReplay(
                 Kept = keepJournal ? "journal" : "program",
             }
             : null;
-        if (dryRun || (row is not null && !keepJournal))
+        if (row is not null && !keepJournal)
         {
-            Count(row is null ? Applied : Conflict, edit, row);
+            Count(Conflict, edit, row);
             return;
         }
         try
@@ -557,7 +534,7 @@ internal sealed partial class MarkupReplay(
         NoteWrite();
         if (row is not null)
         {
-            await RecordDisplacedAsync(edit, primary.Name, wanted).ConfigureAwait(false);
+            _displaced.Add(new DisplacedValue(edit, null, primary.Name, wanted));
         }
         var after = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
         if (after.FirstOrDefault(symbol => symbol.IsPrimary)?.Name != wanted)
@@ -588,19 +565,16 @@ internal sealed partial class MarkupReplay(
             Wanted = wanted,
             FunctionMissing = edit.HeldEarlier.Any(old => old.StartsWith("FUN_", StringComparison.Ordinal)) ? true : null,
         };
-        if (!dryRun)
+        try
         {
-            try
-            {
-                await _client.CreateLabelAsync(place, wanted, ct).ConfigureAwait(false);
-            }
-            catch (GhidraException e) when (e is not GhidraServerDiedException)
-            {
-                Count(Failed, edit, row with { Outcome = Failed, Reason = ReplayReason.RejectedName, Detail = e.Message });
-                return;
-            }
-            NoteWrite();
+            await _client.CreateLabelAsync(place, wanted, ct).ConfigureAwait(false);
         }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            Count(Failed, edit, row with { Outcome = Failed, Reason = ReplayReason.RejectedName, Detail = e.Message });
+            return;
+        }
+        NoteWrite();
         Count(Applied, edit, row);
     }
 
@@ -632,20 +606,20 @@ internal sealed partial class MarkupReplay(
                 Kept = keepJournal ? "journal" : "program",
             }
             : null;
-        if (!dryRun && (standing != Standing.Conflict || keepJournal))
+        if (standing != Standing.Conflict || keepJournal)
         {
             await _client.SetCommentAsync(place, slot, wanted, ct).ConfigureAwait(false);
             NoteWrite();
             if (standing == Standing.Conflict)
             {
-                await RecordDisplacedAsync(edit, current, wanted).ConfigureAwait(false);
+                _displaced.Add(new DisplacedValue(edit, null, current, wanted));
             }
         }
         Count(standing == Standing.Conflict ? Conflict : Applied, edit, row);
     }
 
-    // The comments at one address are read once, before any of them is written, so a dry run decides as a wet one does
-    // where two lines name one slot in two spellings.
+    // The comments at one address are read once, before any of them is written: two lines that name one slot in two spellings
+    // are each compared with what stood there.
     private async Task<GhidraComments> CommentsAtAsync(string address, string place)
     {
         if (!_comments.TryGetValue(address, out var present))
@@ -678,7 +652,7 @@ internal sealed partial class MarkupReplay(
                 Kept = keepJournal ? "journal" : "program",
             }
             : null;
-        if (!dryRun && (row is null || keepJournal))
+        if (row is null || keepJournal)
         {
             if (!Enum.TryParse<BookmarkType>(edit.BookmarkType, out var type))
             {
@@ -689,7 +663,7 @@ internal sealed partial class MarkupReplay(
             NoteWrite();
             if (row is not null)
             {
-                await RecordDisplacedAsync(edit, match?.Comment, wanted).ConfigureAwait(false);
+                _displaced.Add(new DisplacedValue(edit, null, match?.Comment, wanted));
             }
         }
         Count(row is null ? Applied : Conflict, edit, row);
@@ -717,32 +691,23 @@ internal sealed partial class MarkupReplay(
         });
     }
 
-    private void NoteWrite()
-    {
-        session.NoteEdit();
-        Wrote = true;
-    }
+    private void NoteWrite() => _writes++;
 
-    // The line is the only record of what the write displaced, so a pass that goes on past a refused one displaces more
-    // values with no record either, as a save the journal cannot record is not sent (D110, D119).
-    private async Task RecordDisplacedAsync(FoldedEdit edit, string? old, string? @new, bool carved = false)
+    // The lines are the only record of what the pass displaced, so a pass whose lines the journal refuses is not kept, as a
+    // save the journal cannot record is not sent (D110, D282).
+    private async Task<bool> RecordDisplacedAsync()
     {
         try
         {
-            await journal.AppendReplayEditAsync(session.StoreKey, edit, old, @new).ConfigureAwait(false);
+            await journal.AppendDisplacedAsync(session.StoreKey, _displaced).ConfigureAwait(false);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // A function made inside another leaves that one standing, with less code, and old is its entry. The caller
-            // says which: a define_function line can also just rename the function standing at its place.
-            var displaced = carved
-                ? $"took its code out of the function at {old}"
-                : $"replaced {old ?? "nothing"}";
             Unrecorded =
-                $"The journal did not take the line holding what this pass displaced ({e.Message}): the {edit.Kind} at {edit.Address} " +
-                $"{displaced}, and this reply is the only record of that. The pass stopped there, so nothing after it " +
-                "was written; what was is counted above, is in this JVM, and save_program keeps it. A replay_markup once the journal " +
-                "takes lines finds that existing and goes on from there.";
+                $"The journal did not take the lines holding what this pass displaced ({e.Message}), so the pass was rolled back: " +
+                "nothing was written, and the counts say what it came to. A replay_markup once the journal takes lines does it from the start.";
+            return false;
         }
     }
 

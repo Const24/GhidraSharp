@@ -44,9 +44,9 @@ public sealed class ReplayIntegrationTests : IEngineGated
 
         private SessionManager NewSessions() => ToolBench.NewSessions(_options, _store, Journal);
 
-        public async Task<object> OpenAsync()
+        public async Task<object> OpenAsync(bool writable = true)
         {
-            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, true, _language, _placedAt, _placedAt, ct: Ct);
+            var opened = await ProgramTools.OpenProgram(Sessions, Journal, _image, writable, _language, _placedAt, _placedAt, ct: Ct);
             ProgramId = (string)ToolReply.Field(opened, "program_id")!;
             return opened;
         }
@@ -259,7 +259,7 @@ public sealed class ReplayIntegrationTests : IEngineGated
     }
 
     [Fact]
-    public async Task A_replay_stops_where_the_journal_refuses_the_line_holding_what_it_displaced()
+    public async Task A_replay_whose_journal_refuses_the_lines_holding_what_it_displaced_is_rolled_back_whole()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
@@ -269,51 +269,58 @@ public sealed class ReplayIntegrationTests : IEngineGated
         await bench.RebuildAsync();
         await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "from_elsewhere", Ct));
 
-        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+        var refused = await ReplayOnReadOnlyJournalAsync(bench);
 
-        // The rename went in, and the comment after it, which would have gone in too, waits for a journal that takes lines.
-        // The reply says so, as the description's "every line is counted" holds only for a pass that went to the end.
-        Assert.False((bool)ToolReply.Field(stopped, "completed")!);
-        Assert.Equal(1, Count(stopped, "conflict", "rename"));
-        Assert.Equal(0, Total(stopped, "applied"));
-        var notice = (string?)ToolReply.Field(stopped, "notice");
+        // The counts say what the pass came to, each line in them, and the program holds none of it: the name from elsewhere
+        // would have gone with no record, and the comment waits with it for a journal that takes lines (D282).
+        Assert.False((bool)ToolReply.Field(refused, "completed")!);
+        Assert.Equal("applied comment 1; conflict rename 1; row conflict rename at 2020: value_differs", ToolReply.Replayed(refused));
+        var notice = (string?)ToolReply.Field(refused, "notice");
         Assert.NotNull(notice);
-        Assert.Contains("replaced from_elsewhere", notice, StringComparison.Ordinal);
-        Assert.Contains("The pass stopped there", notice, StringComparison.Ordinal);
-        // It wrote only a conflict, and still tried to leave its own line.
-        Assert.Contains("The journal did not take this pass's replay line", notice, StringComparison.Ordinal);
-        Assert.Equal("from_journal", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        Assert.StartsWith("The journal did not take the lines holding what this pass displaced (", notice, StringComparison.Ordinal);
+        Assert.EndsWith(
+            "), so the pass was rolled back: nothing was written, and the counts say what it came to. A replay_markup once the journal takes lines does it from the start.",
+            notice,
+            StringComparison.Ordinal);
+        Assert.StartsWith("Nothing was written:", (string)ToolReply.Field(refused, "note")!, StringComparison.Ordinal);
+        Assert.Equal("from_elsewhere", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
         Assert.True(string.IsNullOrEmpty((await bench.WithClientAsync(c => c.GetCommentsAsync(Sh2Image.LeafTwo, Ct))).Pre));
+        Assert.Equal(false, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
 
-        var rest = await bench.ReplayAsync(dryRun: false);
-        Assert.Equal(1, Count(rest, "existing", "rename"));
-        Assert.Equal(1, Count(rest, "applied", "comment"));
-        Assert.Null(ToolReply.Field(rest, "notice"));
-        AssertAccountedFor(rest);
+        var whole = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal("applied comment 1; conflict rename 1; row conflict rename at 2020: value_differs", ToolReply.Replayed(whole));
+        Assert.Null(ToolReply.Field(whole, "notice"));
+        AssertAccountedFor(whole);
+        Assert.Equal("from_journal", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
     }
 
-    // A function made inside another takes code out of it, and the notice said it "replaced" that function, which stays.
+    // A function made inside another takes code out of it, and a line says from which: with that line refused the other has its
+    // code again (D282).
     [Fact]
-    public async Task A_function_carved_out_of_another_says_where_it_took_its_code_from_when_the_journal_refuses_the_line()
+    public async Task A_function_carved_out_of_another_goes_back_into_it_when_the_journal_refuses_the_line()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
         await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "00002022", "carved", Ct);
         await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
         await bench.RebuildAsync();
+        var whole = (await bench.WithClientAsync(c => c.GetFunctionAtAsync(Sh2Image.LeafOne, ct: Ct))).Size;
 
-        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+        var refused = await ReplayOnReadOnlyJournalAsync(bench);
 
-        var notice = (string?)ToolReply.Field(stopped, "notice");
-        Assert.NotNull(notice);
-        Assert.Contains($"the define_function at 2022 took its code out of the function at {Sh2Image.LeafOne},", notice, StringComparison.Ordinal);
+        Assert.Equal((false, 1), ((bool)ToolReply.Field(refused, "completed")!, Count(refused, "applied", "define_function")));
+        Assert.Equal(whole, (await bench.WithClientAsync(c => c.GetFunctionAtAsync(Sh2Image.LeafOne, ct: Ct))).Size);
+        Assert.DoesNotContain(await bench.WithClientAsync(c => c.ListFunctionsAsync(ct: Ct)), f => f.EntryPoint == "00002022");
+
+        await bench.ReplayAsync(dryRun: false);
         Assert.Equal("carved", await bench.PrimaryNameAsync("00002022"));
+        var line = Assert.Single(await bench.Journal.ReadAsync(bench.Sha, Ct), line => line.Actor == MarkupEntry.ReplayActor);
+        Assert.Equal((MarkupEntry.DefineFunctionKind, Sh2Image.LeafOne, "carved"), (line.Kind, line.Old, line.New));
     }
 
-    // Where a function already stands, the line only renames it, and the notice said code was carved out of "the function
-    // at" the name it had, which no address is.
+    // Where a function already stands, the line only renames it, and the line of what it displaced holds the name it had.
     [Fact]
-    public async Task A_function_line_that_renames_the_function_standing_there_says_it_replaced_its_name_when_the_journal_refuses_the_line()
+    public async Task A_function_line_that_renames_the_function_standing_there_leaves_its_name_when_the_journal_refuses_the_line()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
@@ -322,19 +329,21 @@ public sealed class ReplayIntegrationTests : IEngineGated
         await bench.RebuildAsync();
         await bench.WithClientAsync(c => c.DefineFunctionAsync("00002022", "from_elsewhere", Ct));
 
-        var stopped = await ReplayOnReadOnlyJournalAsync(bench);
+        var refused = await ReplayOnReadOnlyJournalAsync(bench);
 
-        Assert.Equal(1, Count(stopped, "conflict", "define_function"));
-        var notice = (string?)ToolReply.Field(stopped, "notice");
-        Assert.NotNull(notice);
-        Assert.Contains("the define_function at 2022 replaced from_elsewhere,", notice, StringComparison.Ordinal);
+        Assert.Equal((false, 1), ((bool)ToolReply.Field(refused, "completed")!, Count(refused, "conflict", "define_function")));
+        Assert.Equal("from_elsewhere", await bench.PrimaryNameAsync("00002022"));
+
+        await bench.ReplayAsync(dryRun: false);
         Assert.Equal("carved", await bench.PrimaryNameAsync("00002022"));
+        var line = Assert.Single(await bench.Journal.ReadAsync(bench.Sha, Ct), line => line.Actor == MarkupEntry.ReplayActor);
+        Assert.Equal((MarkupEntry.DefineFunctionKind, "from_elsewhere", "carved"), (line.Kind, line.Old, line.New));
     }
 
-    // A read-only file refuses the pass's own line as well, so only a journal that refuses the displaced value alone shows
-    // the line a pass cut off leaves, and what an open makes of it (D119, D143).
+    // A read-only file refuses the pass's own line as well, so only a journal that refuses one line of what the pass displaced
+    // shows that the pass leaves no line at all, the other of what it displaced among them, and what an open makes of that.
     [Fact]
-    public async Task A_replay_cut_off_by_a_refused_displaced_value_leaves_its_line_as_cut_off_and_an_open_reads_it_so()
+    public async Task A_replay_rolled_back_for_one_refused_line_leaves_none_and_an_open_still_counts_the_edits()
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
@@ -343,32 +352,72 @@ public sealed class ReplayIntegrationTests : IEngineGated
         await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
         await bench.RebuildAsync();
         await bench.WithClientAsync(c => c.RenameSymbolAtAsync(Sh2Image.LeafOne, "from_elsewhere", Ct));
+        await bench.WithClientAsync(c => c.SetCommentAsync(Sh2Image.LeafTwo, CommentType.Pre, "words from elsewhere", Ct));
+        var lines = (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count;
 
-        bench.Journal.RefuseLine = line => line.Actor == MarkupEntry.ReplayActor ? new IOException("refused by the test") : null;
-        var stopped = await bench.ReplayAsync(dryRun: false);
+        bench.Journal.RefuseLine = line => line is { Actor: MarkupEntry.ReplayActor, Kind: MarkupEntry.CommentKind } ? new IOException("refused by the test") : null;
+        var refused = await bench.ReplayAsync(dryRun: false);
         bench.Journal.RefuseLine = null;
 
-        Assert.Equal(1, Count(stopped, "conflict", "rename"));
-        Assert.Equal(0, Total(stopped, "applied"));
-        var notice = (string?)ToolReply.Field(stopped, "notice");
+        Assert.Equal((2, 0), (Total(refused, "conflict"), Total(refused, "applied")));
+        var notice = (string?)ToolReply.Field(refused, "notice");
         Assert.NotNull(notice);
-        Assert.Contains("The pass stopped there", notice, StringComparison.Ordinal);
+        Assert.Contains("(refused by the test), so the pass was rolled back", notice, StringComparison.Ordinal);
         Assert.DoesNotContain("this pass's replay line", notice, StringComparison.Ordinal);
         var history = await bench.Journal.ReadAsync(bench.Sha, Ct);
-        Assert.DoesNotContain(history, line => line.Actor == MarkupEntry.ReplayActor);
-        var cutOff = history[^1];
-        Assert.Equal(
-            (MarkupEntry.ReplayKind, false, 0, 1),
-            (cutOff.Kind, cutOff.DetailFlag("completed"), cutOff.DetailCount("applied"), cutOff.DetailCount("conflicts")));
-        // What an open says from that line: both edits may still be missing, and a pass that completes puts them back.
-        var prior = MarkupSummary.Of(history);
-        Assert.Equal(2, prior.BeforeLastImport);
-        Assert.Contains("stopped part way through putting back", prior.Note, StringComparison.Ordinal);
+        Assert.Equal(lines, history.Count);
+        Assert.Equal("from_elsewhere", await bench.PrimaryNameAsync(Sh2Image.LeafOne));
+        // What an open says from that: both edits are missing, and a pass that is kept puts them back.
+        Assert.Equal(2, MarkupSummary.Of(history).BeforeLastImport);
 
-        var rest = await bench.ReplayAsync(dryRun: false);
-        Assert.Equal(1, Count(rest, "existing", "rename"));
-        Assert.Equal(1, Count(rest, "applied", "comment"));
-        Assert.Equal(0, MarkupSummary.Of(await bench.Journal.ReadAsync(bench.Sha, Ct)).BeforeLastImport);
+        var whole = await bench.ReplayAsync(dryRun: false);
+        Assert.Equal(2, Total(whole, "conflict"));
+        history = await bench.Journal.ReadAsync(bench.Sha, Ct);
+        Assert.Equal(0, MarkupSummary.Of(history).BeforeLastImport);
+        Assert.Equal(
+            ["from_elsewhere", "words from elsewhere"],
+            history.Where(line => line.Actor == MarkupEntry.ReplayActor).Select(line => line.Old));
+    }
+
+    // A dry run writes a line of each kind to the engine, on a program opened for reading too, and its roll back is what keeps
+    // the program as it was, by what the reads give and by what the program says of unsaved changes (D281).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_dry_replay_leaves_the_program_and_what_it_says_of_unsaved_changes_as_they_were(bool writable)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        await AnnotationTools.DefineFunction(sessions, journal, id, Sh2Image.Island, ct: Ct);
+        await AnnotationTools.DefineStruct(sessions, journal, id, "Rec", [new(0, "int", "a"), new(4, "int", "b")], ct: Ct);
+        await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerOne, "Rec", Ct);
+        await AnnotationTools.Rename(sessions, journal, id, "0x" + Sh2Image.LeafOne, "leaf_one", Ct);
+        await AnnotationTools.Comment(sessions, journal, id, Sh2Image.LeafOne, "why", "Pre", Ct);
+        await AnnotationTools.Bookmark(sessions, journal, id, Sh2Image.LeafTwo, "a note", "cat", Ct);
+        await bench.RebuildAsync();
+        if (!writable)
+        {
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync(writable: false);
+        }
+        async Task<string> PictureAsync() => await bench.WithClientAsync(async c => string.Join('\n',
+            string.Join(',', (await c.ListFunctionsAsync(ct: Ct)).Select(f => $"{f.EntryPoint} {f.Name}")),
+            string.Join(',', (await c.ListDataItemsAsync("0x2000", "0x20ff", ct: Ct)).Items.Select(d => $"{d.Address} {d.DataType} {d.Length}")),
+            string.Join(',', (await c.ListDataTypesAsync("Rec", Ct)).Select(t => t.Path)),
+            string.Join(',', (await c.ListAllCommentsAsync(Ct)).Select(x => $"{x.Address} {x.Comments.Pre}")),
+            string.Join(',', (await c.GetBookmarksAsync(Sh2Image.LeafTwo, Ct)).Select(m => m.Comment))));
+        async Task<(string, object?, string)> StateAsync() => (
+            await PictureAsync(),
+            ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"),
+            (await bench.RunScriptDirectlyAsync("SaysChanged", "println(\"changed \" + currentProgram.isChanged());")).Trim()[^5..]);
+        var before = await StateAsync();
+        Assert.Equal(false, before.Item2);
+
+        var dry = await bench.ReplayAsync(dryRun: true);
+
+        Assert.Equal("applied bookmark 1, comment 1, define_function 1, define_struct 1, rename 1, set_type 1", ToolReply.Replayed(dry));
+        Assert.Equal(before, await StateAsync());
     }
 
     [Fact]
@@ -425,7 +474,7 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal("USER_DEFINED", Assert.Single(await bench.WithClientAsync(c => c.GetSymbolsAtAsync("0x2044", Ct))).Source);
     }
 
-    // The dry run counts the function's line without making it, and found no symbol for the name behind it: a row said that the
+    // A dry run that counted the function's line without making it found no symbol for the name behind it: a row said that the
     // name would become a label, where the wet pass finds the function and names it (D279).
     [Fact]
     public async Task A_name_on_a_function_the_same_pass_makes_has_no_row_dry_as_wet()

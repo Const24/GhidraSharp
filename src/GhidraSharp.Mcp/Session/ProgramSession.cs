@@ -145,8 +145,8 @@ public sealed partial class ProgramSession
     private JvmDeath? _untoldDeath;
     private JvmDeath? _unrecordedDeath;
 
-    /// <summary>An edit landed in this JVM. Called under the write turn, as the next two are.</summary>
-    internal void NoteEdit() => Interlocked.Increment(ref _unsavedEdits);
+    /// <summary>An edit landed in this JVM, or the several of a replay's pass at once. Called under the write turn, as the next two are.</summary>
+    internal void NoteEdit(int edits = 1) => Interlocked.Add(ref _unsavedEdits, edits);
 
     /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);

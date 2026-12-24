@@ -1451,7 +1451,8 @@ public sealed class MarkupTransferTests : IDisposable
         }
         if (wroteIt == "transfer_then_replay")
         {
-            await journal.AppendReplayEditAsync("target-key", new FoldedEdit("comment", "5004", "Eol", null, null, targetHolds, null, [], null, null), "", targetHolds);
+            var comment = new FoldedEdit("comment", "5004", "Eol", null, null, targetHolds, null, [], null, null);
+            await journal.AppendDisplacedAsync("target-key", [new DisplacedValue(comment, null, "", targetHolds)]);
         }
         if (wroteIt.EndsWith("hand", StringComparison.Ordinal))
         {

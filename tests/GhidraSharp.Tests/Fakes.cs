@@ -41,10 +41,14 @@ internal sealed class FakePasses : Interceptor
     public const string Left = "left by its client";
 
     private readonly Lock _gate = new();
+    private readonly TaskCompletionSource _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<string> _ended = [];
     private readonly List<string> _calls = [];
     private (string Id, TaskCompletionSource Ended)? _open;
     private int _begun;
+
+    /// <summary>Done once a pass has ended.</summary>
+    public Task Over => _over.Task;
 
     /// <summary>How each pass ended, in order: <see cref="Kept"/>, <see cref="RolledBack"/> or <see cref="Left"/>.</summary>
     public IReadOnlyList<string> Ended
@@ -99,6 +103,7 @@ internal sealed class FakePasses : Interceptor
             _open = null;
             _ended.Add(how);
             open.Ended.SetResult();
+            _over.TrySetResult();
         }
     }
 

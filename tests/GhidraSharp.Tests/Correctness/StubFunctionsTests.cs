@@ -184,7 +184,8 @@ public sealed class StubFunctionsTests : IEngineGated
     }
 
     // The function a stub's definition makes takes the name of a label that stands there, and the line's name then takes that
-    // name's place: with the line counted applied alone, nothing would say that it went.
+    // name's place: with the line counted applied alone, nothing would say that it went. A dry run that made no stub found a label
+    // there and no function whose name to compare, and counted the line applied (D281).
     [Fact]
     public async Task A_name_that_stood_where_a_stub_brings_its_target_is_a_conflict_with_its_row_and_its_line()
     {
@@ -194,9 +195,11 @@ public sealed class StubFunctionsTests : IEngineGated
         await bench.RebuildAsync();
         await LabelAsync(bench, Target, "of_the_import");
 
+        var dry = await ReplayAsync(bench, dryRun: true);
         var wet = await ReplayAsync(bench, dryRun: false);
 
-        Assert.Equal("applied define_function 2; conflict define_function 1; row conflict define_function at 2040: value_differs", ToolReply.Replayed(wet));
+        const string Both = "applied define_function 2; conflict define_function 1; row conflict define_function at 2040: value_differs";
+        Assert.Equal((Both, Both), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
         Assert.Equal((Label, "USER_DEFINED"), await PrimaryAsync(bench, Target));
         var displaced = Assert.Single(await bench.EditLinesAsync(), line => line.Actor == "replay");
         Assert.Equal(("2040", "of_the_import", Label), (displaced.Address, displaced.Old, displaced.New));

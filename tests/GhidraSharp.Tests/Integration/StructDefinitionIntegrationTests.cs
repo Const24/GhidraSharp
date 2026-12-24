@@ -94,11 +94,11 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         await bench.RebuildAsync();
         await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Rec6"));
 
-        // The dry run makes no type, and the set_type naming it is still what writing would apply.
+        // The dry run makes the type in its pass, so the set_type naming it is asked as the wet one asks, and takes it back.
         var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
         Assert.Equal((1, 1), (Bucket(dry, "applied")["define_struct"], Bucket(dry, "applied")["set_type"]));
         Assert.Empty(Bucket(dry, "failed"));
-        Assert.Contains("Counted as applied unchecked: 1,", (string)ToolReply.Field(dry, "note")!, StringComparison.Ordinal);
+        Assert.Equal("Nothing was written: the buckets say what writing would do.", (string)ToolReply.Field(dry, "note")!);
         await Assert.ThrowsAsync<GhidraException>(() => MembersAsync(bench, "Rec6"));
 
         var report = await bench.ReplayAsync();
@@ -236,6 +236,35 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Equal(Bucket(dry, "applied"), Bucket(report, "applied"));
         Assert.Equal(live, await StandingAsync(bench, types));
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
+    }
+
+    public static TheoryData<string> LiveSequences => [.. Sequences];
+
+    // The store holds every line but the first, so all of them replay on what the last of them left. For `grown` a dry run
+    // said failed for the int's line, which the store refuses while the struct before it has its last length, and which the
+    // wet pass applies in its turn (D281).
+    [Theory]
+    [MemberData(nameof(LiveSequences))]
+    public async Task A_dry_and_a_wet_replay_agree_where_the_store_lacks_an_edit_before_its_types(string sequence)
+    {
+        const string First = "0x20c0";
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await SetTypeAsync(bench, First, "int");
+        var types = await TakeLiveAsync(bench, sequence);
+        var live = await StandingAsync(bench, types);
+        Task<string> FirstAsync() => bench.WithClientAsync(async client => (await client.GetDataAtAsync(First, Ct)).DataType);
+        await bench.WithClientAsync(client => client.ApplyDataTypeAsync(First, "undefined", Ct));
+        Assert.Equal("undefined", await FirstAsync());
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        Assert.Equal(ToolReply.Replayed(dry), ToolReply.Replayed(wet));
+        Assert.Equal(ToolReply.Rows(ToolReply.Field(dry, "rows")!), ToolReply.Rows(ToolReply.Field(wet, "rows")!));
+        Assert.Empty(Bucket(wet, "failed"));
+        Assert.Empty(Bucket(wet, "conflict"));
+        Assert.Equal((live, "int"), (await StandingAsync(bench, types), await FirstAsync()));
     }
 
     private const string HeldShort = "0x20a0: Rec of 8\n0x20a8: int of 4\n0x20b0: undefined of 1";

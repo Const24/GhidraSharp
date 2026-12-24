@@ -194,6 +194,117 @@ public sealed class StandInEngineTests
         Assert.Equal(1000, ToolReply.Field(seeds, "also_made_total"));
     }
 
+    // A pass the server failed outright, no refusal of a call, left the lines before it written and a replay line that said so.
+    // Rolled back, it leaves neither, and what it had written is no unsaved work (D281).
+    [Fact]
+    public async Task A_pass_whose_step_throws_is_rolled_back_and_the_journal_says_nothing_of_it()
+    {
+        var engine = new FailingEngine();
+        await using var bench = await Bench.StartAsync(engine);
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendCommentAsync(sha, "0x1002", "Pre", null, "lands before");
+        await bench.Journal.AppendBookmarkAsync(sha, "0x1000", "Note", "cat", null, "never lands");
+        var lines = (await bench.Journal.ReadAsync(sha, Ct)).Count;
+
+        await Assert.ThrowsAsync<RpcException>(
+            () => AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct));
+
+        Assert.Equal([FakePasses.RolledBack], engine.Passes.Ended);
+        Assert.Contains("SetComment", engine.Passes.Calls);
+        Assert.Equal(lines, (await bench.Journal.ReadAsync(sha, Ct)).Count);
+        Assert.Equal(false, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+    }
+
+    // Both write the comment to the engine, and only how the pass ends tells the dry run from the wet one (D281).
+    [Fact]
+    public async Task A_dry_pass_ends_with_a_roll_back_and_a_wet_one_with_keep()
+    {
+        var engine = new RefusingEngine("");
+        await using var bench = await Bench.StartAsync(engine);
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendCommentAsync(sha, "0x1002", "Pre", null, "words");
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: true, ct: Ct);
+        Assert.Equal([FakePasses.RolledBack], engine.Passes.Ended);
+        Assert.Equal(false, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+        var wet = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct);
+        Assert.Equal([FakePasses.RolledBack, FakePasses.Kept], engine.Passes.Ended);
+        Assert.Equal(true, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+
+        Assert.Equal(("applied comment 1", "applied comment 1"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(2, engine.Passes.Calls.Count(call => call == "SetComment"));
+    }
+
+    // One call through the session's client waits on the real engine for the pass that waits for it, and this engine refuses it:
+    // a line of each kind, each with the reads its own path makes.
+    [Fact]
+    public async Task Every_call_a_replay_makes_between_the_begin_and_the_end_of_its_pass_is_the_passs()
+    {
+        var engine = new RefusingEngine("");
+        await using var bench = await Bench.StartAsync(engine);
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendDefineFunctionAsync(sha, "0x1000", null, "made");
+        await bench.Journal.AppendDefineStructAsync(sha, new TypeDefinition("Rec", [new StructField(0, "int", "a")], 0, null), ["/Rec"], null);
+        await bench.Journal.AppendSetTypeAsync(sha, "0x1010", "/Rec", "none", null, "Rec", 4);
+        await bench.Journal.AppendRenameAsync(sha, "0x1020", null, "named");
+        await bench.Journal.AppendCommentAsync(sha, "0x1000", "Pre", null, "words");
+        await bench.Journal.AppendBookmarkAsync(sha, "0x1000", "Note", "cat", null, "a note");
+
+        var wet = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct);
+
+        Assert.Equal(
+            "applied bookmark 1, comment 1, define_function 1, define_struct 1, rename 1, set_type 1; row applied rename at 1020: no_symbol",
+            ToolReply.Replayed(wet));
+        Assert.Equal([FakePasses.Kept], engine.Passes.Ended);
+    }
+
+    // The catch around a line's calls lets the server's death through: taken for a refusal, the last line of the pass was a
+    // failed row, the reply and the journal said completed, and the next open that every edit was back in the project (D275).
+    // So does the pass's end: a replay line above it would say the same of a pass that went with its server (D282).
+    [Theory]
+    [InlineData("SetBookmark")]
+    [InlineData("EndPass")]
+    public async Task A_server_that_dies_under_the_last_line_or_the_end_of_a_replay_leaves_no_line_that_says_it_completed(string under)
+    {
+        var engine = new DyingEngine(under);
+        await using var bench = await Bench.StartAsync(engine);
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendCommentAsync(sha, "0x1002", "Pre", null, "lands before");
+        await bench.Journal.AppendBookmarkAsync(sha, "0x1000", "Note", "cat", null, "never lands");
+        using (var lease = await bench.Sessions.LeaseAsync(programId, Ct))
+        {
+            engine.Dies = lease.Session.Server!.Kill;
+        }
+
+        await Assert.ThrowsAsync<GhidraServerDiedException>(
+            () => AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: false, ct: Ct));
+
+        Assert.DoesNotContain(await bench.Journal.ReadAsync(sha, Ct), line => line.Kind == MarkupEntry.ReplayKind);
+        // None of it was in the program for good, so the death took no edit with it.
+        var listed = Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
+        Assert.Equal(false, ToolReply.Field(listed, "unsaved_changes"));
+    }
+
+    // A dry run writes, so it holds the write turn and gives way to a forced close as an edit does; as a read it held the
+    // close off for as long as it ran, and its pass held every other call off meanwhile (D281).
+    [Fact]
+    public async Task A_forced_close_while_a_dry_replay_runs_ends_its_pass()
+    {
+        var engine = new HoldingEngine();
+        await using var bench = await Bench.StartAsync(engine);
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendCommentAsync(sha, "0x1002", "Pre", null, "words");
+        var replay = AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun: true, ct: Ct);
+        await engine.Holds.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.Equal("closed", await ProgramTools.CloseProgram(bench.Sessions, programId, force: true, Ct));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => replay.WaitAsync(TimeSpan.FromSeconds(30), Ct));
+        await engine.Passes.Over.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Single(engine.Passes.Ended);
+        Assert.Empty((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
+    }
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;
@@ -346,7 +457,7 @@ public sealed class StandInEngineTests
     /// An engine whose program has memory everywhere and nothing marked, which refuses the call named, at one address, and takes
     /// every other. A name stands there where the refused call is the one that would make it the caller's.
     /// </summary>
-    private sealed class RefusingEngine(string refused) : StandInEngine
+    private class RefusingEngine(string refused) : StandInEngine
     {
         public const string RefusedAt = "0x1000";
         public const string Stands = "stands_there";
@@ -373,8 +484,38 @@ public sealed class StandInEngineTests
                 ? new RenameSymbolReply { Error = error }
                 : new RenameSymbolReply { Success = true, Address = request.Address, NewName = request.NewName });
 
+        // One it does not refuse is made, at the address asked for.
         public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
-            Task.FromResult(new DefineFunctionReply { Error = ErrorOf(nameof(DefineFunction), request.Address) });
+            Task.FromResult(ErrorOf(nameof(DefineFunction), request.Address) is { Length: > 0 } error
+                ? new DefineFunctionReply { Error = error }
+                : new DefineFunctionReply { Success = true, Entry = request.Address, Name = request.Name });
+
+        public override Task<MarkupAckReply> CreateLabel(CreateLabelRequest request, ServerCallContext context) =>
+            Task.FromResult(Taken(nameof(CreateLabel), request.Address));
+
+        public override Task<DataReply> GetDataAt(DataAtRequest request, ServerCallContext context) =>
+            Task.FromResult(new DataReply { Success = true, Data = new Protocol.DataItem { Address = request.Address, DataType = "undefined", Length = 1 } });
+
+        // No type stands until one is stated, so a check says created and so does the statement.
+        public override Task<DefineStructReply> DefineStruct(DefineStructRequest request, ServerCallContext context) =>
+            Task.FromResult(new DefineStructReply
+            {
+                Success = true,
+                Changed = !request.CheckOnly,
+                DefinedTypes = { new Protocol.DefinedType { Name = request.Name, Path = "/" + request.Name, Kind = "Structure", Size = 4, Outcome = "created" } },
+            });
+
+        public override Task<PreviewDataTypeReply> PreviewDataType(PreviewDataTypeRequest request, ServerCallContext context) =>
+            Task.FromResult(new PreviewDataTypeReply { Success = true, Displaced = "none" });
+
+        public override Task<ApplyDataTypeReply> ApplyDataType(ApplyDataTypeRequest request, ServerCallContext context) =>
+            Task.FromResult(new ApplyDataTypeReply
+            {
+                Success = true,
+                Data = new Protocol.DataItem { Address = request.Address, DataType = request.DataType, Length = 4, Defined = true },
+                Resolved = "/" + request.DataType,
+                Displaced = "none",
+            });
 
         public override Task<CommentsReply> GetComments(CommentsRequest request, ServerCallContext context) =>
             Task.FromResult(ErrorOf(nameof(GetComments), request.Address) is { Length: > 0 } error
@@ -394,6 +535,47 @@ public sealed class StandInEngineTests
         {
             var error = ErrorOf(call, address);
             return new MarkupAckReply { Success = error.Length == 0, Error = error };
+        }
+    }
+
+    /// <summary>An engine that fails under the write of a bookmark, no refusal and no death: the call ends in a status of its own.</summary>
+    private sealed class FailingEngine() : RefusingEngine("")
+    {
+        public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+            throw new RpcException(new Status(StatusCode.DataLoss, "the call failed under the server"));
+    }
+
+    /// <summary>An engine that refuses nothing, and whose process ends under the call named, with no answer.</summary>
+    private sealed class DyingEngine(string under) : RefusingEngine("")
+    {
+        public Action? Dies { get; set; }
+
+        public override Task<MarkupAckReply> SetBookmark(SetBookmarkRequest request, ServerCallContext context) =>
+            under == nameof(SetBookmark) ? throw Death() : base.SetBookmark(request, context);
+
+        public override Task<EndPassReply> EndPass(EndPassRequest request, ServerCallContext context) =>
+            under == nameof(EndPass) ? throw Death() : base.EndPass(request, context);
+
+        private RpcException Death()
+        {
+            Dies!();
+            return new RpcException(new Status(StatusCode.Unavailable, "the process has ended"));
+        }
+    }
+
+    /// <summary>An engine whose write of a comment never ends, as one under a long decode.</summary>
+    private sealed class HoldingEngine() : RefusingEngine("")
+    {
+        private readonly TaskCompletionSource _holds = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Done once the write has begun.</summary>
+        public Task Holds => _holds.Task;
+
+        public override async Task<MarkupAckReply> SetComment(SetCommentRequest request, ServerCallContext context)
+        {
+            _holds.TrySetResult();
+            await Task.Delay(Timeout.Infinite, context.CancellationToken);
+            return new MarkupAckReply { Success = true };
         }
     }
 }

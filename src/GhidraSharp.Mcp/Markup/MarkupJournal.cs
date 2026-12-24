@@ -98,6 +98,9 @@ public sealed record MarkupEntry
             : null;
 }
 
+/// <summary>A value a replay took off the program that no line of the journal holds: what the edit or the type line that took it displaced.</summary>
+internal sealed record DisplacedValue(FoldedEdit? Edit, FoldedType? Type, string? Old, string? New);
+
 /// <summary>
 /// Append-only log of what happened to one program through this server: every edit, every script run
 /// and how it ended, each import, each writable open, each save and each project set aside. Kept apart from the persist store,
@@ -266,23 +269,25 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record types made or replaced, after they landed: the definition as it was stated, which a replay states again,
     /// the paths of the types it names, and in <paramref name="old"/> the layout of each one it replaced.
     /// </summary>
-    internal Task AppendDefineStructAsync(string key, TypeDefinition definition, IReadOnlyList<string> types, string? old, string actor = MarkupEntry.Agent) =>
-        AppendLineAsync(key, new
-        {
-            v = FormatVersion,
-            ts = Now(),
-            kind = MarkupEntry.DefineStructKind,
-            actor,
-            name = definition.Name,
-            fields = definition.Source is null
-                ? definition.Fields.Select(field => new { offset = field.Offset, type = field.Type, name = field.Name }).ToList()
-                : null,
-            size = definition.Source is null ? definition.Size : (int?)null,
-            source = definition.Source,
-            types,
-            old,
-            @new = string.Join(", ", types.Select(TypeDefinition.NameOf)),
-        });
+    internal Task AppendDefineStructAsync(string key, TypeDefinition definition, IReadOnlyList<string> types, string? old) =>
+        AppendLineAsync(key, DefineStructLine(definition, types, old, MarkupEntry.Agent));
+
+    private static object DefineStructLine(TypeDefinition definition, IReadOnlyList<string> types, string? old, string actor) => new
+    {
+        v = FormatVersion,
+        ts = Now(),
+        kind = MarkupEntry.DefineStructKind,
+        actor,
+        name = definition.Name,
+        fields = definition.Source is null
+            ? definition.Fields.Select(field => new { offset = field.Offset, type = field.Type, name = field.Name }).ToList()
+            : null,
+        size = definition.Source is null ? definition.Size : (int?)null,
+        source = definition.Source,
+        types,
+        old,
+        @new = string.Join(", ", types.Select(TypeDefinition.NameOf)),
+    };
 
     /// <summary>
     /// Record a run of analysis after it ended: where it was told to look, <c>null</c> for the whole program, what it ran
@@ -311,27 +316,30 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     }
 
     /// <summary>
-    /// Record what a replay displaced: a value nothing else on record holds. <paramref name="edit"/> says where, and
-    /// the actor keeps this line out of the next fold, which it would otherwise read as intent.
+    /// Record what a replay's pass displaced, values nothing else on record holds, in one append: every line of them or, where
+    /// the journal refuses one, none (D282). The actor keeps them out of the next fold, which would read them as intent.
     /// </summary>
-    internal Task AppendReplayEditAsync(string key, FoldedEdit edit, string? old, string? @new) =>
-        AppendLineAsync(key, new
-        {
-            v = FormatVersion,
-            ts = Now(),
-            kind = edit.Kind,
-            actor = MarkupEntry.ReplayActor,
-            address = edit.Address,
-            slot = edit.Slot,
-            type = edit.BookmarkType,
-            category = edit.Category,
-            old,
-            @new,
-        });
+    internal Task AppendDisplacedAsync(string key, IReadOnlyList<DisplacedValue> displaced) =>
+        AppendLinesAsync(key, [.. displaced.Select(value => value.Type is { } type
+            ? DefineStructLine(type.Definition, type.Types, value.Old, MarkupEntry.ReplayActor)
+            : new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = value.Edit!.Kind,
+                actor = MarkupEntry.ReplayActor,
+                address = value.Edit.Address,
+                slot = value.Edit.Slot,
+                type = value.Edit.BookmarkType,
+                category = value.Edit.Category,
+                old = value.Old,
+                @new = value.New,
+            })]);
 
     /// <summary>
     /// Record a replay that wrote to the program: the journal it folded, the report it gave, and what it applied, which
-    /// reached this JVM and no further until a save. <paramref name="completed"/> is false when it stopped part way.
+    /// reached this JVM and no further until a save. A <paramref name="completed"/> of false is an earlier version's word for
+    /// a pass that stopped part way.
     /// </summary>
     public Task AppendReplayAsync(string key, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts) =>
         AppendLineAsync(key, new
@@ -583,23 +591,32 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
+    private Task AppendLineAsync(string key, object line) => AppendLinesAsync(key, [line]);
+
     // Takes no cancellation: a line records what has already happened, so a caller going away must not
     // cost the record of it.
-    private async Task AppendLineAsync<T>(string key, T line)
+    private async Task AppendLinesAsync(string key, IReadOnlyList<object> lines)
     {
-        // Last on every line, which still opens as it did: a version names a release and each of its candidates' builds
-        // alike, and a line outlives the build that wrote it (D164).
-        var fields = JsonSerializer.SerializeToNode(line, Json)!.AsObject();
-        fields[SourceRevisionField] = ThisBuild.SourceRevision;
-        var text = fields.ToJsonString(Json);
-        var bytes = Utf8NoBom.GetBytes(text + "\n");
+        if (lines.Count == 0)
+        {
+            return;
+        }
+        var texts = lines.Select(line =>
+        {
+            // Last on every line, which still opens as it did: a version names a release and each of its candidates' builds
+            // alike, and a line outlives the build that wrote it (D164).
+            var fields = JsonSerializer.SerializeToNode(line, Json)!.AsObject();
+            fields[SourceRevisionField] = ThisBuild.SourceRevision;
+            return fields.ToJsonString(Json);
+        }).ToList();
+        var bytes = Utf8NoBom.GetBytes(string.Concat(texts.Select(text => text + "\n")));
         var path = PathFor(key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         await _writeLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            if (RefuseLine?.Invoke(Parse(text)) is { } refused)
+            if (RefuseLine is { } refuse && texts.Select(text => refuse(Parse(text))).FirstOrDefault(refused => refused is not null) is { } refused)
             {
                 throw refused;
             }
