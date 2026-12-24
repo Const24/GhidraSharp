@@ -1383,9 +1383,11 @@ below says what an older server answers, it is one that reports this client's wi
 ### Known issues
 
 - **Over a `volatile` range the decompiled C can leave out a read and shorten a mask.** A read whose value the code
-  does not use can be absent from the C with no warning, and `x & M`, with `M` loaded from memory and the result written
-  to a volatile byte, was seen printed as `x & 1` or as `0`. Both are Ghidra's decompiler, seen on SuperH code;
-  `listing` shows every access and the mask. ([D263](docs/mcp/decisions.md))
+  does not use can be absent from the C with no warning. `x & M`, with `M` loaded from memory and the result written back
+  to the byte `x` was read from, can be printed as `x & 1` for an odd `M` and as `0`, with the read gone, for an even one:
+  seen where the code also masks the processor's status register with the register that holds `M`. Both are Ghidra's
+  decompiler, seen on SuperH code under Ghidra 12.2; `listing` shows every access and the address the mask is loaded from,
+  where `read_bytes` gives its value. ([D263, D278](docs/mcp/decisions.md))
 - **`replay_markup` gives no row for an applied line that replaces a saved value.** Where the journal's last word on
   a place is an edit no save reached, the replay writes it over the older saved value and counts it under `applied`
   with no row for it, in a dry run too: its reply does not say what it replaces.

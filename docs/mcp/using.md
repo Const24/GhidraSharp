@@ -240,7 +240,9 @@ Four more things only you can know, all part of the import's identity, so one th
     not: two reads of one address become one value, so a loop that waits for a register to change comes out as
     `do { } while( true )` under "Do nothing block with infinite loop", with the code after it removed as unreachable. Marked
     volatile, no value is assumed there, so that loop keeps its body and the code after it. The C can still leave out a read
-    whose value the code does not use, with no warning: take the sequence of accesses from `listing` (D263).
+    whose value the code does not use, with no warning, and can print a mask the code loads from memory as its lowest bit, `x & 1`
+    or `0`: take the sequence of accesses from `listing`, and the mask from the address `listing` shows it loaded from, with
+    `read_bytes` (D263, D278).
   - **Marking code `rx` is what exposes a second loss, and `volatile` cures that one too.** Once the pool that holds a register's
     address is a constant, a write to that register from a function that never returns is dropped, since nothing reads it back: a
     routine that feeds a register forever decompiles to an empty loop. With the register's range volatile the write is kept.

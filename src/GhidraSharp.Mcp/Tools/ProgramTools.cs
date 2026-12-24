@@ -87,7 +87,8 @@ public sealed class ProgramTools
             "its bytes change without the program writing them, as a peripheral register's do: the decompiler then assumes no " +
             "value there, so a loop waiting on a register keeps its body and the code after it, where it otherwise reads as " +
             "one that never ends. The C is still Ghidra's reading of such a range: a read whose value is not used can be " +
-            "absent from it, so take the sequence of accesses from listing.")]
+            "absent from it, and a mask the code loads from memory can read as 1 or 0, so take the sequence of accesses " +
+            "from listing, and a mask from the address listing shows it loaded from.")]
         IReadOnlyList<MemoryPlanEntry>? memoryPlan = null,
         [Description(
             "Analyzer name to true or false, for this import. An unknown name refuses the import, and the refusal " +
