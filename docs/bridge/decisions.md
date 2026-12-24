@@ -2031,3 +2031,26 @@ set, and `JMP dword ptr [slot]` keeps a reference of type `COMPUTED_JUMP` to the
   Ghidra gave no override, a thunk's own among them, and whether it leaves for good is Ghidra's to say.
 - **What holds it:** `PeImportsTests` (D272 in the MCP log), on a PE and on an ELF. `ReferencesImageTests` and `Sh2ImageTests`
   hold what B38 and B42 decided, unchanged.
+
+## B76 — a seed names a stub, and one that already reads the name ends no import
+
+**Proposed (amends D86's paragraph "A named function seed on a function analysis also found kept analysis's name" in
+[`docs/mcp/decisions.md`](../mcp/decisions.md), for a function whose name Ghidra computes).** Of a stub that only jumps away
+Ghidra makes a thunk, and a thunk nobody named has no name stored: it reads as its target does, with source `DEFAULT` (D261
+there). A seed that names a function already standing set the name, and then its source to `USER_DEFINED`, because setting the
+name a function has leaves its source alone. On a stub that reads the stated name the first of the two changes nothing, and
+Ghidra refuses the second with an `IllegalArgumentException`, "Can't change between DEFAULT and non-default symbol". That write
+stood outside the `try` of the first, and the exception is not one its `catch` names, so it left the import: the program was
+lost after its whole analysis, and again at each open while the seed file stood. A seed that itself made the stub reached no
+such write and lost its name without a word, as Ghidra looks for a thunk before it makes a function and makes the thunk
+without the name it was given.
+
+- **The source is set only where the name that stands is stored,** that is, where its source is no longer `DEFAULT` once the
+  name was set. A stub that reads the stated name is an `existing` row under that name: nothing is left unnamed, so nothing is
+  told, as D261 has it for a replay.
+- **Both writes stand in one `try`, whose `catch` takes `IllegalArgumentException` too.** A refusal is then a `failed` row of
+  reason `name_refused` with Ghidra's words, and the import goes on. No seed is known that brings the write to one.
+- **A seed that makes a stub gives it the stated name** right after the stub is made, so that one line of a seed file means one
+  thing whoever made the function: a stub analysis found took the name before this.
+- **Rejected: another name first and then the stated one,** which would store the stated name on a stub that reads it. The stub
+  would then keep that name when its target is renamed, and D261 found nothing there to pin.
