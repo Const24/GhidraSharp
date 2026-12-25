@@ -805,17 +805,23 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
   again at every import (D187).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
-  step in the order it was written, as they were taken live. A type line every type of which a later line states again is counted
-  under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before every line
-  that states its type waits for the first of them. The replay first finds the longest run of lines from the journal's start whose
-  outcome the program holds: each type as the run's last line for it states it, a line of C source laid out around a type a later
-  line of the run states again, and each place as the run left it. Those lines are `existing`, so on a program that carries its
-  journal every line is, and the rest replay in order. A type line among them is `applied`, `conflict` where a type it states
-  stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal code,
-  with a layout in `current` where a line of the pass ahead of it replaced one. A
-  `set_type` line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal
-  with no `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took
-  is superseded, read from that line's `old` and `length`: the place stays empty, as it was live.
+  step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
+  took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the
+  lost line's bytes, or states its type again, that is the journal's last word there and the lost line is counted under
+  `journal.superseded`. Where the lost line would take data that one of them laid or made longer, and that no line of the pass takes
+  by its own word, the lost line is left: it is counted `existing` although the program lacks its value, since the data standing in
+  its bytes is the journal's later word. Once a later line has cleared that data the next replay lays the line. The `replay` line in
+  `markup_history` names the lines a pass left, in `left` (D276). A type line every type of which a later line states again is
+  counted under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before
+  every line that states its type waits for the first of them. The replay first finds the longest run of the lines the program held,
+  from the first, whose outcome it holds still: each type as the run's last line for it states it, a line of C source laid out
+  around a type a later line of the run states again, and each place as the run left it. Those lines are `existing`, so on a program
+  that carries its journal every line is, and the rest replay in order. A type line among them is `applied`, `conflict` where a type
+  it states stands with a layout no line of the journal states, with that layout in `current`, or `failed` with the tool's refusal
+  code, with a layout in `current` where a line of the pass ahead of it replaced one. A `set_type` line that laid its place's own
+  type again and took nothing else changed nothing, and is `existing`. In a journal with no `define_struct` line a place's last
+  `set_type` line stands for it, and a line whose place a later line's data took is superseded, read from that line's `old` and
+  `length`: the place stays empty, as it was live.
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.
@@ -832,6 +838,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   `set_type` lines are those that stood before the pass and do not stand after it. Where such a line is a `conflict` and the
   journal's value is kept, the values of the journal's own that it takes stand in its row's `current`, beside the one no line
   explains (D277).
+- **`order_unsettled`** on an `existing` row means a lost line was left because whether it can be laid turns on a line behind it,
+  which a pass asks eight times and no more. A later replay may lay it: run one, and read whether the row is gone (D276).
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.

@@ -141,7 +141,7 @@ commit the server that wrote it was built from (D164):
 | `save`            | `engineVersion`                                                                                 |
 | `jvm_death`       | `exitCode`, `killedFor`, `edits`, `scripts`                                                     |
 | `quarantine`      | `path`, `reason`                                                                                |
-| `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`              |
+| `replay`          | `journalSha256`, `reportSha256`, `onConflict`, `completed`, `applied`, `conflicts`, `left`      |
 
 The table gives the names in the file. `markup_history` replies with every field in snake_case, as every reply is (D55):
 `engineVersion` reaches a caller as `engine_version`, and a range's `fileOffset` in `placement.memory_plan` as `file_offset`.
@@ -160,7 +160,8 @@ What the lines say beyond their fields:
 - `save_attempt`: a save was sent, and until a `save` follows nobody knows how it ended.
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
-- `replay`: a `replay_markup` that wrote to the program.
+- `replay`: a `replay_markup` that was no dry run. `left` is the lines its pass left, counted from 0 as `markup_history` read
+  unfiltered counts them: the program lacks those still (D276). A line whose pass left none has no `left`.
 - `define_function`: `old` is the function it took its body from. `made_with_stub` is on the line of a function nobody
   asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what the stub
   jumps to (D279).
@@ -182,16 +183,20 @@ save may still be held by a running JVM. That is what `prior_markup` on `open_pr
 `MarkupSummary`; on a copy it also counts what a save reached after the copy was taken (D262). A script's source sits
 out of line under `scripts/<sha256>.<ext>` beside the journal.
 
-`MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and writes
-what differs (D84). It does so in a pass on the program (B78), so that each line meets what the lines ahead of it left: a wet
-pass is kept at its end and a dry one rolled back, and the two say the same (D281). In a journal with a `define_struct` line, each `set_type` line is a step of its own instead, which
-`MarkupReplay` replays with the type lines in the journal's order (D214). A line in a form this version does not write
-folds into no intent: format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates
-documented, or an edit without a field this version writes on every edit of its kind, as a `set_type` line without
-`length`. `MarkupReplay` names each by an `other_form` row and applies none (D219). Only `agent` edits are intent, and
-of a `define_function` the name only where somebody gave it: one Ghidra computes for the place, a thunk's among them, is
-none (D86, D261).
-A line with actor `replay` records what a replay displaced, under the edit's own `kind`.
+`MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and
+writes what differs (D84). It does so in a pass on the program (B78), so that each line meets what the lines ahead of it
+left: a wet pass is kept at its end and a dry one rolled back, and the two say the same (D281). In a journal with a
+`define_struct` line, each `set_type` line is a step of its own instead, which `MarkupReplay` replays with the type lines in
+the order the program took them (D214, D276). The fold reads that order from the `save`, `save_attempt`, `writable_open`,
+`import` and `replay` lines: the journal's own, but that a line no save reached comes behind the lines taken without it, or
+is superseded by one of them. At each such line's turn the engine says what it would take, and one that would take data of
+theirs is left; where a line was laid because one behind it takes what is in its way, and that one does not, the pass is
+rolled back and played again without that trust (D276). A line in a form this version does not write folds into no intent:
+format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates documented, or an edit without
+a field this version writes on every edit of its kind, as a `set_type` line without `length`. `MarkupReplay` names each by
+an `other_form` row and applies none (D219). Only `agent` edits are intent, and of a `define_function` the name only where
+somebody gave it: one Ghidra computes for the place, a thunk's among them, is none (D86, D261). A line with actor `replay`
+records what a replay displaced, under the edit's own `kind`.
 
 Lines with no `v` are format 1 and are never rewritten: a reader takes `kind ?? tool`, and `old` there is what the
 call read as it wrote, as on a new line (D217). A file under the earlier `<aa>/` folder is still

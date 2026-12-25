@@ -7537,6 +7537,83 @@ answered with the error, what the pass had written before it was in no report, a
   refused `define_function` line and nothing else the program has unsaved changes and a close is refused, red with the
   note of the write out. That a server's death still ends the pass is held by no test.
 
+## D276 — a replay takes the type steps in the order the program took them
+
+**Proposed (amends D214's bullets "Each line a step" and "The store is judged before any write").** D214 replays the
+`define_struct` and `set_type` lines in the journal's order, since each was taken live on what the lines before it left. A
+line no save reached breaks that. The next session took its lines on a program without the lost one, and the program holds
+what they laid. Replayed in the journal's order, the lost line and the lines after it met a program they were never taken
+on. Seen on Ghidra, with the lost call in brackets and D216's letters:
+
+- `R8 [R12] T0 I8`, a struct of eight bytes saved, its growth to twelve lost, then the struct laid at a place and an `int`
+  right after it, and saved. The pass grew the struct first, the `int`'s clear then took the twelve bytes before it, and
+  the saved struct data was gone. Every line was counted `applied`, dry and wet, and none `failed`.
+- `R8 I4 [T0] I4`, an `int` saved, a struct laid over it and lost, the `int` laid again. The pass laid the struct over the
+  saved `int` and took the last line for a repeat.
+- `[IB] R8 T0 I8 R12 H` and `[IB] R8 T0 R12 I8`, a lost line before all the others, so that each of them replays. The
+  first lost the struct data, and its dry run said `failed` for a line the wet pass applied; the second brought back
+  struct data the session had taken off, and said `failed` in the wet pass alone.
+
+What a replay does now:
+
+- **The fold keeps two lists as it reads: the steps the program holds, and those it does not.** A `writable_open` moves
+  each step with no save since to the second list, and an `import` moves all of them, each ahead of those that were there.
+  A `save_attempt` with no `save` counts as held, since nobody knows. A `replay` line that says `completed` brings the
+  second list back behind the first, unsaved until a save, but for the lines its pass left: those brought back that the
+  journal wrote after a line left were laid without it, as a later session's are. At the end the second list follows the
+  first, and that is the order the steps replay in. Where nothing was taken after the loss, as on a project rebuilt after
+  its last session, no line moves.
+- **The run of lines the program holds is looked for in the first list alone.** The journal says that it lacks the others.
+- **A step of the second list is superseded where a line taken without it was laid on its bytes, or states its type
+  again.** That line is the journal's last word there. The step is counted under `journal.superseded` and not replayed. A
+  lost line of C source, some of whose types such a line states again, is stated with those kept as they stand. A line
+  says nothing of another image base's: one address under two bases is two places, and a line of another base keeps its
+  `other_base` row.
+- **A step that lines were moved ahead of is left where data in its way is another line's word.** The engine is asked at
+  the step's turn, on the program as the steps ahead of it left it, what the step would take and what holds it back (B79). An
+  item is in its way unless one of these holds:
+  - it is at the step's own place, or the step's line names its place as taken;
+  - no line of the journal explains it, which makes a conflict as at any step;
+  - a line earlier than the step laid it, it starts before the end of the bytes the step's line says it took, and either it
+    is no longer than its own line's `length` or no type line taken without the step states a type it is made of: so it
+    stood, or was gone, when the step was taken;
+  - a step behind this one says it takes it.
+- **A step left writes nothing and is counted `existing`,** though the program lacks its value: what stands in its bytes is
+  the journal's later word. The `replay` line names the lines its pass left, in `left`, and the fold keeps them in the second
+  list, behind what is taken from then on. So the next pass leaves a step for the same data, and lays it once a later line
+  has made its bytes bare. A line that only repeats one the pass left is left with it.
+- **The client keeps the journal's word and none of the engine's:** a line's place, its type's name, its `length` and what its
+  `old` names. The lengths that data and types have, and what a type is made of, are answers of the engine at that moment.
+- **A step laid because one behind it takes what is in its way is laid on trust.** Where the step behind then finds that done,
+  as a clear whose data is gone, it is `existing`. Where it was left, refused, or a conflict kept for the program, the first
+  is judged without it from there on, and the pass is rolled back and played again from its start. Each play so judges one
+  more step alone, and the plays end. Of two steps that would each be left only because of the other, as in
+  `I8 [R8] [T0] [X8] IB R12`, the first is laid.
+- **Eight plays take a step on trust, and a ninth none,** so that no journal holds the program for long. In that play a step
+  whose way a step behind would clear is left with a row of outcome `existing` and reason `order_unsettled`, and the note says
+  that a later pass may lay it.
+- **A pass that ends as it began is rolled back, wet too.** Behind a line the engine refuses at every pass, and behind one
+  whose conflict keeps the program's value, the lines were laid again each time and counted `applied`. Where the types and the
+  places the pass touched stand at its end as before it, and no other line wrote, the lines it laid are `existing` and nothing
+  is kept. Its other rows stand.
+- **Rejected: the pass played in the client before the first write.** It needs the length of each type and what holds it, and
+  took them from checks of the lines and from words of C source. Where that was wrong a pass took saved data and said nothing
+  of it: at a struct that holds another by value, at a typedef with a body, at a comment between two words (D281).
+- **Rejected: the dry run's half alone.** The two passes would agree on the first two sequences above, and both would lose
+  the saved data.
+- **Rejected: clearing what the later lines laid and replaying all in the journal's order.** It mends the order and not a
+  repeat, and it has to refuse wherever a struct holds another by value.
+- **Rejected: leaving a step wherever the store holds other data in its bytes before the first write.** A struct typed
+  over field by field and lost came back with a line missing, counted `existing`, as the struct stood in the way of the
+  second field until the first took it; and so did a project imported again with one line typed before the replay.
+- **Known limits:**
+  - A step left is counted `existing` as a line the program holds is, and no row tells the two apart.
+  - An earlier line's data made longer both before the lost line was written and after it counts as in its way, though that
+    line had taken it: to know, the length its type had then would have to be worked out.
+  - An import that no line of the journal records, as one another process made into the same store, is not read as one:
+    the steps before it count as held by a program that lacks them.
+  - A journal with no type line has no steps, and folds as D214 says.
+
 ## D277 — a replay's applied line that replaces a standing value has a row, dry as wet
 
 **Accepted (amends D84's paragraph "Everything is compared before anything is written, by one rule" on what is said, not
