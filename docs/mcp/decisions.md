@@ -7964,3 +7964,29 @@ record in the reply alone, and the pass stopped there with what it had written s
   then a pass on a journal that takes lines leaves one for each value. Red with the pass kept in spite of the refusal.
   `StandInEngineTests` ends the server under the last line of a pass and under the pass's own end: no `replay` line in either,
   red with the death taken for a refusal, and with the line written though the end failed.
+
+## D286 — a replayed clear takes no code that its call could not take, nor code a later line made
+
+**Proposed (amends D187's bullets "The instruction a clear took is the journal's own past" and "Only that").** To clear data and
+define a function in its room is what `define_function` tells a caller to do. A replay met the function's code at the clear's
+place, read it as code the journal never recorded, and under `keep_journal` cleared the function's first instruction. It took no
+loss: a pass over the very program the session had left did it, and so did a pass on a project only built again. The `conflict`
+row said that code is cleared and not whose, and the next pass found every line `existing`, with the function cut for good. Where
+the clear had taken code, to decode it again another way, the pass did the same with no row at all, since code at such a clear's
+place read as its own past whoever had made it.
+
+- **A clear whose call took no code takes none in a replay.** `clear_data` refuses an instruction unless `includeInstructions` is
+  true, and its line says what its bytes held. Any code such a line meets stays, and the line is `existing`, with no write and no
+  row, under either `onConflict`: the data it was there to take is not there.
+- **A clear that took code leaves the code of a function whose `define_function` line stands below its own.** The engine says which
+  function holds the code, and the journal where that function's line stands. Code that analysis decoded again, and that of a
+  function whose line stands above, it takes as it did (D187).
+- **In a journal with no type line a clear's line stands for the earlier lines of its place,** so it took code where one of them
+  did. A type laid over an instruction and cleared leaves the place bare, and read by the last line alone the code analysis decodes
+  there again would stay with no word of it. The clear takes it as its own past, where it had a `conflict` row.
+- **Where each line is a step, such code reads as the clear done,** as bare bytes do, in the search for the run of lines the
+  program holds too (D214).
+- Rejected: a clear that took data leaving only the code of a function a later line made. It would still take a routine that a
+  later definition decoded and made no function of, which no line names.
+- **Known limit: a clear that took code still takes what a later definition decoded and no line's function holds,** as a routine the
+  new function calls. The journal does not say who decoded it, and it reads as analysis's own.

@@ -727,7 +727,8 @@ A few are worth knowing about before you need them:
   an instruction, which then leaves its function's listing. A call clears at most 1000 items and 1000 instructions,
   and a range that holds more is refused with where to split it. Each item or instruction cleared is a `set_type` line
   to `undefined` in the journal, at its start, so `replay_markup` clears it again on a program imported anew, the
-  instruction analysis decoded there again too, with no conflict (D181, D187, D188).
+  instruction analysis decoded there again too, with no conflict (D181, D187, D188). The code of a function defined
+  since in the room it made stays (D286).
 - **`clear_data` on a processor with delay slots** — Ghidra clears a branch and the instruction in its delay slot
   together. The slot goes with its branch where the call named the branch alone, or a range that ends on it:
   `instructions_cleared` counts it and `delay_slots_cleared` names it. A clear that would start in a slot would take
@@ -803,7 +804,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   conflict, and
   the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
   and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
-  again at every import (D187).
+  again at every import (D187). Code that a clear meets and its call did not take, or that a function made by a later line
+  holds, is no conflict either: it stays, and the line is `existing` (D286).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
   step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
   took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the
