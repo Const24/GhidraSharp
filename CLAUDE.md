@@ -174,7 +174,9 @@ retake is unreproduced, and one whose difference touches Marked, the broken list
 more than 5 unreproduced rows in a run block. A stopped run resumes only at the commit it ran at, where the switch reads
 as it did then, so no run crosses the change of the default. A landing that changes the switch checks it by a list run
 of the named rows in each mode, from a file of the sequences `ReplaySweepIntegrationTests.Named` holds, one a line, the
-run adding their partners; the whole sweep stays a release candidate's.
+run adding their partners; the whole sweep stays a release candidate's. Outside the sweep the kept host, `KeptJvm`, serves
+`LostLineReplayTests`, one JVM for the class: a session closed by force leaves its program open there with the unsaved
+edits, so the fixture closes it before the next session opens the project.
 
 - **MSBuild prints in the machine's locale.** Script a build on its exit code, not on "error" or
   "warning" in its output.

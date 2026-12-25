@@ -75,6 +75,7 @@ internal static class ReplayReason
     public const string UnknownSlot = "unknown_slot";
     public const string EngineRefused = "engine_refused";
     public const string ValueReplaced = "value_replaced";
+    public const string OrderUnsettled = "order_unsettled";
 }
 
 /// <summary>
@@ -89,6 +90,8 @@ internal sealed partial class MarkupReplay(
     JournalFold fold,
     bool dryRun,
     bool keepJournal,
+    IReadOnlySet<int> judgedAlone,
+    bool looksAhead,
     CancellationToken ct)
 {
     public const string Applied = "applied";
@@ -98,6 +101,12 @@ internal sealed partial class MarkupReplay(
     public const string Unmapped = "unmapped";
     public const string Refused = "refused";
     public const string InOtherForm = "other_form";
+
+    /// <summary>
+    /// How many plays a pass takes with its look ahead: a moved line laid because a line behind it takes what stands in its way
+    /// was laid wrongly where that line then lays nothing, and the pass is played again. The play after the last looks ahead no more.
+    /// </summary>
+    private const int MostPlaysLookingAhead = 8;
 
     private const string Source = "USER_DEFINED";
     private const string Placeholder = "DEFAULT";
@@ -126,16 +135,23 @@ internal sealed partial class MarkupReplay(
     private int _scriptsMentioningChange;
     // The comments at each address, read before any of them is written.
     private readonly Dictionary<string, GhidraComments> _comments = new(StringComparer.Ordinal);
-    // The data each place held before a set_type line of this pass took it, the last line to take it, and what lines of the pass
-    // laid at a place: data none of them laid stood before the pass, and so did a value they laid again (D277).
-    private readonly Dictionary<string, string> _stood = new(StringComparer.Ordinal);
+    // What each place a set_type line of this pass lays or takes held before the pass, its type null for bare bytes; the last line
+    // to take that, and the line of the pass that laid at a place last: data none of them laid stood before the pass, and so did
+    // a value they laid again (D277).
+    private readonly Dictionary<string, (string? Type, int Length)> _before = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FoldedEdit> _takenBy = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, string> _laid = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FoldedEdit> _laid = new(StringComparer.Ordinal);
     // By the line that took them last, the values that stood, claimed something and do not stand once every type is laid.
     private readonly Dictionary<FoldedEdit, List<(string Address, string Type)>> _gone = new(ReferenceEqualityComparer.Instance);
     // What this pass took that no line of the journal holds, for the lines a pass kept leaves.
     private readonly List<DisplacedValue> _displaced = [];
+    private readonly HashSet<int> _left = [];
+    private readonly Dictionary<string, int> _typeLinesLaid = new(StringComparer.Ordinal);
+    // Whether the types and the places the pass touched stand as they did before it, once every type is laid.
+    private bool _typesAsTheyStood = true;
+    private bool _tookCode;
     private int _writes;
+    private int _typeWrites;
     // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
     private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
 
@@ -146,27 +162,47 @@ internal sealed partial class MarkupReplay(
     /// engine, as the session's JVM goes with it.
     /// </summary>
     public static async Task<MarkupReplay> RunAsync(
-        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
+        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller,
+        int playsLookingAhead = MostPlaysLookingAhead)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
-        var pass = await session.Client.BeginPassAsync(either.Token).ConfigureAwait(false);
-        await using (pass.ConfigureAwait(false))
+        // Each play is one more line judged alone, so the plays end by themselves, and the cap is for time (D276).
+        var judgedAlone = new HashSet<int>();
+        for (var play = 1; ; play++)
         {
-            var replay = new MarkupReplay(session, pass.Client, journal, fold, dryRun, keepJournal, closing);
-            await replay.PlayAsync(caller).ConfigureAwait(false);
-            if (!dryRun && await replay.RecordDisplacedAsync().ConfigureAwait(false))
+            caller.ThrowIfCancellationRequested();
+            var pass = await session.Client.BeginPassAsync(either.Token).ConfigureAwait(false);
+            await using (pass.ConfigureAwait(false))
             {
-                await pass.KeepAsync(closing).ConfigureAwait(false);
-                // Not as each is written: a pass rolled back leaves nothing unsaved.
-                session.NoteEdit(replay._writes);
-                replay.Kept = true;
+                var replay = new MarkupReplay(
+                    session, pass.Client, journal, fold, dryRun, keepJournal, judgedAlone, looksAhead: play <= playsLookingAhead, closing)
+                {
+                    Plays = play,
+                };
+                if (await replay.PlayAsync(caller).ConfigureAwait(false) is { Count: > 0 } laidWrongly)
+                {
+                    judgedAlone.UnionWith(laidWrongly);
+                    continue;
+                }
+                if (replay.EndsAsItBegan())
+                {
+                    // Rolled back wet too: what it wrote is what stood, and a journal's every pass would write it again.
+                    return replay;
+                }
+                if (!dryRun && await replay.RecordDisplacedAsync().ConfigureAwait(false))
+                {
+                    await pass.KeepAsync(closing).ConfigureAwait(false);
+                    // Not as each is written: a pass rolled back leaves nothing unsaved.
+                    session.NoteEdit(replay._writes);
+                }
+                return replay;
             }
-            return replay;
         }
     }
 
-    // Every type definition, every edit and then every script, stopping between them if the caller leaves.
-    private async Task PlayAsync(CancellationToken caller)
+    // Every type definition, every edit and then every script, stopping between them if the caller leaves. Ends once the types
+    // are laid with the lines laid wrongly, where a line laid by looking ahead has nothing behind it that did what it looked to.
+    private async Task<IReadOnlyCollection<int>> PlayAsync(CancellationToken caller)
     {
         foreach (var other in fold.InOtherForm ?? [])
         {
@@ -190,6 +226,10 @@ internal sealed partial class MarkupReplay(
             {
                 typesReplayed = true;
                 await EndTypesAsync().ConfigureAwait(false);
+                if (LaidWrongly() is { Count: > 0 } wrongly)
+                {
+                    return wrongly;
+                }
             }
             if (fold.InJournalOrder && edit.Kind == MarkupEntry.SetTypeKind)
             {
@@ -205,6 +245,7 @@ internal sealed partial class MarkupReplay(
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
+        return LaidWrongly();
 
         async Task EndTypesAsync()
         {
@@ -219,11 +260,12 @@ internal sealed partial class MarkupReplay(
     // Asked once every type is laid: a pass takes data and lays the same again on its way, which replaces nothing (D277).
     private async Task TellWhatTheTypesReplacedAsync()
     {
-        foreach (var (at, stood) in _stood.Where(value => !ClaimsNothing(value.Value)))
+        foreach (var (at, (stood, length)) in _before)
         {
-            if ((await DataAtAsync(at).ConfigureAwait(false))?.DataType != stood)
+            var now = await DataAtAsync(at).ConfigureAwait(false);
+            _typesAsTheyStood &= now?.DataType == stood && (now?.Length ?? 0) == length;
+            if (now?.DataType != stood && stood is not null && !ClaimsNothing(stood) && _takenBy.TryGetValue(at, out var line))
             {
-                var line = _takenBy[at];
                 if (!_gone.TryGetValue(line, out var values))
                 {
                     _gone[line] = values = [];
@@ -238,8 +280,32 @@ internal sealed partial class MarkupReplay(
         _rows.RemoveAll(row => row is null);
     }
 
-    /// <summary>Whether what the pass wrote is in the program: never of a dry run, nor where <see cref="Unrecorded"/> says why.</summary>
-    public bool Kept { get; private set; }
+    // A pass can lay again what stood, as behind a line the engine refuses at every pass: each line it laid is then in the program
+    // already, and nothing is to be written (D276).
+    private bool EndsAsItBegan()
+    {
+        if (_writes > _typeWrites || _tookCode || !_typesAsTheyStood)
+        {
+            return false;
+        }
+        foreach (var (kind, laid) in _typeLinesLaid)
+        {
+            var others = _counts[Applied][kind] - laid;
+            _counts[Applied].Remove(kind);
+            if (others > 0)
+            {
+                _counts[Applied][kind] = others;
+            }
+            _counts[Existing][kind] = _counts[Existing].GetValueOrDefault(kind) + laid;
+        }
+        return true;
+    }
+
+    /// <summary>How many times the pass was played: more than once where a line was laid by looking ahead to one that then laid nothing.</summary>
+    public int Plays { get; private init; }
+
+    /// <summary>The lines the pass left, by their place in the journal counted from 0: each would have taken data that is another line's word.</summary>
+    public IReadOnlyCollection<int> Left => _left;
 
     /// <summary>Why the pass was rolled back, where the journal refused the lines of what it displaced; else <c>null</c>.</summary>
     public string? Unrecorded { get; private set; }
@@ -303,9 +369,14 @@ internal sealed partial class MarkupReplay(
 
     private string Note()
     {
-        var note = new StringBuilder(Kept
-            ? "Written to this JVM: save_program keeps it."
-            : "Nothing was written: the buckets say what writing would do.");
+        var note = new StringBuilder(dryRun || Unrecorded is not null
+            ? "Nothing was written: the buckets say what writing would do."
+            : "Written to this JVM: save_program keeps it.");
+        if (_rows.Count(row => row?.Reason == ReplayReason.OrderUnsettled) is > 0 and var unsettled)
+        {
+            note.Append(FormattableString.Invariant(
+                $" {unsettled} lines are left because each can be laid only if a line behind it is, which a pass asks {MostPlaysLookingAhead} times and no more: each has a row of reason order_unsettled, and a later pass may lay it."));
+        }
         if (_rows.Count(row => row?.Reason == ReplayReason.ValueReplaced) is > 0 and var replaced)
         {
             note.Append(FormattableString.Invariant(
@@ -437,6 +508,7 @@ internal sealed partial class MarkupReplay(
         var spelled = edit.Wanted!;
         var wanted = TypeName(edit.ResolvedType ?? spelled);
         var data = await _client.GetDataAtAsync(place, ct).ConfigureAwait(false);
+        _before.TryAdd(edit.Address, data.Defined ? (data.DataType, data.Length) : (null, 0));
         // Bare bytes answer with a type called undefined, and undefined4 gives a size with no claim about what it holds:
         // the line that laid it finds it, and any other line writes over it.
         var current = data.Defined ? data.DataType : null;
@@ -498,7 +570,7 @@ internal sealed partial class MarkupReplay(
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
             return;
         }
-        NoteWrite();
+        NoteTypeWrite();
         if (applied.Displaced != "none")
         {
             _displaced.Add(new DisplacedValue(edit, null, applied.Replaced ?? applied.Displaced, spelled));
@@ -515,19 +587,26 @@ internal sealed partial class MarkupReplay(
     // Counts a set_type line laid, and keeps what it took for the row that is told once every type is.
     private void CountLaid(FoldedEdit edit, DataTypePreview? took, MetByAType? met)
     {
-        foreach (var (at, type) in Items(took?.Taken ?? []))
+        _tookCode |= took?.FirstInstruction is not null;
+        foreach (var item in took?.Taken ?? [])
         {
+            var at = AddressForm.Normalize(item.Address)!;
             if (!_laid.TryGetValue(at, out var laid))
             {
-                _stood.TryAdd(at, type);
+                _before.TryAdd(at, (item.DataType, item.Length));
                 _takenBy[at] = edit;
             }
-            else if (_stood.TryGetValue(at, out var stood) && laid == stood)
+            else if (LeavesAtItsPlace(laid) == _before[at].Type)
             {
                 _takenBy[at] = edit;
             }
         }
-        _laid[edit.Address] = TypeName(edit.ResolvedType ?? edit.Wanted!);
+        _laid[edit.Address] = edit;
+        _did.Add(edit);
+        if (met is null)
+        {
+            NoteTypeLineLaid(edit.Kind);
+        }
         CountOnceLaid(met is null ? Applied : Conflict, edit.Kind, () => met is not null
             ? ConflictRow(edit, met)
             : _gone.TryGetValue(edit, out var gone) ? ReplacedRow(edit, Worded(edit, gone), TypeName(edit.ResolvedType ?? edit.Wanted!)) : null);
@@ -793,6 +872,14 @@ internal sealed partial class MarkupReplay(
     }
 
     private void NoteWrite() => _writes++;
+
+    private void NoteTypeWrite()
+    {
+        _writes++;
+        _typeWrites++;
+    }
+
+    private void NoteTypeLineLaid(string kind) => _typeLinesLaid[kind] = _typeLinesLaid.GetValueOrDefault(kind) + 1;
 
     // The lines are the only record of what the pass displaced, so a pass whose lines the journal refuses is not kept, as a
     // save the journal cannot record is not sent (D110, D282).

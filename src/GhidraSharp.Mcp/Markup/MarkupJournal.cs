@@ -91,6 +91,12 @@ public sealed record MarkupEntry
     public int DetailCount(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.TryGetInt32(out var count) ? count : 0;
 
+    /// <summary>A kind-specific field as journal line numbers; empty when the line has none.</summary>
+    internal HashSet<int> DetailLines(string name) =>
+        Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.Array
+            ? [.. value.EnumerateArray().Where(line => line.TryGetInt32(out _)).Select(line => line.GetInt32())]
+            : [];
+
     /// <summary>A kind-specific field as true or false, or <c>null</c> when the line has none.</summary>
     public bool? DetailFlag(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
@@ -339,22 +345,32 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// <summary>
     /// Record a replay that wrote to the program: the journal it folded, the report it gave, and what it applied, which
     /// reached this JVM and no further until a save. A <paramref name="completed"/> of false is an earlier version's word for
-    /// a pass that stopped part way.
+    /// a pass that stopped part way. <paramref name="left"/> is the lines the pass left, counted from 0, which the program lacks
+    /// still; a line whose pass left none has no such field.
     /// </summary>
-    public Task AppendReplayAsync(string key, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts) =>
-        AppendLineAsync(key, new
+    public Task AppendReplayAsync(string key, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts, IReadOnlyCollection<int>? left = null)
+    {
+        var line = JsonSerializer.SerializeToNode(
+            new
+            {
+                v = FormatVersion,
+                ts = Now(),
+                kind = MarkupEntry.ReplayKind,
+                actor = MarkupEntry.Agent,
+                journalSha256,
+                reportSha256,
+                onConflict,
+                completed,
+                applied,
+                conflicts,
+            },
+            Json)!.AsObject();
+        if (left is { Count: > 0 })
         {
-            v = FormatVersion,
-            ts = Now(),
-            kind = MarkupEntry.ReplayKind,
-            actor = MarkupEntry.Agent,
-            journalSha256,
-            reportSha256,
-            onConflict,
-            completed,
-            applied,
-            conflicts,
-        });
+            line["left"] = JsonSerializer.SerializeToNode(left.Order(), Json);
+        }
+        return AppendLineAsync(key, line);
+    }
 
     /// <summary>The hash of a program's journal as it stands, earlier-layout lines first.</summary>
     public async Task<string> DigestAsync(string key, CancellationToken ct)

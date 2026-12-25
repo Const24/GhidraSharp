@@ -273,6 +273,13 @@ public sealed partial class ReplaySweepIntegrationTests
         }, _ => true)))
         .ToDictionary(step => step.Name, StringComparer.Ordinal);
 
+    /// <summary>The sweep's letters as calls on a bench of another test's: each says whether the program took it.</summary>
+    internal static Func<string, Task<bool>> LettersOn(PlacedBench bench)
+    {
+        var live = new Live(bench);
+        return letter => Steps[letter].TakeAsync(live);
+    }
+
     // The named rows share outcomes: a row's prefix through a refused call is often a row of its own.
     private static readonly ConcurrentDictionary<string, Outcome> Taken = new(StringComparer.Ordinal);
 

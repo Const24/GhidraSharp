@@ -17,9 +17,10 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Timestamp">When the last line was written.</param>
 /// <param name="InstructionSetBit">On a define_function: the function was decoded under the instruction set its address's low bit named, and is made again by giving the address with the bit.</param>
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
-/// <param name="ClearedAt">On a set_type in a journal replayed in its order: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers.</param>
-/// <param name="Repeated">On a set_type in a journal replayed in its order: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
+/// <param name="ClearedAt">On a set_type that is a step: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers, but those a line taken without this one typed since.</param>
+/// <param name="Repeated">On a set_type that is a step: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
 /// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
+/// <param name="Length">On a set_type that is a step: the bytes its data took, as the line says.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -35,7 +36,8 @@ internal sealed record FoldedEdit(
     int Line = 0,
     IReadOnlyList<string>? ClearedAt = null,
     bool Repeated = false,
-    bool TookCode = false);
+    bool TookCode = false,
+    int Length = 0);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -165,13 +167,15 @@ internal sealed partial record TypeDefinition(string? Name, IReadOnlyList<Struct
 /// <param name="HeldEarlier">What earlier lines stated for any of its types. A program holding one of these holds the journal's own past, not a conflict.</param>
 /// <param name="Timestamp">When the line was written.</param>
 /// <param name="Line">Where it stands in the journal, counted from 0.</param>
+/// <param name="StatedWithoutIt">Those of its types that a line taken on a program without this one states again: this line is replayed after that one, and keeps them as they stand.</param>
 internal sealed record FoldedType(
     TypeDefinition Definition,
     IReadOnlyList<string> Types,
     IReadOnlyCollection<string> StatedLater,
     IReadOnlyList<TypeDefinition> HeldEarlier,
     string? Timestamp,
-    int Line = 0)
+    int Line = 0,
+    IReadOnlyCollection<string>? StatedWithoutIt = null)
 {
     /// <summary>
     /// Every type it states a later line states again, so it decides none of them. A replay still states it, to make those
@@ -188,15 +192,18 @@ internal sealed record RecordedScript(string? Timestamp, string? Source, string?
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
 /// <param name="Edits">One per place, in the order a replay writes them; where <paramref name="InJournalOrder"/>, one per set_type line.</param>
-/// <param name="Types">Every type definition, in the journal's order, which a replay keeps: each was made live in that order, so each meets there what it met then. The superseded ones too.</param>
+/// <param name="Types">Every type definition, in the journal's order, the superseded ones too.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
 /// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, the lines in <paramref name="InOtherForm"/>, and the three counts below.</param>
 /// <param name="Records">Lines that are not intent: imports, saves, script results, and anything another actor wrote.</param>
 /// <param name="Damaged">Lines that could not be read or placed.</param>
-/// <param name="Superseded">Edits a later line at the same place replaced, set_type lines whose place a later type's data took where no line is a step, and type definitions whose every type a later line states again.</param>
+/// <param name="Superseded">Edits a later line at the same place replaced, set_type lines whose place a later type's data took where no line is a step or whose bytes a line taken without them was laid on where each is, and type definitions whose every type a later line states again.</param>
 /// <param name="Analyses">Runs of analysis among the records, which a replay does not run again.</param>
-/// <param name="InJournalOrder">The journal holds a type line, so its type lines and set_type lines replay as one journal of their own, line by line in its order.</param>
+/// <param name="InJournalOrder">The journal holds a type line, so its type lines and set_type lines replay as one journal of their own, line by line.</param>
 /// <param name="InOtherForm">The lines in a form this version does not write, in the journal's order, which a replay names and never applies.</param>
+/// <param name="Steps">Where <paramref name="InJournalOrder"/>, the lines of the type lines and set_type lines a replay takes, in the order the program took them (D276).</param>
+/// <param name="HeldSteps">How many of <paramref name="Steps"/>, from the first, the program held when the journal ends. It lacks the others.</param>
+/// <param name="Overtaken">The set_type lines superseded because a line taken without them was laid on their bytes. A program holding what one laid holds the journal's own past.</param>
 internal sealed record JournalFold(
     IReadOnlyList<FoldedEdit> Edits,
     IReadOnlyList<FoldedType> Types,
@@ -207,7 +214,10 @@ internal sealed record JournalFold(
     int Superseded,
     int Analyses = 0,
     bool InJournalOrder = false,
-    IReadOnlyList<OtherFormLine>? InOtherForm = null);
+    IReadOnlyList<OtherFormLine>? InOtherForm = null,
+    IReadOnlyList<int>? Steps = null,
+    int HeldSteps = 0,
+    IReadOnlyList<FoldedEdit>? Overtaken = null);
 
 /// <summary>The journal as intent. A function of its lines alone, so it holds without Ghidra.</summary>
 internal static partial class MarkupFold
@@ -227,6 +237,7 @@ internal static partial class MarkupFold
         var inJournalOrder = entries.Any(entry => OtherForm.Of(entry) is null && entry.Actor == MarkupEntry.Agent
             && entry.Kind == MarkupEntry.DefineStructKind && TypeDefinition.Of(entry) is { } stated && PathsOf(entry, stated).Count > 0);
         var steps = new List<(FoldedEdit Edit, int Length, string? Old)>();
+        var order = new StepOrder();
         var scripts = new List<RecordedScript>();
         var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At, int Line)>();
         var otherForm = new List<OtherFormLine>();
@@ -277,6 +288,7 @@ internal static partial class MarkupFold
                     }
                 }
                 types.Add((definition, paths, new HashSet<string>(StringComparer.Ordinal), held, entry.Timestamp, line));
+                order.Take(new Step(line, paths));
             }
             else if (entry.IsEdit)
             {
@@ -339,6 +351,7 @@ internal static partial class MarkupFold
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
                     steps.Add((places[key]!, entry.DetailCount("length"), entry.Old));
+                    order.Take(new Step(line, [], Extent.Of(address, entry.DetailCount("length")), address, importBase));
                 }
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
@@ -348,6 +361,7 @@ internal static partial class MarkupFold
             else
             {
                 records++;
+                order.Read(entry);
                 if (entry.Kind == MarkupEntry.ImportKind)
                 {
                     importBase = entry.Detail("base");
@@ -374,26 +388,149 @@ internal static partial class MarkupFold
         var edits = places.Values
             .OfType<FoldedEdit>()
             .Where(edit => !inJournalOrder || edit.Kind != MarkupEntry.SetTypeKind)
-            .Concat(steps.Select(step => step.Edit with
+            .Concat(steps.Where(step => !order.At(step.Edit.Line).Overtaken).Select(step => step.Edit with
             {
                 // A step's clear took what its old names elsewhere and the places its length covers.
-                ClearedAt = ClearedBy(step.Edit.Address, step.Length, step.Old, typedPlaces),
-                Repeated = RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
+                ClearedAt = [.. ClearedBy(step.Edit.Address, step.Length, step.Old, typedPlaces).Where(place => !order.At(step.Edit.Line).TypedWithoutIt.Contains(place))],
+                Length = step.Length,
+                Repeated = !order.At(step.Edit.Line).LaysAnew && RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
             }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
             .ToList();
-        // Never reordered: each line was taken live in the journal's order, so that order makes every type as it was made.
-        // Every order computed from what lines name has met a journal it could not replay.
-        var definitions = types.Select(type => new FoldedType(type.Definition, type.Paths, type.StatedLater, type.Held, type.At, type.Line)).ToList();
-        return new JournalFold(edits, definitions, scripts, entries.Count, records, damaged, superseded, analyses, inJournalOrder, otherForm);
+        // Never ordered by what a line names, which has met a journal it could not replay each time: the steps' order is the one
+        // the program took them in (D276).
+        var definitions = types.Select(type => new FoldedType(
+            type.Definition, type.Paths, type.StatedLater, type.Held, type.At, type.Line, order.At(type.Line).StatedWithoutIt)).ToList();
+        var overtaken = steps.Where(step => order.At(step.Edit.Line).Overtaken).Select(step => step.Edit).ToList();
+        return new JournalFold(
+            edits, definitions, scripts, entries.Count, records, damaged, superseded + overtaken.Count, analyses, inJournalOrder, otherForm,
+            inJournalOrder ? order.Lines : null, order.Held, overtaken);
 
         static void Keep(List<string> held, string? value)
         {
             if (!string.IsNullOrEmpty(value) && !held.Contains(value))
             {
                 held.Add(value);
+            }
+        }
+    }
+
+    // A type line or a set_type line where each is a step, with what lines taken on a program without it have said since.
+    private sealed class Step(int line, IReadOnlyList<string> types, Extent? bytes = null, string? address = null, string? importBase = null)
+    {
+        public int Line { get; } = line;
+
+        public IReadOnlyList<string> Types { get; } = types;
+
+        /// <summary>The place a set_type line types; null on a type line.</summary>
+        public string? Address { get; } = address;
+
+        /// <summary>A save reached it, or was sent after it and no line says how that ended.</summary>
+        public bool Saved { get; set; }
+
+        /// <summary>A line taken without it was laid on its bytes, or such lines state every type it states: it is not replayed.</summary>
+        public bool Overtaken { get; set; }
+
+        /// <summary>It laid again what a step now overtaken had laid, so it is no repeat any more.</summary>
+        public bool LaysAnew { get; set; }
+
+        /// <summary>The places lines taken without it typed.</summary>
+        public HashSet<string> TypedWithoutIt { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Those of its types that lines taken without it state again.</summary>
+        public HashSet<string> StatedWithoutIt { get; } = new(StringComparer.Ordinal);
+
+        private Extent? Bytes { get; } = bytes;
+
+        private string? ImportBase { get; } = importBase;
+
+        /// <summary>One address under two bases is two places of the image, so a line says nothing of another base's (D276).</summary>
+        public bool SharesBytesWith(Step other) =>
+            Bytes is { } mine && other.Bytes is { } others && ImportBase == other.ImportBase && mine.Meets(others);
+    }
+
+    /// <summary>
+    /// The steps in the order the program took them: those it holds and, behind them, those it does not. A line no save
+    /// reached went with its JVM, and what was taken after it was taken on a program without it (D276).
+    /// </summary>
+    private sealed class StepOrder
+    {
+        private readonly Dictionary<int, Step> _byLine = [];
+        private List<Step> _held = [];
+        private List<Step> _missing = [];
+
+        public Step At(int line) => _byLine[line];
+
+        public IReadOnlyList<int> Lines => [.. _held.Concat(_missing).Where(step => !step.Overtaken).Select(step => step.Line)];
+
+        public int Held => _held.Count(step => !step.Overtaken);
+
+        public void Take(Step taken)
+        {
+            _byLine[taken.Line] = taken;
+            TakenWithout(_missing, taken);
+            _held.Add(taken);
+        }
+
+        // What a line says of the steps the program did not hold when it took that line.
+        private static void TakenWithout(List<Step> missing, Step taken)
+        {
+            foreach (var step in missing.Where(step => !step.Overtaken))
+            {
+                if (taken.SharesBytesWith(step))
+                {
+                    step.Overtaken = true;
+                    foreach (var again in missing.Where(other => other.Address == step.Address))
+                    {
+                        again.LaysAnew = true;
+                    }
+                }
+                else if (taken.Address is { } place)
+                {
+                    step.TypedWithoutIt.Add(place);
+                }
+                else
+                {
+                    step.StatedWithoutIt.UnionWith(step.Types.Where(taken.Types.Contains));
+                    step.Overtaken = step.Types.Count > 0 && step.StatedWithoutIt.Count == step.Types.Count;
+                }
+            }
+        }
+
+        /// <summary>Reads what a line that is no edit says of the steps before it.</summary>
+        public void Read(MarkupEntry entry)
+        {
+            if (entry.Kind is MarkupEntry.SaveKind or MarkupEntry.SaveAttemptKind)
+            {
+                // A save sent with no line of its end may have landed, and nobody knows: its steps count as held.
+                _held.ForEach(step => step.Saved = true);
+            }
+            else if (entry.Kind == MarkupEntry.WritableOpenKind)
+            {
+                _missing = [.. _held.Where(step => !step.Saved), .. _missing];
+                _held = [.. _held.Where(step => step.Saved)];
+            }
+            else if (entry.Kind == MarkupEntry.ImportKind)
+            {
+                _missing = [.. _held, .. _missing];
+                _held = [];
+            }
+            else if (entry.Kind == MarkupEntry.ReplayKind && entry.DetailFlag("completed") != false)
+            {
+                // Brought back, unsaved as any edit is, but for the overtaken and for those the pass left, which the program
+                // still lacks: the later lines among the others were laid without them, and so is what is taken from here on. A
+                // line of an earlier version names none, and its pass left none.
+                var named = entry.DetailLines("left");
+                List<Step> left = [.. _missing.Where(step => !step.Overtaken && named.Contains(step.Line))];
+                foreach (var back in _missing.Where(step => !step.Overtaken && !named.Contains(step.Line)))
+                {
+                    back.Saved = false;
+                    TakenWithout([.. left.Where(step => step.Line < back.Line)], back);
+                    _held.Add(back);
+                }
+                _missing = left;
             }
         }
     }
@@ -455,8 +592,9 @@ internal static partial class MarkupFold
         displaced == "data" && TakenAt(old, edit.Address).ToList() is [(var name, null)]
         && name == TypeDefinition.NameOf(edit.ResolvedType ?? edit.Wanted ?? "");
 
-    private static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
+    internal static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
 
+    // An address's offset in its space, or 0 where the text is none.
     internal static ulong Offset(string address)
     {
         var digits = address[(address.LastIndexOf(':') + 1)..];
@@ -491,6 +629,17 @@ internal static partial class MarkupFold
     // Ghidra prints an address in four digits at least.
     [GeneratedRegex("^thunk_FUN_(?:.+_)?[0-9a-fA-F]{4,}$")]
     private static partial Regex DefaultThunkName();
+}
+
+/// <summary>The bytes data takes, or would take, in one address space.</summary>
+internal readonly record struct Extent(string Space, ulong Start, ulong Length)
+{
+    /// <summary>The bytes from an address, as a line or the program's print gives it, one at least.</summary>
+    public static Extent Of(string address, long length) =>
+        new(MarkupFold.SpaceOf(address), MarkupFold.Offset(address), (ulong)Math.Max(length, 1));
+
+    public bool Meets(Extent other) =>
+        Space == other.Space && (Start <= other.Start ? other.Start - Start < Length : Start - other.Start < other.Length);
 }
 
 /// <summary>Where a place stands against what the journal wants there.</summary>

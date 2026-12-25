@@ -42,6 +42,11 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Source(string source, params string[] types) =>
         $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":null,"fields":null,"size":null,"source":"{{source}}","types":[{{string.Join(",", types.Select(Quoted))}}],"old":null,"new":"n"}""";
 
+    private static string Mark(string kind) => $$"""{"v":2,"ts":"t","kind":"{{kind}}","actor":"agent"}""";
+
+    private static string Replayed(bool completed) =>
+        $$"""{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":{{(completed ? "true" : "false")}},"applied":1}""";
+
     private static string Quoted(string? value) => value is null ? "null" : $"\"{value}\"";
 
     [Fact]
@@ -255,6 +260,121 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(
             [("40", "", false), ("1e", "20", false), ("24", "", false), ("20", "1e 24 40", false), ("40", "", true), ("40", "", false)],
             fold.Edits.Select(edit => (edit.Address, string.Join(' ', edit.ClearedAt!), edit.Repeated)));
+    }
+
+    // Every line of the journal is one of the edits, of the types not superseded, of the scripts or in a count.
+    private static void AssertAccountedFor(JournalFold fold) => Assert.Equal(
+        fold.Entries,
+        fold.Edits.Count + fold.Types.Count(type => !type.Superseded) + fold.Scripts.Count + fold.InOtherForm!.Count
+        + fold.Records + fold.Damaged + fold.Superseded);
+
+    // The program took the lines after the lost one without it, so that is the order they meet what they met live in (D276).
+    [Fact]
+    public async Task A_line_no_save_reached_goes_after_the_lines_taken_without_it()
+    {
+        string[] lost =
+        [
+            Struct("Rec", "int"), Mark("save_attempt"), Mark("save"), SetType("30", "int", 4), Mark("writable_open"), SetType("20", "Rec", 4), Mark("save"),
+        ];
+
+        var fold = await FoldAsync(lost);
+
+        Assert.Equal([0, 5, 3], fold.Steps!);
+        Assert.Equal(0, fold.Superseded);
+        AssertAccountedFor(fold);
+
+        // A second loss: the line it took was taken without the first lost one too, and goes ahead of it.
+        Assert.Equal([0, 5, 7, 3], (await FoldAsync([.. lost, SetType("40", "int", 4), Mark("writable_open")])).Steps!);
+        // A project built again holds none of them, and gets them in the order the last one took them.
+        Assert.Equal([0, 5, 3], (await FoldAsync([.. lost, Mark("import"), Mark("writable_open")])).Steps!);
+        // Nobody knows how a save ended that no line says ended, so what it was sent after counts as held.
+        Assert.Equal(
+            [0, 1, 4],
+            (await FoldAsync(Struct("Rec", "int"), SetType("30", "int", 4), Mark("save_attempt"), Mark("writable_open"), SetType("20", "Rec", 4))).Steps!);
+    }
+
+    // The later line is the journal's last word on those bytes, or on that type: replayed after it, the lost one would take
+    // what the program holds.
+    [Fact]
+    public async Task A_lost_line_whose_bytes_or_type_a_line_taken_without_it_took_is_superseded()
+    {
+        var fold = await FoldAsync(
+            Struct("Rec", "int"),
+            Mark("save"),
+            SetType("20", "int[2]", 8), // the short at 26 is laid on its last bytes
+            SetType("28", "int", 4), // and beside this one
+            SetTypeOver("20", "int[2]", "data", "int[2]", 8), // a repeat of the first, as far
+            Struct("Rec", "short"),
+            Source("struct Rec { int x; }; struct Own { int y; };", "/Rec", "/Own"),
+            Mark("writable_open"),
+            SetType("26", "short", 2),
+            Struct("Rec", "char"));
+
+        Assert.Equal([0, 8, 9, 3, 6], fold.Steps!);
+        Assert.Equal([2, 4], fold.Overtaken!.Select(edit => edit.Line));
+        // The two set_type lines, and the two type lines whose every type the last one states again.
+        Assert.Equal(4, fold.Superseded);
+        AssertAccountedFor(fold);
+        // The source states Own alone, around Rec as the line taken without it left it.
+        Assert.Equal((6, "/Rec", false), fold.Types.Where(type => type.Line == 6).Select(type => (type.Line, Assert.Single(type.StatedWithoutIt!), type.Superseded)).Single());
+
+        // Where the line that reached those bytes is a repeat's first, the repeat lays them itself.
+        var again = await FoldAsync(
+            Struct("Rec", "int"), Mark("save"), SetType("20", "Rec", 8), Struct("Rec", "short"), SetTypeOver("20", "Rec", "data", "Rec", 2),
+            Mark("writable_open"), SetType("24", "int", 4));
+
+        Assert.Equal([0, 6, 3, 4], again.Steps!);
+        Assert.False(again.Edits.Single(edit => edit.Line == 4).Repeated);
+    }
+
+    // A journal with no line lost between lines that were not replays as it always did, a type line's steps in its order,
+    // and so does one whose lost lines a replay brought back: from there on the program held them.
+    [Fact]
+    public async Task Lines_keep_their_order_where_nothing_was_taken_after_the_loss_and_where_a_completed_replay_brought_them_back()
+    {
+        string[] taken = [Struct("Rec", "int"), SetType("20", "Rec", 4), SetType("20", "int[2]", 8), SetType("24", "short", 2), Struct("Rec", "short")];
+
+        Assert.Equal([0, 1, 2, 3, 4], (await FoldAsync(taken)).Steps!);
+        foreach (var end in new[] { new[] { Mark("writable_open") }, [Mark("save"), Mark("import"), Mark("writable_open")], [Mark("import"), Mark("writable_open")] })
+        {
+            var fold = await FoldAsync([.. taken, .. end]);
+            Assert.Equal([0, 1, 2, 3, 4], fold.Steps!);
+            Assert.Empty(fold.Overtaken!);
+        }
+
+        string[] lost = [Struct("Rec", "int"), Mark("save"), SetType("30", "int", 4), Mark("writable_open"), SetType("20", "Rec", 4)];
+        var back = await FoldAsync([.. lost, Replayed(completed: true), SetType("30", "short", 2)]);
+
+        Assert.Equal([0, 4, 2, 6], back.Steps!);
+        Assert.Equal(0, back.Superseded);
+        // A pass cut off may have left it out, so the short was taken without it for all the journal says.
+        Assert.Equal([0, 4, 6], (await FoldAsync([.. lost, Replayed(completed: false), SetType("30", "short", 2)])).Steps!);
+        // What a replay brought back is as unsaved as any edit.
+        Assert.Equal([0, 7, 4, 2], (await FoldAsync([.. lost, Replayed(completed: true), Mark("writable_open"), SetType("40", "int", 4)])).Steps!);
+    }
+
+    // A line the pass left is still not in the program, so what a session takes from there on is taken without it: read as brought
+    // back, the line stood ahead of a short typed since, and every pass laid both again (D276).
+    [Fact]
+    public async Task Lines_a_completed_replay_left_stay_behind_the_lines_taken_since()
+    {
+        string[] lost =
+        [
+            Struct("Rec", "int"), Mark("save"), SetType("20", "Rec", 4), SetType("40", "int", 4), Mark("writable_open"), SetType("30", "int", 4),
+        ];
+        const string LeftTheFirst = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":1,"left":[2]}""";
+
+        var fold = await FoldAsync([.. lost, LeftTheFirst, SetType("50", "short", 2)]);
+
+        Assert.Equal([0, 5, 3, 7, 2], fold.Steps!);
+        Assert.Equal(4, fold.HeldSteps);
+        Assert.DoesNotContain("50", fold.Edits.Single(edit => edit.Line == 2).ClearedAt!);
+        AssertAccountedFor(fold);
+        // A later pass that lays it brings it back, behind what was taken without it.
+        Assert.Equal([0, 5, 3, 7, 2], (await FoldAsync([.. lost, LeftTheFirst, SetType("50", "short", 2), Replayed(completed: true)])).Steps!);
+        Assert.Equal(5, (await FoldAsync([.. lost, LeftTheFirst, SetType("50", "short", 2), Replayed(completed: true)])).HeldSteps);
+        // One laid on its bytes since is the journal's last word there.
+        Assert.Equal([0, 5, 3, 7], (await FoldAsync([.. lost, LeftTheFirst, SetType("20", "short", 2)])).Steps!);
     }
 
     // Data a type took that started elsewhere is gone, and the line says where: the places its old names, the first eight,

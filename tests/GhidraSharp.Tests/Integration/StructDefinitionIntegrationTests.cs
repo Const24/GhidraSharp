@@ -241,6 +241,405 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Empty(Bucket(await bench.ReplayAsync(), "applied"));
     }
 
+    // The struct stands in the way of the second lost line only until the first, by its own line's word, takes it, or in the
+    // way of the first until the second does: taken for data the pass leaves, one of the two lines stayed out, counted
+    // existing, and in the second journal no pass settled (D276).
+    [Theory]
+    [InlineData("R12 T0 [I4] [I8] IB", "20a4 int of 4, 20a8 int of 4, 20b4 int of 4", "applied set_type 2; existing define_struct 1, set_type 2; row applied set_type at 20a4: value_replaced", "Rec at 20a0")]
+    [InlineData("R8 T0 [I8] [I4] R12", "20a4 int of 4, 20a8 int of 4", "applied set_type 2; existing define_struct 1, set_type 1; row applied set_type at 20a8: value_replaced", "Rec at 20a0")]
+    // The line that had taken the struct is superseded since, by a short on its own first bytes.
+    [InlineData("R12 T0 [209c=int[2]] [20a8=int] 209c=short", "20a8 int of 4", "applied set_type 1; existing define_struct 1, set_type 2; row applied set_type at 20a8: value_replaced", "Rec at 20a0")]
+    // Stated again since and shorter, the struct is no more in the way than it was.
+    [InlineData("R12 T0 [209c=int[2]] [I4] 209c=short R8", "20a4 int of 4", "applied set_type 1; existing define_struct 1, set_type 2; row applied set_type at 20a4: value_replaced", "Rec at 20a0")]
+    public async Task Lines_lost_together_come_back_in_one_pass_where_one_of_them_takes_what_stands_in_the_others_way(string sequence, string stands, string pass, string replaced)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, sequence);
+
+        Assert.Equal((pass, pass), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet)));
+        Assert.Equal(replaced, ((ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(replayed.Wet, "rows")!))).Current);
+        Assert.Equal(stands, string.Join(", ", replayed.After.Where(place => place.Value != "nothing").Select(place => $"{place.Key} {place.Value}")));
+        Assert.Empty(Bucket(replayed.SecondDry, "applied"));
+    }
+
+    // No line is lost here but with the project, and the one line typed before the replay puts every other behind it. What
+    // analysis lays at each import stands in their way only until the struct takes it, as it did live; taken for data the pass
+    // leaves, the last line stayed out of the first pass (D276).
+    [Fact]
+    public async Task A_project_imported_again_and_typed_on_before_the_replay_comes_back_whole_in_one_pass()
+    {
+        string[] typed = [TableAt, "0x20a4", NextToTable];
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        // By the client alone, as analysis lays data: no line of the journal is the pointers'.
+        async Task AnalyzedAsync()
+        {
+            foreach (var at in typed)
+            {
+                await bench.WithClientAsync(client => client.ApplyDataTypeAsync(at, "pointer", Ct));
+            }
+        }
+        await AnalyzedAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b"), new(8, "int", "c")]);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await SetTypeAsync(bench, TableAt, "int");
+        await SetTypeAsync(bench, "0x20a4", "int[2]");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await AnalyzedAsync();
+        await SetTypeAsync(bench, "0x20c0", "int");
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        const string Whole = "applied define_struct 1, set_type 3; existing set_type 1; row applied set_type at 20a0: value_replaced";
+        Assert.Equal((Whole, Whole), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal("pointer, pointer at 20a4, pointer at 20a8", ((ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(wet, "rows")!))).Current);
+        Assert.Equal(["int of 4", "int[2] of 8"], await bench.WithClientAsync(async client =>
+        {
+            var standing = new List<string>();
+            foreach (var at in typed[..2])
+            {
+                var data = await client.GetDataAtAsync(at, Ct);
+                standing.Add($"{data.DataType} of {data.Length}");
+            }
+            return standing;
+        }));
+        Assert.Equal("existing define_struct 1, set_type 4", ToolReply.Replayed(await bench.ReplayAsync()));
+    }
+
+    // The replay among the calls leaves the lost line, as Rec has grown over an int since, and Rec then shrinks again: the line's
+    // bytes are bare, so the next pass lays it, and the one after it finds nothing to do. Nothing says that a program lacks a line
+    // whose place is free (D276).
+    [Theory]
+    [InlineData("R8 [T0] R12 I8 replay R8", "applied set_type 1; existing define_struct 1, set_type 1", "20a0 Rec of 8, 20a8 int of 4")]
+    [InlineData("R4 I4 IB TC [T0] R12 replay R4", "applied set_type 1; existing define_struct 1, set_type 3", "20a0 Rec of 4, 20a4 int of 4, 20ac Rec of 4, 20b4 int of 4")]
+    [InlineData("R8 TD [Y0] R12 I8 replay R8", "applied set_type 1; existing define_struct 2, set_type 1", "20a0 RecT of 8, 20a8 int of 4")] // Rec through a typedef of it
+    public async Task A_line_a_pass_left_is_laid_by_a_later_one_once_nothing_stands_in_its_bytes(string sequence, string pass, string stands)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, sequence);
+
+        Assert.Equal((pass, pass), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet)));
+        Assert.Equal(stands, string.Join(", ", replayed.After.Where(place => place.Value != "nothing").Select(place => $"{place.Key} {place.Value}")));
+        Assert.Empty(Bucket(replayed.SecondDry, "applied"));
+    }
+
+    // The line behind would take the int the first grew over, and is left itself for the int laid since, so the first is judged
+    // alone in a second play and left too (D276).
+    [Fact]
+    public async Task A_line_a_pass_left_is_left_by_the_next_with_nothing_written()
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, "R4 Q4 I4 [T0] [W] I8 R8 Q8");
+
+        const string Settled = "existing define_struct 2, set_type 4";
+        Assert.Equal((Settled, Settled, Settled), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet), ToolReply.Replayed(replayed.SecondDry)));
+        Assert.Equal(replayed.Before, replayed.After);
+    }
+
+    // Rec holds Own by value, and a project imported again has no Own until the pass makes it, so nothing says then how long
+    // the grown Rec is that the lost line lays after it: the engine is asked at the line's turn, dry as wet, and what the later
+    // line laid stays (D276).
+    [Fact]
+    public async Task A_lost_line_of_a_type_the_program_cannot_size_yet_is_asked_at_its_turn_and_takes_no_later_lines_data()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Own", [new(0, "int", "x")]);
+        await DefineAsync(bench, "Rec", [new(0, "Own", "a"), new(4, "int", "b")]);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "Own", "a"), new(4, "int", "b"), new(8, "int", "c")], replace: true);
+        await SetTypeAsync(bench, NextToTable, "int");
+        await bench.RebuildAsync();
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        const string Said = "applied define_struct 2, set_type 1; existing set_type 1";
+        Assert.Equal((Said, Said), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal("0x20a0: undefined of 1\n0x20a8: int of 4\n0x20b0: undefined of 1", await StandingAsync(bench, []));
+        Assert.Equal("existing define_struct 2, set_type 2", ToolReply.Replayed(await bench.ReplayAsync()));
+    }
+
+    // Two sessions lost one after the other: the pass makes the struct that holds Rec ahead of the line that makes Rec longer,
+    // which Ghidra then refuses, in a dry run as in a wet one, since both make the struct. One with a pointer to Rec stops
+    // nothing (D281).
+    [Theory]
+    [InlineData(null, true)] // Outer by its fields
+    [InlineData("struct Outer { Rec r; int e; };", true)]
+    [InlineData("typedef struct { Rec r[2]; } Outer;", true)]
+    [InlineData("struct Outer { Rec *r; int e; };", false)]
+    public async Task A_type_line_behind_a_struct_the_pass_makes_to_hold_its_type_is_refused_dry_as_wet(string? source, bool refused)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        async Task LoseAsync()
+        {
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        await DefineAsync(bench, "Rec", [new(0, "int", "a")]);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true);
+        await LoseAsync();
+        await SetTypeAsync(bench, TableAt, "int");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await (source is null ? DefineAsync(bench, "Outer", [new(0, "Rec", "r"), new(4, "int", "e")]) : DefineAsync(bench, cSource: source));
+        await LoseAsync();
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        var said = refused
+            ? "applied define_struct 1; existing set_type 1; failed define_struct 1; row failed define_struct at : holder_not_stated"
+            : "applied define_struct 2; existing set_type 1; row applied define_struct at : value_replaced";
+        Assert.Equal((said, said), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+    }
+
+    // As above, and a layout no line explains stands on the project imported again: the first line of Rec replaces it, the last,
+    // which tells it, is refused, and the refusal's row names it (D277).
+    [Fact]
+    public async Task A_refused_type_line_names_the_layout_a_line_ahead_of_it_replaced()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a")]);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")], replace: true);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Outer", [new(0, "Rec", "r"), new(4, "int", "e")]);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(client => client.DefineTypesFromSourceAsync("struct Rec { char q; };", replace: false, checkOnly: false, [], Ct));
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        const string Refused = "applied define_struct 1; failed define_struct 1; row failed define_struct at : holder_not_stated";
+        Assert.Equal((Refused, Refused), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.All([dry, wet], report => Assert.Equal(
+            "Rec: Structure of 1 bytes: 0 char q", ((ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(report, "rows")!))).Current));
+    }
+
+    // The struct refused its shorter length keeps the longer, so the array laid of it since would reach an earlier line's int:
+    // taken for the shorter, the pass laid the array over the int it had just brought back (D276).
+    [Fact]
+    public async Task A_refused_type_line_changes_no_length_the_lines_behind_it_are_laid_at()
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, "R4 R12 [IB] [R8] [A0] [R12] 20c0=int [H] Q4");
+
+        Assert.Equal((ToolReply.Replayed(replayed.Wet), "int of 4"), (ToolReply.Replayed(replayed.Dry), replayed.After["20b4"]));
+        Assert.Empty(Bucket(replayed.SecondDry, "applied"));
+    }
+
+    // One address under two bases is two places of the image. The line of the first base was superseded by the int taken since
+    // at an address inside its bytes, and the report said nothing of it (D276).
+    [Fact]
+    public async Task A_line_written_under_another_base_keeps_its_row_beside_a_line_at_an_address_inside_its_bytes()
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        await DefineAsync(bench, "Rec", [new(0, "int", "a"), new(4, "int", "b")]);
+        await SetTypeAsync(bench, TableAt, "Rec");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await bench.RebuildAsync();
+        // The first import's line made to give another base, as of an image placed elsewhere then.
+        var file = bench.Journal.PathFor(bench.Sha);
+        var lines = await File.ReadAllLinesAsync(file, Ct);
+        var import = Array.FindIndex(lines, line => line.Contains("\"kind\":\"import\"", StringComparison.Ordinal));
+        lines[import] = lines[import].Replace("\"base\":\"2000\"", "\"base\":\"1000\"", StringComparison.Ordinal);
+        Assert.Contains("\"base\":\"1000\"", lines[import], StringComparison.Ordinal);
+        await File.WriteAllLinesAsync(file, lines, Ct);
+        await SetTypeAsync(bench, "0x20a4", "int");
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        const string Said = "applied define_struct 1; existing set_type 1; failed set_type 1; row failed set_type at 20a0: other_base";
+        Assert.Equal((Said, Said), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+    }
+
+    private static string Standing(Dictionary<string, string> places) =>
+        string.Join(", ", places.Where(place => place.Value != "nothing").Select(place => $"{place.Key} {place.Value}"));
+
+    // A lost line lays data of a type that reaches Rec, and Rec, or the struct the typedef names, has another length or alignment
+    // since. Each was wrong where the length or the holder was worked out in the client, from a check of the line or the words of
+    // C source: at the first an int typed since went with no row, and at others a line said applied dry was refused wet (D276).
+    [Theory]
+    // By value, by its fields: two sessions lost, one with a project built again, and that with every later line saved.
+    [InlineData("R8 save Hold{0=Rec} 20a0=Hold loss R12 loss I8", "applied define_struct 2; existing set_type 2; row applied define_struct at : value_replaced", "20a8 int of 4")]
+    [InlineData("R8 Hold{0=Rec} 20a0=Hold save import R12 loss I8", "applied define_struct 2; existing set_type 2", "20a8 int of 4")]
+    [InlineData("R8 save Hold{0=Rec} 20a0=Hold loss R12 save import I8", "applied define_struct 2; existing set_type 2", "20a8 int of 4")]
+    // By value in C source, in a union, and as an array.
+    [InlineData("R8 save struct~Hold{struct~Rec~r;int~y;}; 20a0=Hold loss R12 loss 20ac=int", "applied define_struct 2; existing set_type 2; row applied define_struct at : value_replaced", "20ac int of 4")]
+    [InlineData("R8 save union~U{struct~Rec~r;int~y;}; 20a0=U loss R12 loss I8", "applied define_struct 2; existing set_type 2; row applied define_struct at : value_replaced", "20a8 int of 4")]
+    [InlineData("R8 save Hold{0=Rec[2]} 20a0=Hold loss R12 loss 20b0=int", "applied define_struct 2; existing set_type 2; row applied define_struct at : value_replaced", "20b0 int of 4")]
+    // A typedef with a body, its tag stated again alone.
+    [InlineData("typedef~struct~Tag{int~a;int~b;}Name; save 20a0=Name loss struct~Tag{int~a;int~b;int~c;}; I8", "existing define_struct 2, set_type 2", "20a8 int of 4")]
+    // A line Ghidra refuses for the struct the pass made ahead of it: a change of alignment alone, a comment for the blank, a
+    // typedef of an array, and the typedef with a body as a member.
+    [InlineData("struct~Rec{int~a;int~b;}; save struct~Rec{short~a;short~b;short~c;short~d;}; loss struct~Hold{struct~Rec~r;int~y;}; loss", "applied define_struct 1; failed define_struct 1; row failed define_struct at : holder_not_stated", "")]
+    [InlineData("R8 save R12 loss struct~Hold{struct~Rec/*x*/r;}; loss", "applied define_struct 1; failed define_struct 1; row failed define_struct at : holder_not_stated", "")]
+    [InlineData("R8 typedef~struct~Rec~Pair[2]; save R12 loss struct~Hold{Pair~p;}; loss", "applied define_struct 1; existing define_struct 1; failed define_struct 1; row failed define_struct at : holder_not_stated", "")]
+    [InlineData("typedef~struct~Tag{int~a;int~b;}Name; save struct~Tag{int~a;int~b;int~c;}; loss struct~Hold{Name~n;}; loss", "applied define_struct 1; existing define_struct 1; failed define_struct 1; row failed define_struct at : holder_not_stated", "")]
+    // The parameter of a function pointer is no member, so Rec grows and the layout it had is told.
+    [InlineData("R8 save T0 loss R12 loss struct~Hold{void~(*f)(struct~Rec~r,int~n);}; loss I8", "applied define_struct 2; existing set_type 2; row applied define_struct at : value_replaced", "20a8 int of 4")]
+    [InlineData("R8 save R12 loss struct~Hold{void~(*f)(struct~Rec~r,int~n);}; loss", "applied define_struct 2; row applied define_struct at : value_replaced", "")]
+    // The other way round: the lost data comes back longer than its line knew it, as what it is made of has grown since, and the
+    // line lost behind it would take it. By value, in a union, through a typedef, as an array and in C source.
+    [InlineData("R8 save Hold{0=Rec} 20a0=Hold I8 loss R12", "applied define_struct 1, set_type 1; existing define_struct 1, set_type 1", "20a0 Hold of 12")]
+    [InlineData("R8 save union~U{struct~Rec~r;int~y;}; 20a0=U I8 loss R12", "applied define_struct 1, set_type 1; existing define_struct 1, set_type 1", "20a0 U of 12")]
+    [InlineData("R8 save typedef~struct~Rec~RecT; 20a0=RecT I8 loss R12", "applied define_struct 1, set_type 1; existing define_struct 1, set_type 1", "20a0 RecT of 12")]
+    [InlineData("R8 save 20a0=Rec[2] 20b0=int loss R12", "applied set_type 1; existing define_struct 1, set_type 1", "20a0 Rec[2] of 24")]
+    [InlineData("R8 save struct~Hold{struct~Rec~r;int~y;}; 20a0=Hold 20ac=int loss R12", "applied define_struct 1, set_type 1; existing define_struct 1, set_type 1", "20a0 Hold of 16")]
+    // A typedef in a comment, and one the last line of its name states: the type is shorter than the int is far, so it is laid.
+    [InlineData("R8 /*typedef~struct~Rec~Small;*/struct~Small{short~a;}; save 20a0=Small loss R12 20a4=int", "applied set_type 1; existing define_struct 2, set_type 1", "20a0 Small of 2, 20a4 int of 4")]
+    [InlineData("R8 Q4 typedef~struct~Rec~A; typedef~struct~Two~A; save 20a0=A loss R12 I8", "applied set_type 1; existing define_struct 3, set_type 1", "20a0 A of 4, 20a8 int of 4")]
+    public async Task A_type_reached_through_another_takes_no_later_lines_data(string sequence, string pass, string stands)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, sequence);
+
+        Assert.True(!replayed.Broken().Any(), $"{string.Join("; ", replayed.Broken())}{Environment.NewLine}{replayed}");
+        Assert.Equal((pass, pass), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet)));
+        Assert.Equal(stands, Standing(replayed.After));
+    }
+
+    // The int was typed by a session that never saw the lost struct data, and saved: it is the later word on its bytes. Laid over
+    // it with a row to say so, the struct would break no other rule of a replay (D276).
+    [Fact]
+    public async Task What_a_later_session_laid_stays_where_a_lost_line_would_take_it()
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, "R8 save T0 loss R12 I8");
+
+        const string Left = "existing define_struct 1, set_type 2";
+        Assert.Equal((Left, Left, Left), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet), ToolReply.Replayed(replayed.SecondDry)));
+        Assert.Equal("20a8 int of 4", Standing(replayed.After));
+        Assert.Equal(
+            [Array.FindIndex([.. await bench.Journal.ReadAsync(bench.Sha, Ct)], line => line.Kind == MarkupEntry.SetTypeKind)],
+            (await bench.Journal.ReadAsync(bench.Sha, Ct)).Single(line => line.Kind == MarkupEntry.ReplayKind).DetailLines("left"));
+    }
+
+    // The replay among the calls left the struct for the int. What a session then does with those bytes it does without the
+    // struct, so the next pass asks again behind it: left for a short typed over the int, and laid where the int was cleared. Read
+    // as brought back, the struct stood ahead of the later line, and every pass wrote both again (D276).
+    [Theory]
+    [InlineData("S8", "existing define_struct 1, set_type 3", "20a8 short of 2")]
+    [InlineData("X8", "applied set_type 1; existing define_struct 1, set_type 2", "20a0 Rec of 12")]
+    [InlineData("C8", "applied set_type 1; existing define_struct 1, set_type 2", "20a0 Rec of 12")]
+    public async Task A_line_a_completed_replay_left_is_asked_again_behind_what_was_taken_since(string since, string pass, string stands)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, $"R8 save T0 loss R12 I8 replay {since}");
+
+        Assert.Equal((pass, pass), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet)));
+        Assert.Equal(stands, Standing(replayed.After));
+        Assert.Equal("existing define_struct 1, set_type 3", ToolReply.Replayed(replayed.SecondDry));
+        Assert.Equal(ToolReply.Replayed(replayed.SecondDry), ToolReply.Replayed(await bench.ReplayAsync()));
+    }
+
+    // The replay itself, for what the tool does not say: how often the pass was played, and with fewer plays than it has.
+    private static async Task<MarkupReplay> PlayedAsync(PlacedBench bench, bool dryRun, int playsLookingAhead = 8)
+    {
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var history = await MarkupReplay.ResolvedAsync(lease.Session, await bench.Journal.ReadAsync(bench.Sha, Ct), Ct);
+        var replay = await MarkupReplay.RunAsync(lease.Session, bench.Journal, MarkupFold.Of(history), dryRun, keepJournal: true, Ct, Ct, playsLookingAhead);
+        if (!dryRun)
+        {
+            // As the tool does behind a wet pass: the next one reads there what came back and what was left.
+            await bench.Journal.AppendReplayAsync(bench.Sha, "journal", "report", "keep_journal", completed: true, applied: 0, conflicts: 0, replay.Left);
+        }
+        return replay;
+    }
+
+    private static object ReportOf(MarkupReplay replay) => replay.Report("journal", "2000", "keep_journal", null, 0, 100).Reply;
+
+    // The struct is laid over the int since the line behind it says it takes the int. Where that line is left for the int typed
+    // since, or names a type nobody has any more, the struct was laid for nothing and the int is gone: the pass is taken back and
+    // played again with the struct judged alone. Where the line behind is a clear, the struct did what it was there to do (D276).
+    [Theory]
+    [InlineData("R4 Q4 I4 [T0] [W] I8 R8 Q8", 2, "existing define_struct 2, set_type 4", "20a4 int of 4, 20a8 int of 4")]
+    [InlineData("R8 I8 save Ghost T0 20a8=Ghost loss R12", 2, "existing define_struct 1, set_type 2; failed set_type 1; row failed set_type at 20a8: unresolved_type", "20a8 int of 4")]
+    [InlineData("I8 [R8] [T0] [X8] IB R12", 1, "applied set_type 1; existing define_struct 1, set_type 3; row applied set_type at 20a0: value_replaced", "20a0 Rec of 12, 20b4 int of 4")]
+    public async Task A_pass_is_played_again_where_the_line_behind_a_moved_one_lays_nothing(string sequence, int plays, string pass, string stands)
+    {
+        await using var bench = Bench();
+        await LostLineReplay.TakeAsync(bench, sequence, replayed: false);
+
+        var dry = await PlayedAsync(bench, dryRun: true);
+        var wet = await PlayedAsync(bench, dryRun: false);
+
+        Assert.Equal((plays, plays), (dry.Plays, wet.Plays));
+        Assert.Equal((pass, pass), (ToolReply.Replayed(ReportOf(dry)), ToolReply.Replayed(ReportOf(wet))));
+        Assert.Equal(stands, Standing(await LostLineReplay.StandingAsync(bench)));
+    }
+
+    // With no play left to take the struct on trust it is left for the int, and the clear behind it then takes the int: whether
+    // the struct can be laid was not settled, the row says, and the next pass finds its bytes bare and lays it (D276).
+    [Fact]
+    public async Task A_line_no_play_is_left_to_settle_has_a_row_that_says_so_and_a_later_pass_lays_it()
+    {
+        await using var bench = Bench();
+        await LostLineReplay.TakeAsync(bench, "I8 [R8] [T0] [X8] IB R12", replayed: false);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            var unsettled = await PlayedAsync(bench, dryRun, playsLookingAhead: 0);
+
+            var report = ReportOf(unsettled);
+            Assert.Equal(
+                "applied set_type 1; existing define_struct 1, set_type 3; row existing set_type at 20a0: order_unsettled; row applied set_type at 20a8: value_replaced",
+                ToolReply.Replayed(report));
+            var row = (ReplayRow)ToolReply.Rows(ToolReply.Field(report, "rows")!)[0];
+            Assert.Equal(("int at 20a8", "Rec", null), (row.Current, row.Wanted, row.Kept));
+            Assert.Contains("1 lines are left because each can be laid only if a line behind it is", (string)ToolReply.Field(report, "note")!, StringComparison.Ordinal);
+            Assert.Contains("a later pass may lay it", (string)ToolReply.Field(report, "note")!, StringComparison.Ordinal);
+            Assert.Single(unsettled.Left);
+        }
+        Assert.Equal("20b4 int of 4", Standing(await LostLineReplay.StandingAsync(bench)));
+
+        Assert.Equal("applied set_type 1; existing define_struct 1, set_type 3", ToolReply.Replayed(await bench.ReplayAsync()));
+        Assert.Equal("20a0 Rec of 12, 20b4 int of 4", Standing(await LostLineReplay.StandingAsync(bench)));
+    }
+
+    // Ghidra refuses Rec's longer length at every pass, as a struct made since holds it, and the lines behind that one were laid
+    // again each time and counted applied, on a program that held them, which then said it had unsaved changes (D276).
+    [Fact]
+    public async Task A_pass_that_ends_as_it_began_writes_nothing_and_counts_what_it_laid_existing()
+    {
+        await using var bench = Bench();
+        await LostLineReplay.TakeAsync(bench, "R8 save R12 T0 I4 loss Hold{0=Rec} loss IB", replayed: false);
+        const string Refused = "failed define_struct 1; row failed define_struct at : holder_not_stated";
+
+        Assert.Equal($"applied define_struct 1, set_type 2; existing set_type 1; {Refused}", ToolReply.Replayed(await bench.ReplayAsync()));
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        var before = await LostLineReplay.StandingAsync(bench);
+
+        foreach (var dryRun in new[] { true, false, false })
+        {
+            var again = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, ct: Ct);
+            Assert.Equal($"existing define_struct 1, set_type 3; {Refused}", ToolReply.Replayed(again));
+        }
+        Assert.Equal(before, await LostLineReplay.StandingAsync(bench));
+        Assert.Equal(false, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+        // A completed pass all the same, with nothing written: an open counts the journal's edits as in the project.
+        Assert.Equal(3, (await bench.Journal.ReadAsync(bench.Sha, Ct)).Count(line => line.Kind == MarkupEntry.ReplayKind && line.DetailFlag("completed") == true));
+    }
+
     // Beside data no line explains: the journal's own value that the conflict's line takes with it stands in that row, and
     // where the program keeps its value the line behind takes it and has a row of its own. A line a completed pass did not lay
     // and a later line repeats: the repeat lays nothing, so the value it stands for goes with the first. A type line of two
@@ -537,6 +936,28 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Empty(Bucket(second, "failed"));
         Assert.Empty(Bucket(second, "applied"));
         Assert.Equal(live, await PlacesAsync());
+    }
+
+    // The program took the lines after the lost one without it, and holds what they laid: replayed in the journal's order,
+    // the lost line and what it changes came before them, and the pass took saved data off with nothing failed (D276).
+    [Theory]
+    [InlineData("R8 [R12] T0 I8")]
+    [InlineData("R8 I4 [T0] I4")]
+    [InlineData("[IB] R8 T0 R12 I8")]
+    [InlineData("[IB] R8 T0 I8 R12 H")]
+    // The struct the lost line lays, or the one before its place, has grown since over what the other holds.
+    [InlineData("R8 I8 [T0] R12")]
+    [InlineData("R8 TC [IB] R12")]
+    public async Task Data_a_save_holds_stays_where_a_lost_line_stands_before_it(string sequence)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, sequence);
+
+        TestContext.Current.TestOutputHelper!.WriteLine(replayed.ToString());
+        var others = replayed.Before.Where(place => !replayed.LostAt.Contains(place.Key));
+        Assert.Equal(others, replayed.After.Where(place => !replayed.LostAt.Contains(place.Key)));
+        Assert.Equal(ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet));
     }
 
     // A type no line makes, as one a script made, is the replay's unresolved_type where type lines replay in the journal's

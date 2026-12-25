@@ -1,0 +1,100 @@
+# Journals with lines no save reached, taken by LostLineReplayTests, one a line: calls in the replay sweep's letters, or
+# 20c0=int for a set_type, each lost one in brackets; a line starting with # is a comment. A model of Ghidra's layout, which
+# judges nothing here, picked those of the first two blocks.
+
+# Every journal of up to three calls beside the lost one that the model marked, where the steps replayed in the journal's
+# order: a dry pass counted otherwise than the wet one, or data a line after the lost one had laid was gone.
+R8 [T0] R12 I8
+R8 [T0] R12 S8
+R8 I4 [T0] I4
+R12 I4 [T0] I4
+R12 I8 [T0] I8
+R12 S8 [T0] S8
+I4 R8 [T0] I4
+I4 R12 [T0] I4
+I8 R12 [T0] I8
+S8 R12 [T0] S8
+R8 [R12] T0 I8
+R8 T0 [R12] I8
+R8 [R12] T0 S8
+R8 T0 [R12] S8
+R8 [R12] I8 T0
+R8 [R12] S8 T0
+R8 I8 [A0] I8
+R12 I8 [A0] I8
+I8 R8 [A0] I8
+I8 R12 [A0] I8
+R8 [R12] T0 X8
+I8 Q8 [W] I8
+Q4 [W] Q8 I8
+Q8 I8 [W] I8
+Q4 [Q8] I8 W
+Q4 [Q8] W I8
+Q4 W [Q8] I8
+
+# As many of those it marked clean, drawn with seed 20261224.
+[IB] R8
+I4 [IB] R8
+[IB] R12 I8 I8
+[I8] R8 S8 I4
+I8 [I8] I8 S8
+I4 [S8] S8 S8
+R12 [T0] I4 S8
+R12 [TC] S8 S8
+I8 [R8] I8 S8
+[R12] R8 S8 TC
+[R12] R12 R8 I4
+[R12] I4 R12 TC
+R12 X8 [I8] X8
+I8 [N0] R8
+R12 A0 [N0] A0
+R12 [N0] H A0
+R12 N0 [IB] Q8
+N0 [IB] R12 I8
+[I8] N0 I8 Q8
+R12 Q4 [T0] N0
+Q8 R8 [W] R12
+[R12] R8 Q4 T0
+[R12] I8 Q8 N0
+Q4 [Q8] N0 N0
+[Q8] Q8 I8 R12
+N0 I8 [Q8] R12
+[Q8] N0 Q4 W
+
+# A struct saved at a place, two or three of its fields typed over it and lost with the session, and one or two lines typed
+# elsewhere since, drawn with seed 20261225.
+R12 T0 [20a0=float] [20a4=int] IB Q4
+R8 T0 [20a4=int] [20a0=float] 20c4=float
+R12 T0 [20a0=int] [20a4=float] [20a8=int] 20c4=float IB
+R12 T0 [20a8=short] [20a4=int] [20a0=int] IB 20c0=int
+R12 T0 [20a4=short] [20a8=short] 20c4=float 20c0=int
+R8 T0 [20a0=float] [20a4=float] 20c4=float Q4
+R12 T0 [20a8=float] [20a0=float] Q4
+R12 T0 [20a0=short] [20a8=short] Q4 IB
+R8 T0 [20a0=float] [20a4=int] IB
+R12 T0 [20a8=short] [20a0=int] IB
+R12 T0 [20a4=float] [20a8=int] [20a0=int] Q4 20c4=float
+R12 T0 [20a0=float] [20a4=short] [20a8=int] IB Q4
+R8 T0 [20a0=int] [20a4=int] 20c0=int
+R12 T0 [20a0=short] [20a4=int] [20a8=int] 20c4=float
+R12 T0 [20a8=float] [20a0=short] 20c4=float IB
+R12 T0 [20a4=float] [20a8=float] [20a0=float] 20c0=int
+R8 T0 [20a4=float] [20a0=short] 20c0=int
+R8 T0 [20a0=int] [20a4=float] 20c4=float
+R8 T0 [20a0=float] [20a4=int] 20c4=float IB
+R8 T0 [20a0=float] [20a4=float] 20c0=int
+R12 T0 [20a0=short] [20a4=float] [20a8=float] 20c0=int IB
+R12 T0 [20a0=int] [20a4=float] [20a8=short] 20c0=int Q4
+R12 T0 [20a8=float] [20a0=short] [20a4=float] Q4
+R12 T0 [20a4=short] [20a8=int] [20a0=float] Q4 20c4=float
+
+# The rule's own cases, one each: a short the program refuses until the line ahead of it takes the struct held short before
+# it; a lost type line the engine refuses, as a struct made since holds the type; a line left by one pass, which the next
+# would refuse instead; a line left whose repeat was lost with it; and a line laid because the one behind it takes what stands
+# in its way, and does it for that one.
+R8 T0 I8 [I4] [S8] R12
+R8 R12 [T0] [R8] [A0] [H] IB H
+IB R4 R8 [R12] [I8] [R8] [S8] T0
+R4 I4 [T0] [T0] [R8] [S8] IB R8
+I8 [R8] [T0] [X8] IB R12
+R4 I8 [T0] [S8] [IB] R12 TC

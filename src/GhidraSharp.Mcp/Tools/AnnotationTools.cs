@@ -687,7 +687,9 @@ public sealed partial class AnnotationTools
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
         "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
-        "step of its own in that order, so data stands as it stood when each type changed; in one without, a set_type " +
+        "step of its own in that order, so data stands as it stood when each type changed, but a line no save reached comes " +
+        "after the lines later sessions took without it, is superseded where one of those was laid on its bytes or states " +
+        "its type again, and is left, counted existing, where it would take data that is theirs; in one without, a set_type " +
         "line whose data a later set_type took is superseded. Only lines in this version's own form are replayed: a " +
         "line with no v, as 0.7.0 wrote each of its lines, or with a v other than 2, a line of a kind no tool of this version " +
         "writes, a correction among them, and an edit without a field this version writes on every edit of its kind, as a " +
@@ -740,7 +742,7 @@ public sealed partial class AnnotationTools
         var journalSha = await journal.DigestAsync(s.StoreKey, ct).ConfigureAwait(false);
         var replay = await MarkupReplay.RunAsync(s, journal, fold, dryRun, onConflict == "keep_journal", turn.Closing, ct).ConfigureAwait(false);
         // After the pass is kept: a line above a pass that ended otherwise would say that the journal's edits are back (D282).
-        var lineRefused = !replay.Kept
+        var lineRefused = dryRun || replay.Unrecorded is not null
             ? null
             : await RecordAsync(
                 () => journal.AppendReplayAsync(
@@ -750,7 +752,8 @@ public sealed partial class AnnotationTools
                     onConflict,
                     completed: true,
                     replay.Total(MarkupReplay.Applied),
-                    replay.Total(MarkupReplay.Conflict)),
+                    replay.Total(MarkupReplay.Conflict),
+                    replay.Left),
                 ReplayUnrecorded,
                 "this pass's replay line").ConfigureAwait(false);
         // Answered as a failure, the writes would read as not made, and a caller would act on a program that holds them.
