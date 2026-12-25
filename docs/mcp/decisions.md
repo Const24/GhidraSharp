@@ -8076,7 +8076,9 @@ place, read it as code the journal never recorded, and under `keep_journal` clea
 loss: a pass over the very program the session had left did it, and so did a pass on a project only built again. The `conflict`
 row said that code is cleared and not whose, and the next pass found every line `existing`, with the function cut for good. Where
 the clear had taken code, to decode it again another way, the pass did the same with no row at all, since code at such a clear's
-place read as its own past whoever had made it.
+place read as its own past whoever had made it. So it did one call further on: a routine cleared with its code, and decoded again
+by the definition of a function that calls it, lost its first instruction, seen on the program the session left, saved and not, on
+one built again, and where the clear was saved and the caller lost.
 
 - **A clear whose call took no code takes none in a replay.** `clear_data` refuses an instruction unless `includeInstructions` is
   true, and its line says what its bytes held. Any code such a line meets stays, and the line is `existing`, with no write and no
@@ -8084,6 +8086,10 @@ place read as its own past whoever had made it.
 - **A clear that took code leaves the code of a function whose `define_function` line stands below its own.** The engine says which
   function holds the code, and the journal where that function's line stands. Code that analysis decoded again, and that of a
   function whose line stands above, it takes as it did (D187).
+- **It leaves the code that such a function calls.** A definition decodes what the function calls and makes no function of it.
+  Where no function of the journal holds the code at the clear's place, the engine is asked for the references to that place, and a
+  direct call from a function whose line stands below the clear's, and which was made with the clear in the program (D287), says
+  that the code was decoded since. A computed call does not count: its reference is analysis's, and a definition does not follow it.
 - **In a journal with no type line a clear's line stands for the earlier lines of its place.** A type laid over an instruction and
   cleared leaves the place bare, and read by the last line alone the code analysis decodes there again would stand with no word of
   it. Where an earlier line of the place says that it took code, the clear meets that code as the `conflict` it was, with its row,
@@ -8092,8 +8098,11 @@ place read as its own past whoever had made it.
   program holds too (D214).
 - Rejected: a clear that took data leaving only the code of a function a later line made. It would still take a routine that a
   later definition decoded and made no function of, which no line names.
-- **Known limit: a clear that took code still takes what a later definition decoded and no line's function holds,** as a routine the
-  new function calls. The journal does not say who decoded it, and it reads as analysis's own.
+- Rejected: a clear taken for done because the journal says that the program holds it. It would keep code that analysis or a script
+  decoded since as well, which no test has seen lost, and it rests on the journal's account where the program cannot confirm it: a
+  save whose end no line tells, a copy of the program, an import no line records, a `replay` line of an earlier candidate.
+- **Known limit: a clear that took code still takes what was decoded since in another way:** a routine two calls deep that no
+  function holds, one reached by a computed call, and code that analysis or a script decoded again. It reads as analysis's own.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing
@@ -8119,7 +8128,9 @@ made ahead of it.
 - **A function's line goes just behind the last `set_type` line above it whose place they meet at.** The rest go first, as before.
 - **The engine shows such a meeting, and the pass is rolled back and played again** with the function there. It is shown where the
   engine refuses the function for data or code in its way, where it cuts the function short there, and where a type would take the
-  code of a function this pass made whose line stands below the type's. All that one play shows is taken together, in the loop and
+  code of a function this pass made whose line stands below the type's. It is shown one call further on too, by the references to
+  the place: where a clear takes data that such a function calls directly, which decoding passed over with no word, and where a
+  type would take code that such a function calls and no function holds. All that one play shows is taken together, in the loop and
   inside the bound the pass has for its other plays (D276, D285); past it a line goes as it did, with its outcome and its row.
 - **What stands in a function's way is asked of the engine,** by a decode of the next instruction and of its delay slot and a
   preview of a type over the bytes of each, which write nothing. Data in a slot stops the decoding at the branch, where no data
@@ -8144,9 +8155,10 @@ made ahead of it.
   defined there since is cut short at it with no row.
 - **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut short
   comes back whole where that data was cleared after the function was made.
-- **Known limit: code that a definition decoded and its function does not hold,** as a routine it calls. A type laid there before
-  stays a `conflict` with its row, and takes that code where the journal's value is kept. Where a save holds data there that a clear
-  took since, the routine is not decoded again, with no row: a call whose code does not decode is no stop of the function's own.
+- **Known limit: what a function reaches past one direct call,** or calls behind the first byte of the data in its way. A type
+  laid over such code before stays a `conflict` with its row, and takes it where the journal's value is kept. Where a save holds
+  data there that a clear took since, the routine is not decoded again, with no row: a call whose code does not decode is no stop
+  of the function's own.
 - **What holds it:** `ReplayIntegrationTests` saves data, clears it, defines a function there and loses the last two. With the data
   at the function's entry or reaching into it, cleared by `clear_data` and by the type `undefined`, the first pass makes the function
   whole in two plays and the next finds every line `existing`, red with the second play out; and so with the data in the body and
