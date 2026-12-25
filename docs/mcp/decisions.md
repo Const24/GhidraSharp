@@ -7724,7 +7724,7 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
 
 ## D281 — a replay's pass is played on the engine, and a dry run is the wet pass rolled back
 
-**Accepted (amends D84 and D214, and D120's "dry or not").** A dry run worked out what a wet pass would do from the program as
+**Accepted (amends D84 and D214, and D120's "dry or not", and ends a known limit of D279).** A dry run worked out what a wet pass would do from the program as
 it stood before the pass, and wrote nothing. But a line lands on what the lines before it left. So a line naming a type the
 replay had yet to make could not be asked about and was counted `applied` unchecked, a `define_function` could still be refused
 when tried, and a `set_type` the wet pass applies could come back `failed`, as the program held a length the lines ahead of it
@@ -7751,6 +7751,10 @@ would have ended.
 - **Every call between the pass's begin and its end goes through the pass's client.** One through the session's client would wait
   for the pass that waits for it. The stand-in engine of the tests refuses a call of no pass while one is open, so that a miss
   fails where it is made.
+- **Of D279's record of what a pass made, the functions made with a stub stay, and what a dry run counted as made goes.** The
+  line of such a function finds it standing and is `applied`, in either pass. The other half told a dry run of a function it had
+  not made, for the name behind it. A label's name in the way at a stub's target has the wet pass's `conflict` row in a dry run
+  too, where that run counted the line `applied`.
 - Rejected: the pass played in the client before the first write, by the sizes each type line states and the types each holds.
   The program is the one holder of its own layout, and a client's copy of it is wrong at some shape: a struct in a struct, a
   typedef with a body, a comment between two words of C source.
@@ -7764,7 +7768,8 @@ would have ended.
   red with the two turned round; a pass whose call fails under it rolled back, with no line and nothing unsaved, red with the
   pass not disposed and with each write counted as it is made; every call of a replay with a line of each kind made in the pass,
   red with one read through the session's client; and a forced close ending a dry replay, which held it off for as long as it ran
-  while it took no write turn.
+  while it took no write turn. `StubFunctionsTests` holds D279's conflict at a stub's target in both passes, and its counts of a
+  chain of stubs, red with the record of what a stub brought left empty.
 
 ## D282 — what a pass displaced is on record before the pass is kept, or the pass is rolled back
 
