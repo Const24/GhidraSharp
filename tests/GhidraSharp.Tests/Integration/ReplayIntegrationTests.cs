@@ -1061,10 +1061,9 @@ public sealed class ReplayIntegrationTests : IEngineGated
     // The definition of a function decodes what it calls and makes no function of it. A replay took the routine for the clear's own
     // past and cut its first instruction with no row, on the program that had lost nothing too; and made the function ahead of a
     // clear whose data stood where it calls, which left the routine undecoded with no row. A clear over a range has a line for each
-    // instruction, and data in two items one for each, the second here from a delay slot on, and the call names the first alone; data
-    // in the caller's own body is shown in the one play with it. A routine that was a function before the
-    // clear is decoded again as well, by a jump as by a call; and a clear lost before the function was made says nothing of what that
-    // decoded (D286, D287).
+    // instruction, and data in two items one for each, the second from a delay slot on, and the call names the first alone. A routine
+    // that was a function before the clear is decoded again as well, by a jump as by a call; and a clear lost before the function was
+    // made says nothing of what that decoded (D286, D287).
     [Theory]
     [InlineData("carried", "existing define_function 1, set_type 1", 1)]
     [InlineData("carried, saved", "existing define_function 1, set_type 1", 1)]
@@ -1087,7 +1086,6 @@ public sealed class ReplayIntegrationTests : IEngineGated
     [InlineData("whole, the caller lost", "applied define_function 1; existing set_type 4", 1)]
     [InlineData("data, whole, the caller and its clear lost", "applied define_function 1, set_type 2; row applied set_type at 2040: value_replaced; row applied set_type at 2044: value_replaced", 2)]
     [InlineData("data, whole, rebuilt, a type line", "applied define_function 1, define_struct 1, set_type 4", 2)]
-    [InlineData("data, in the caller too, the caller and its clear lost", "applied define_function 1, set_type 2; row applied set_type at 2040: value_replaced; row applied set_type at 2024: value_replaced", 2)]
     [InlineData("a function, carried, saved", "existing define_function 2, set_type 1", 1)]
     [InlineData("a function, whole, rebuilt", "applied define_function 2; existing set_type 4", 1)]
     [InlineData("a function, whole, carried, saved, a type line", "existing define_function 2, define_struct 1, set_type 4", 1)]
@@ -1108,10 +1106,6 @@ public sealed class ReplayIntegrationTests : IEngineGated
             {
                 await AnnotationTools.SetType(sessions, journal, id, "2044", "int", Ct);
             }
-            if (Is("in the caller too"))
-            {
-                await AnnotationTools.SetType(sessions, journal, id, "2024", "int", Ct);
-            }
         }
         else if (Is("a function"))
         {
@@ -1128,10 +1122,6 @@ public sealed class ReplayIntegrationTests : IEngineGated
         await (Is("whole")
             ? AnnotationTools.ClearData(sessions, journal, id, start: Routine, end: "204b", includeInstructions: !Is("data"), ct: Ct)
             : AnnotationTools.ClearData(sessions, journal, id, Routine, includeInstructions: !Is("data"), ct: Ct));
-        if (Is("in the caller too"))
-        {
-            await AnnotationTools.ClearData(sessions, journal, id, "2024", ct: Ct);
-        }
         if (Is("the caller lost"))
         {
             await AnnotationTools.SaveProgram(sessions, journal, id, Ct);

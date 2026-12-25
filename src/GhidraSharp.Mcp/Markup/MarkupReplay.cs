@@ -705,9 +705,8 @@ internal sealed partial class MarkupReplay(
     private static bool IsAbove(FoldedEdit step, FoldedEdit function) =>
         step.Line < function.Line && step.ImportBase == function.ImportBase && function.TakenWithout?.Contains(step.Line) != true;
 
-    // Than the step the function goes behind by what the plays before this one showed, and this one so far.
     private bool IsLater(FoldedEdit step, FoldedEdit function) =>
-        new[] { known, _shows }.All(shown => !shown.Behind.TryGetValue(function.Line, out var its) || TurnOf(step.Line) > TurnOf(its));
+        !known.Behind.TryGetValue(function.Line, out var its) || TurnOf(step.Line) > TurnOf(its);
 
     // What stands where a function's flow goes on, by address, in the words LeavesAtItsPlace has: in the bytes of the next instruction
     // and of its delay slot, whose data stops the decoding at the branch. A decode and a preview, which write nothing.
