@@ -15,8 +15,8 @@ public sealed class LostLineReplayTests(LostLineEngine engine) : IClassFixture<L
         [.. File.ReadAllLines(Path.Combine(RepoLayout.Root!, "tests", "GhidraSharp.Tests", "Integration", "LostLineSequences.txt"))
             .Where(line => line.Length > 0 && !line.StartsWith('#'))];
 
-    // Dry says what wet does, row by row; a value a save held stands after the wet pass, or a row names it; and a second dry
-    // pass finds nothing to apply.
+    // Dry says what wet does, row by row; a value a save held stands after the wet pass, or a row names it; data typed since the
+    // loss stands, a row or none, but where a lost line's own word is that it takes it; and a second dry pass finds nothing to apply.
     [Theory]
     [MemberData(nameof(Journals))]
     public async Task A_replay_of_a_journal_with_a_lost_line_says_dry_what_it_does_and_keeps_what_a_save_held(string sequence)
@@ -97,8 +97,14 @@ internal sealed record LostLineReplay(string Sequence)
 
     public required Dictionary<string, string> After { get; init; }
 
+    /// <summary>The set_type lines lost with their session, or with the project.</summary>
+    public required IReadOnlyList<MarkupEntry> Lost { get; init; }
+
     /// <summary>The places the lost calls typed, in the journal's form.</summary>
-    public required IReadOnlySet<string> LostAt { get; init; }
+    public IEnumerable<string> LostAt => Lost.Select(line => line.Address!);
+
+    /// <summary>The places the calls typed that were taken since a loss, and since the last replay among the calls.</summary>
+    public required IReadOnlySet<string> TypedSince { get; init; }
 
     public required object Dry { get; init; }
 
@@ -118,7 +124,9 @@ internal sealed record LostLineReplay(string Sequence)
     {
         await bench.OpenAsync();
         var take = ReplaySweepIntegrationTests.LettersOn(bench);
-        var lostAt = new HashSet<string>(StringComparer.Ordinal);
+        List<MarkupEntry> typed = [], unsaved = [], lost = [];
+        var typedSince = new HashSet<string>(StringComparer.Ordinal);
+        var anyLoss = false;
         var calls = sequence.Split(' ');
         bool IsLost(int at) => at >= 0 && at < calls.Length && calls[at].StartsWith('[');
         for (var i = 0; i < calls.Length; i++)
@@ -133,6 +141,14 @@ internal sealed record LostLineReplay(string Sequence)
                     "loss" => LoseAsync(),
                     _ => bench.RebuildAsync(closed),
                 });
+                if (call == "replay")
+                {
+                    typedSince.Clear();
+                }
+                else if (call == "import")
+                {
+                    Forget(typed);
+                }
                 continue;
             }
             if (call == "Ghost")
@@ -160,9 +176,14 @@ internal sealed record LostLineReplay(string Sequence)
             }
             var edits = await bench.EditLinesAsync();
             Assert.True(edits.Count == lines + 1, $"{sequence}: {call} wrote no line");
-            if (IsLost(i) && edits[^1].Address is { } place)
+            if (edits[^1] is { Kind: MarkupEntry.SetTypeKind, Address: { } place } line)
             {
-                lostAt.Add(place);
+                typed.Add(line);
+                unsaved.Add(line);
+                if (anyLoss)
+                {
+                    typedSince.Add(place);
+                }
             }
             if (IsLost(i) && !IsLost(i + 1))
             {
@@ -183,16 +204,30 @@ internal sealed record LostLineReplay(string Sequence)
         {
             Before = before,
             After = after,
-            LostAt = lostAt,
+            Lost = lost,
+            TypedSince = typedSince,
             Dry = dry,
             Wet = wet,
             SecondDry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct),
         };
 
-        Task SaveAsync() => AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        async Task SaveAsync()
+        {
+            await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+            unsaved.Clear();
+        }
+
+        void Forget(List<MarkupEntry> gone)
+        {
+            lost = [.. lost.Union(gone)];
+            typedSince.ExceptWith(gone.Select(line => line.Address!));
+            unsaved.Clear();
+            anyLoss = true;
+        }
 
         async Task LoseAsync()
         {
+            Forget(unsaved);
             await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
             if (closed is not null)
             {
@@ -210,7 +245,6 @@ internal sealed record LostLineReplay(string Sequence)
                     [.. fields.Split(',').Select(field => new StructFieldEntry(int.Parse(field.Split('=')[0], System.Globalization.CultureInfo.InvariantCulture), field.Split('=')[1]))],
                     replace: true)
                 : DefineAsync(bench, cSource: call.Replace('~', ' '), replace: true);
-
     }
 
     /// <summary>The data at each place the letters type, in the journal's form of an address: its type and length.</summary>
@@ -238,6 +272,10 @@ internal sealed record LostLineReplay(string Sequence)
         {
             yield return $"saved data gone with no row: {at} held {held} and holds {After[at]}";
         }
+        foreach (var at in TypedSince.Where(at => ClaimsAValue(Before[at]) && TypeOf(Before[at]) != TypeOf(After[at]) && !Lost.Any(line => SaysItTakes(line, at))))
+        {
+            yield return $"data typed since the loss gone, which no lost line says it takes: {at} held {Before[at]} and holds {After[at]}";
+        }
         if (((IReadOnlyDictionary<string, int>)ToolReply.Field(SecondDry, "applied")!).Count > 0)
         {
             yield return $"a second pass still finds something to apply: {ToolReply.Replayed(SecondDry)}";
@@ -249,6 +287,13 @@ internal sealed record LostLineReplay(string Sequence)
     private bool IsNamed(string at, string type) => Rows(Wet).Any(row =>
         (row.Address == at && (row.Outcome == "failed" || row.Current?.Split(", ").Contains(type) == true))
         || row.Current?.Split(", ").Contains($"{type} at {at}") == true);
+
+    // Its own place, one its old names, or one the bytes it took reach.
+    private static bool SaysItTakes(MarkupEntry line, string at) =>
+        line.Address == at
+        || MarkupFold.TakenAt(line.Old, line.Address!).Any(taken => taken.Address == at)
+        || (MarkupFold.Offset(at) > MarkupFold.Offset(line.Address!)
+            && MarkupFold.Offset(at) - MarkupFold.Offset(line.Address!) < (ulong)line.DetailCount("length"));
 
     private static bool ClaimsAValue(string standing) => standing != "nothing" && !standing.StartsWith("undefined", StringComparison.Ordinal);
 
