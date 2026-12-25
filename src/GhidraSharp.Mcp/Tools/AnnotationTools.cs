@@ -102,7 +102,10 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
-        return await AnswerDefineFunctionAsync(s, journal, outcome, name, turn.Closing).ConfigureAwait(false);
+        var stubs = outcome.Refusal is null
+            ? await StubTargetsAsync(s.Client, [(outcome.Entry!, outcome.Name!), .. outcome.AlsoMade.Select(also => (also.Entry, also.Name))], turn.Closing).ConfigureAwait(false)
+            : [];
+        return await AnswerDefineFunctionAsync(s, journal, outcome, stubs, name, turn.Closing).ConfigureAwait(false);
     }
 
     /// <summary>The most rows a list of one reply has; the counts are of every pointer.</summary>
@@ -141,10 +144,14 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var made = await s.Client.DefinePointedFunctionsAsync(address, count, turn.Closing).ConfigureAwait(false);
-        return await AnswerPointedFunctionsAsync(s, journal, made).ConfigureAwait(false);
+        var functions = made.Pointers.Where(row => row.Outcome == "created")
+            .SelectMany(row => row.AlsoMade.Select(also => (also.Entry, also.Name)).Prepend((row.Target!, row.Name!)));
+        var stubs = await StubTargetsAsync(s.Client, functions, turn.Closing).ConfigureAwait(false);
+        return await AnswerPointedFunctionsAsync(s, journal, made, stubs).ConfigureAwait(false);
     }
 
-    internal static async Task<object> AnswerPointedFunctionsAsync(ProgramSession s, MarkupJournal journal, PointedFunctions made)
+    internal static async Task<object> AnswerPointedFunctionsAsync(
+        ProgramSession s, MarkupJournal journal, PointedFunctions made, IReadOnlyDictionary<string, string> stubs)
     {
         if (made.Changed)
         {
@@ -156,7 +163,7 @@ public sealed partial class AnnotationTools
         string? refusal = null;
         foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
         {
-            foreach (var (entry, append) in LinesOf(s, journal, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit, row.AlsoMade))
+            foreach (var (entry, append) in LinesOf(s, journal, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit, row.AlsoMade, stubs))
             {
                 try
                 {
@@ -267,7 +274,7 @@ public sealed partial class AnnotationTools
     internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
 
     internal static async Task<object> AnswerDefineFunctionAsync(
-        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, string? given, CancellationToken ct)
+        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, IReadOnlyDictionary<string, string> stubs, string? given, CancellationToken ct)
     {
         string? notice = null;
         var name = outcome.Name;
@@ -276,7 +283,7 @@ public sealed partial class AnnotationTools
             s.NoteEdit();
             notice = AbsorbedByJump(outcome);
             foreach (var (entry, append) in LinesOf(
-                s, journal, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit, outcome.AlsoMade))
+                s, journal, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit, outcome.AlsoMade, stubs))
             {
                 var line = entry == outcome.Entry ? "its line" : $"the line of the function at {entry}";
                 notice = Joined(notice, await RecordAsync(append, EditUnrecorded, line).ConfigureAwait(false));
@@ -330,17 +337,47 @@ public sealed partial class AnnotationTools
             () => journal.AppendRenameAsync(s.StoreKey, made.Entry!, replaced, wanted), EditUnrecorded, "its rename line").ConfigureAwait(false));
     }
 
-    // One line for the function asked for and one for each Ghidra made with it, which names the stub it came with (D279).
+    // One line for the function asked for and one for each Ghidra made with it, which names the stub it came with (D279). A stub's
+    // line names what it jumps to, but an import, which no line makes (D283).
     private static IEnumerable<(string Entry, Func<Task> Append)> LinesOf(
         ProgramSession s, MarkupJournal journal, string entry, string? carvedFrom, string name, bool instructionSetBit,
-        IReadOnlyList<MadeFunction> alsoMade)
+        IReadOnlyList<MadeFunction> alsoMade, IReadOnlyDictionary<string, string> stubs)
     {
-        yield return (entry, () => journal.AppendDefineFunctionAsync(s.StoreKey, entry, carvedFrom, name, instructionSetBit));
+        yield return (entry, () => journal.AppendDefineFunctionAsync(s.StoreKey, entry, carvedFrom, name, instructionSetBit, stubOf: StubOf(entry)));
         foreach (var also in alsoMade)
         {
             yield return (also.Entry, () => journal.AppendDefineFunctionAsync(
-                s.StoreKey, also.Entry, null, also.Name, also.InstructionSetBit, madeWithStub: entry));
+                s.StoreKey, also.Entry, null, also.Name, also.InstructionSetBit, madeWithStub: entry, stubOf: StubOf(also.Entry)));
         }
+
+        string? StubOf(string made) => stubs.GetValueOrDefault(made) is { } target && !target.StartsWith("EXTERNAL:", StringComparison.Ordinal) ? target : null;
+    }
+
+    // What each function a call made jumps to, one link on, where it is a stub: the engine is asked once the call has made it. Not
+    // of one that has Ghidra's own name for its entry, as no stub is called so. The function stands by then, so a read the engine
+    // refuses leaves its line without the field, and the line still follows (D283).
+    private static async Task<Dictionary<string, string>> StubTargetsAsync(GhidraClient client, IEnumerable<(string Entry, string Name)> made, CancellationToken ct)
+    {
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (entry, name) in made)
+        {
+            if (MarkupFold.IsGhidrasNameFor(name, AddressForm.Normalize(entry)!))
+            {
+                continue;
+            }
+            try
+            {
+                if ((await client.GetFunctionAtAsync(entry, includeCallers: false, ct).ConfigureAwait(false)).ThunkTargetEntry is { } target)
+                {
+                    targets[entry] = target;
+                }
+            }
+            catch (Exception e) when (e is GhidraException or OperationCanceledException)
+            {
+                // The line says less, and a replay then makes the stub in its place by height.
+            }
+        }
+        return targets;
     }
 
     // Ghidra follows a jump into code no function holds and stops at a call, so a body in more than one range is the usual

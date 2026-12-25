@@ -41,6 +41,9 @@ public sealed class MarkupFoldTests : IDisposable
     private static string Define(string address, string name) =>
         $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"{{name}}"}""";
 
+    private static string DefineStub(string address, string target) =>
+        $$"""{"v":2,"ts":"t","kind":"define_function","actor":"agent","address":"{{address}}","old":null,"new":"thunk_FUN_{{target}}","stub_of":"{{target}}"}""";
+
     private static string Struct(string name, string field) =>
         $$"""{"v":2,"ts":"t","kind":"define_struct","actor":"agent","name":"{{name}}","fields":[{"offset":0,"type":"{{field}}","name":"a"}],"size":0,"source":null,"types":["/{{name}}"],"old":null,"new":"{{name}}"}""";
 
@@ -476,6 +479,36 @@ public sealed class MarkupFoldTests : IDisposable
             [("struct A { int a; }; struct B { struct A a; };", true), ("struct A { short a; };", false), ("struct B { int b; };", false)],
             covered.Types.Select(type => (type.Definition.Source, type.Superseded)));
         Assert.Equal(1, covered.Superseded);
+    }
+
+    // Each function is written as its entry, a stub as its entry and what it jumps to, in the journal's order, and the places as a
+    // replay makes them (D283).
+    [Theory]
+    // The function between was made after the target, and before it.
+    [InlineData("10 50 100>10", "10 100 50")]
+    [InlineData("50 10 100>10", "50 10 100")]
+    [InlineData("50 10 60 100>10", "50 10 100 60")]
+    [InlineData("50 60 10 100>10", "60 50 10 100")]
+    // The rule at each link of a chain, and only of those between the two.
+    [InlineData("10 50>10 100>50", "10 50 100")]
+    [InlineData("30 10 70 50>10 100>50", "70 30 10 50 100")]
+    [InlineData("200 5 10 100>10", "200 10 100 5")]
+    // Two stubs of one target, a stub below it, and a target no line holds.
+    [InlineData("10 100>10 200>10", "10 200 100")]
+    [InlineData("100 10>100 50", "100 50 10")]
+    [InlineData("50 100>10", "100 50")]
+    // Lines that name each other, and one that names itself.
+    [InlineData("10>100 100>10", "10 100")]
+    [InlineData("10>50 50>100 100>10", "50 10 100")]
+    [InlineData("10>10 100", "100 10")]
+    // An offset between the two in another space is no place between them.
+    [InlineData("other:50 10 100>10", "10 100 other:50")]
+    public async Task What_a_stub_jumps_to_goes_just_before_it_and_every_other_function_highest_first(string journal, string made)
+    {
+        var fold = await FoldAsync([.. journal.Split(' ').Select(function =>
+            function.Split('>') is [var stub, var target] ? DefineStub(stub, target) : Define(function, "n"))]);
+
+        Assert.Equal(made, string.Join(' ', fold.Edits.Select(edit => edit.Address)));
     }
 
     [Fact]

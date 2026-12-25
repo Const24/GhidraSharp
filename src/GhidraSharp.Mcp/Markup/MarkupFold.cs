@@ -23,6 +23,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
 /// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
+/// <param name="StubOf">On a define_function of a stub: the entry of the function it jumps to.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -41,7 +42,8 @@ internal sealed record FoldedEdit(
     bool TookCode = false,
     int Length = 0,
     string? Last = null,
-    bool Overwritten = false);
+    bool Overwritten = false,
+    string? StubOf = null);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -226,8 +228,8 @@ internal sealed record JournalFold(
 /// <summary>The journal as intent. A function of its lines alone, so it holds without Ghidra.</summary>
 internal static partial class MarkupFold
 {
-    private static readonly string[] Passes =
-        [MarkupEntry.DefineFunctionKind, MarkupEntry.SetTypeKind, MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind];
+    // Behind the functions, which are made first.
+    private static readonly string[] Passes = [MarkupEntry.SetTypeKind, MarkupEntry.RenameKind, MarkupEntry.CommentKind, MarkupEntry.BookmarkKind];
 
     /// <summary>Folds the journal.</summary>
     public static JournalFold Of(IReadOnlyList<MarkupEntry> entries)
@@ -352,7 +354,8 @@ internal static partial class MarkupFold
                     Line: line,
                     TookCode: entry.Kind == MarkupEntry.SetTypeKind && (entry.Detail("displaced") == "instruction" || (!stepped && earlier?.TookCode == true)),
                     Length: stepped ? entry.DetailCount("length") : 0,
-                    Last: stepped ? entry.LastAddress : null);
+                    Last: stepped ? entry.LastAddress : null,
+                    StubOf: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("stub_of") : null);
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
@@ -390,13 +393,12 @@ internal static partial class MarkupFold
             }
         }
 
-        // OrderBy is stable, so within a pass the places keep the order their first lines came in. Functions go highest
-        // first because a body stops at the next function's entry, and that entry has to be there by then. A set_type goes
-        // by its line, which is the journal's order where each line is a step.
+        // OrderBy is stable, so within a pass the places keep the order their first lines came in. A set_type goes by its line,
+        // which is the journal's order where each line is a step.
         var typedPlaces = steps.Select(step => step.Edit.Address).ToHashSet(StringComparer.Ordinal);
-        var edits = places.Values
-            .OfType<FoldedEdit>()
-            .Where(edit => !inJournalOrder || edit.Kind != MarkupEntry.SetTypeKind)
+        var last = places.Values.OfType<FoldedEdit>().ToList();
+        var others = last
+            .Where(edit => edit.Kind != MarkupEntry.DefineFunctionKind && (!inJournalOrder || edit.Kind != MarkupEntry.SetTypeKind))
             .Concat(steps.Where(step => !order.At(step.Edit.Line).Overtaken).Select(step => step.Edit with
             {
                 // A step's clear took what its old names elsewhere and the places its length covers.
@@ -405,9 +407,9 @@ internal static partial class MarkupFold
                 Overwritten = order.At(step.Edit.Line).Overwritten,
             }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
-            .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
             .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
             .ToList();
+        List<FoldedEdit> edits = [.. InTheOrderMade(last.Where(edit => edit.Kind == MarkupEntry.DefineFunctionKind)), .. others];
         // Never ordered by what a line names, which has met a journal it could not replay each time: the steps' order is the one
         // the program took them in (D276).
         var definitions = types.Select(type => new FoldedType(
@@ -422,6 +424,61 @@ internal static partial class MarkupFold
             if (!string.IsNullOrEmpty(value) && !held.Contains(value))
             {
                 held.Add(value);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The functions in the order a replay makes them: highest first, because a body stops at the next function's entry, and that
+    /// entry has to be there by then. But what a stub jumps to goes just before the stub, which Ghidra makes one only where that is
+    /// decoded, and so on along a chain. A body is what Ghidra made of the functions that stood when its line was taken, so of those
+    /// between a line moved so and the one it goes before, each the journal has above it goes ahead of both (D283).
+    /// </summary>
+    internal static IReadOnlyList<FoldedEdit> InTheOrderMade(IEnumerable<FoldedEdit> functions)
+    {
+        var highestFirst = functions.OrderByDescending(function => Offset(function.Address)).ToList();
+        var turnOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < highestFirst.Count; i++)
+        {
+            turnOf[highestFirst[i].Address] = i;
+        }
+        var made = new List<FoldedEdit>(highestFirst.Count);
+        // One met again is on its way already, as where two lines name each other.
+        var met = new bool[highestFirst.Count];
+        var waiting = new Stack<(int Turn, bool Ready)>();
+        for (var next = 0; next < highestFirst.Count; next++)
+        {
+            waiting.Push((next, false));
+            while (waiting.TryPop(out var step))
+            {
+                var function = highestFirst[step.Turn];
+                if (step.Ready)
+                {
+                    made.Add(function);
+                }
+                else if (!met[step.Turn])
+                {
+                    met[step.Turn] = true;
+                    waiting.Push((step.Turn, true));
+                    if (function.StubOf is { } target && turnOf.TryGetValue(target, out var first) && !met[first])
+                    {
+                        GoesBefore(step.Turn, first);
+                    }
+                }
+            }
+        }
+        return made;
+
+        // The last pushed is the first made.
+        void GoesBefore(int turn, int first)
+        {
+            waiting.Push((first, false));
+            for (var between = Math.Max(turn, first) - 1; between > Math.Min(turn, first); between--)
+            {
+                if (highestFirst[between].Line < highestFirst[first].Line && SpaceOf(highestFirst[between].Address) == SpaceOf(highestFirst[first].Address))
+                {
+                    waiting.Push((between, false));
+                }
             }
         }
     }
@@ -625,12 +682,11 @@ internal static partial class MarkupFold
     // address tells that from a stated name: FUN_other_0020 is a legal name, and the engine refuses Ghidra's own as one.
     // A thunk nobody named reads as its target does, an unnamed target behind thunk_, and that address is the target's,
     // which the line does not hold: there the name's form alone says whose it is (D261).
-    private static bool GhidraChoseIt(string name, string address)
+    private static bool GhidraChoseIt(string name, string address) => DefaultThunkName().IsMatch(name) || IsGhidrasNameFor(name, address);
+
+    /// <summary>Whether a name is the one Ghidra gives a function nobody named at the address, which no stub has.</summary>
+    internal static bool IsGhidrasNameFor(string name, string address)
     {
-        if (DefaultThunkName().IsMatch(name))
-        {
-            return true;
-        }
         var parts = DefaultFunctionName().Match(name);
         if (!parts.Success
             || !ulong.TryParse(parts.Groups["offset"].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset)

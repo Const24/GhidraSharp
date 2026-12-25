@@ -7967,7 +7967,7 @@ record in the reply alone, and the pass stopped there with what it had written s
 
 ## D283 — a stub's line names what it jumps to, and a replay makes that function first
 
-**Proposed (ends D279's known limit on a stub that jumps through a constant and lies above its target; amends D84's bullet
+**Accepted (ends D279's known limit on a stub that jumps through a constant and lies above its target; amends D84's bullet
 "`define_function` goes first and highest first" and D279's bullet "A name that stood at such a place is still a `conflict` with
 its row", both for a line that has the field).** Ghidra takes code that jumps through a constant for a stub only where what the
 constant names is decoded. A replay makes the highest function first, so a stub above its target went ahead of it, nothing was
@@ -8004,6 +8004,18 @@ that has one.
   use would come back otherwise than they do.
 - **Known limit: a stub whose target no line makes comes back an ordinary function, counted `applied`,** as where a script or an
   analysis made the target, or where the target's own line fails, which has its row.
+- **What holds it:** `StubFunctionsTests`, on an image whose stubs jump through a constant. A stub above its target, two of one
+  target, a stub of a stub, a table of a stub and its target, and a stub its target jumps back to: on a rebuilt store each
+  function's entry, name, body and target are as they were live, dry and wet alike, red with the functions given out by address
+  alone, which a stub below its target and one that jumps by itself pass. A function between a target and its stub, in one range
+  and in two with a block of the target's between them, defined ahead of the target and behind it: the three bodies are as they
+  were, red with the target made just before the stub and nothing moved with it, and red by address alone. Defined ahead, with a
+  stub that jumps by itself, the target lost its block before this too. The line of a stub names what it jumps to whether its own
+  call made that, an earlier one or a table, and none does on a function that is no stub or on a stub of an import, red with the
+  field taken from what the call made. A label's name at the target stays beside the function's, and on lines without the field is
+  the conflict D279 has. `MarkupFoldTests` holds the order on fourteen journals, chains and lines that name each other among them,
+  `MarkupJournalTests` that a line without a target has no field, and `StandInEngineTests` that a read the engine refuses costs the
+  field alone.
 
 ## D284 — a name given for a stub has its line where a label had it already
 

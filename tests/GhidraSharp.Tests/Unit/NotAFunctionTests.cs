@@ -12,6 +12,8 @@ public sealed class NotAFunctionTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private static readonly Dictionary<string, string> NoStubs = [];
+
     private static ProgramSession Session() => new()
     {
         ProgramId = "prog_test",
@@ -32,7 +34,7 @@ public sealed class NotAFunctionTests
         var session = Session();
 
         var reply = await AnnotationTools.AnswerDefineFunctionAsync(
-            session, journal, new DefineFunctionOutcome { Refusal = "not_a_function", Reason = "Unable to create function at 1000", Body = [] }, given: null, Ct);
+            session, journal, new DefineFunctionOutcome { Refusal = "not_a_function", Reason = "Unable to create function at 1000", Body = [] }, NoStubs, given: null, Ct);
 
         Assert.Equal(false, ToolReply.Field(reply, "defined"));
         Assert.True(session.IsDirty);
@@ -60,6 +62,7 @@ public sealed class NotAFunctionTests
                 Body = [new AddressRange { Start = "00002030", End = "00002033" }],
                 AlsoMade = [new MadeFunction { Entry = "00002040", Name = "FUN_00002040" }],
             },
+            new Dictionary<string, string> { ["00002030"] = "00002040" },
             given: null,
             Ct);
 
@@ -78,7 +81,7 @@ public sealed class NotAFunctionTests
         var session = Session();
 
         var reply = await AnnotationTools.AnswerDefineFunctionAsync(
-            session, journal, new DefineFunctionOutcome { Refusal = "conflict", Reason = "runs over code", Body = [] }, given: null, Ct);
+            session, journal, new DefineFunctionOutcome { Refusal = "conflict", Reason = "runs over code", Body = [] }, NoStubs, given: null, Ct);
 
         Assert.False(session.IsDirty);
         Assert.Null(ToolReply.Field(reply, "notice"));

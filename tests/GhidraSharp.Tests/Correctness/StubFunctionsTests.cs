@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using Const24.GhidraSharp.Mcp.Markup;
+using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Integration;
 
@@ -23,6 +25,75 @@ public sealed class StubFunctionsTests : IEngineGated
 
     private const string ComputedName = "thunk_FUN_00002040";
     private const string TargetsName = "FUN_00002040";
+
+    // Stubs that jump through a constant, of which Ghidra makes a stub only where what the constant names is decoded: one below its
+    // target at 0x2040, two above it, and a stub of the second. A routine that jumps back to the stub that jumps to it. A table of
+    // a stub and its target, an unused slot between, without which analysis reads the table and decodes both. And two targets that
+    // jump on to a function between themselves and their stubs: one in one range at 0x2120, one in two at 0x2320 with a block of
+    // the target's own between them. Beside them a stub that jumps to 0x2040 by itself, and a chain of two such stubs below its end.
+    private static byte[] StubsThroughAConstant() => FlowImage.Of(
+        0x400,
+        (0x000, [0x000B, 0x0009]),                                  // rts; nop
+        (0x010, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2040]),  // mov.l @(0x2018),r0; jmp @r0; nop
+        (0x020, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2040]),
+        (0x040, [0xE003, 0x000B, 0x0009]),                          // mov #3,r0; rts; nop
+        (0x050, [0xAFF6, 0x0009]),                                  // bra 0x2040; nop
+        (0x060, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2040]),
+        (0x080, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2040]),
+        (0x0A0, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2080]),
+        (0x0C0, [0xE001, 0xA005, 0x0009]),                          // mov #1,r0; bra 0x20d0; nop
+        (0x0D0, [0xAFF6, 0x0009]),                                  // bra 0x20c0; nop
+        (0x0E0, [0x0000, 0x2080, 0x0000, 0x0000, 0x0000, 0x2040]),
+        (0x100, [0xE004, 0xA00D, 0x0009]),                          // mov #4,r0; bra 0x2120; nop
+        (0x120, [0xE005, 0x000B, 0x0009]),
+        (0x140, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2100]),
+        (0x150, [0xA006, 0x0009]),                                  // bra 0x2160; nop
+        (0x160, [0xA00E, 0x0009]),                                  // bra 0x2180; nop
+        (0x180, [0xE006, 0x000B, 0x0009]),
+        (0x300, [0xE00C, 0x8B15, 0xA00C, 0x0009]),                  // mov #12,r0; bf 0x2330; bra 0x2320; nop
+        (0x320, [0x8B0E, 0x000B, 0x0009]),                          // bf 0x2340; rts; nop
+        (0x330, [0xE00D, 0x000B, 0x0009]),
+        (0x340, [0xE00B, 0x000B, 0x0009]),
+        (0x360, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2300]),
+        (0x380, [0xAFBE, 0x0009]));                                 // bra 0x2300; nop
+
+    // Each call of a session, in its order: an address, with a name given after =, or the table.
+    private static async Task DefineEachAsync(PlacedBench bench, string calls)
+    {
+        foreach (var call in calls.Split(' '))
+        {
+            if (call == "table")
+            {
+                // The stub's slot makes the target too, so the target's finds it existing.
+                Assert.Equal((1, 1, 1), Counts(await AnnotationTools.DefinePointedFunctions(bench.Sessions, bench.Journal, bench.ProgramId, "0x20e0", 3, Ct)));
+                continue;
+            }
+            var reply = await DefineAsync(bench, "0x" + call.Split('=')[0], call.Contains('=', StringComparison.Ordinal) ? call.Split('=')[1] : null);
+            Assert.Equal(true, ToolReply.Field(reply, "defined"));
+        }
+    }
+
+    // Every function of the program: its entry, name and the name's source, what it jumps to as a stub, and its body.
+    private static async Task<List<string>> FunctionsAsync(PlacedBench bench)
+    {
+        var told = new List<string>();
+        foreach (var function in await bench.WithClientAsync(c => c.ListFunctionsAsync(includeCalls: true, Ct)))
+        {
+            var (name, source) = await PrimaryAsync(bench, function.EntryPoint);
+            told.Add($"{function.EntryPoint} {name} {source} -> {function.ThunkTargetEntry}: {string.Join(' ', function.Body.Select(range => $"{range.Start}-{range.End}"))}");
+        }
+        return told;
+    }
+
+    // The journal as a build before the field wrote it.
+    private static async Task TakeTheFieldOutAsync(PlacedBench bench)
+    {
+        var path = bench.Journal.PathFor(bench.Sha);
+        var lines = await File.ReadAllTextAsync(path, Ct);
+        var without = System.Text.RegularExpressions.Regex.Replace(lines, ",\"stub_of\":\"[^\"]*\"", "");
+        Assert.NotEqual(lines, without);
+        await File.WriteAllTextAsync(path, without, Ct);
+    }
 
     private static async Task<PlacedBench> OpenAsync(byte[]? image = null)
     {
@@ -144,6 +215,93 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(lines, await LinesAsync(bench));
     }
 
+    // On a rebuilt store the highest function was made first, with nothing decoded yet where the stub's constant leads, and the
+    // stub came back an ordinary function, counted applied. The last two rows held before, a stub below its target and one that
+    // jumps by itself; and the routine a stub jumps back to holds the stub until that is made (D283).
+    [Theory]
+    [InlineData("2040 2060", 2)]
+    [InlineData("2040 2060 2080", 3)]
+    [InlineData("2040 2080 20a0", 3)]
+    [InlineData("table", 2)]
+    [InlineData("20c0 20d0", 2)]
+    [InlineData("2040 2020", 2)]
+    [InlineData("2030", 2)]
+    public async Task A_stub_above_its_target_comes_back_a_stub_of_it(string calls, int made)
+    {
+        await using var bench = await OpenAsync(calls == "2030" ? null : StubsThroughAConstant());
+        await DefineEachAsync(bench, calls);
+        var live = await FunctionsAsync(bench);
+        Assert.Contains(live, function => !function.Contains("-> :", StringComparison.Ordinal));
+
+        await AssertComesBackAsync(bench, live, made);
+    }
+
+    private static async Task AssertComesBackAsync(PlacedBench bench, List<string> live, int made)
+    {
+        await bench.RebuildAsync();
+        var dry = await ReplayAsync(bench, dryRun: true);
+        var wet = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal(($"applied define_function {made}", $"applied define_function {made}"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(live, await FunctionsAsync(bench));
+        Assert.Equal($"existing define_function {made}", ToolReply.Replayed(await ReplayAsync(bench, dryRun: false)));
+    }
+
+    // The target made just before its stub takes in the function between them, and what carves that out again takes the target's own
+    // block with it: right where the session made the target first, and wrong where the other stood by then. A stub that jumps by
+    // itself brought its target so, whatever the session did, until its line said what it jumps to. The replay's own line tells of a
+    // carving (D283).
+    [Theory]
+    [InlineData("2100 2120 2140", "2120 out of 00002100")]
+    [InlineData("2120 2100 2140", "")]
+    [InlineData("2300 2320 2360", "2320 out of 00002300")]
+    [InlineData("2320 2300 2360", "")]
+    [InlineData("2320 2300 2380", "")]
+    public async Task A_function_between_a_target_and_its_stub_leaves_each_its_body(string calls, string carved)
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        await DefineEachAsync(bench, calls);
+
+        await AssertComesBackAsync(bench, await FunctionsAsync(bench), 3);
+
+        Assert.Equal(
+            carved,
+            string.Join(", ", (await bench.EditLinesAsync()).Where(line => line.Actor == "replay").Select(line => $"{line.Address} out of {line.Old}")));
+    }
+
+    // What a stub jumps to stood in the second journal, and was made by the stub's own call in the first; the slots of a table name
+    // each other's. A function that is no stub has no such field, and nor has a stub of what no address of the program holds.
+    [Fact]
+    public async Task The_line_of_a_stub_names_what_it_jumps_to_whoever_made_that()
+    {
+        static async Task<List<string>> NamedAsync(PlacedBench bench) =>
+            [.. (await bench.EditLinesAsync()).Select(line => $"{line.Address} -> {line.Detail("stub_of")}")];
+        await using (var chain = await OpenAsync())
+        {
+            await DefineAsync(chain, StubOfTheStub);
+            await DefineAsync(chain, Routine);
+            Assert.Equal(["2078 -> 2030", "2030 -> 2040", "2040 -> ", "2008 -> "], await NamedAsync(chain));
+            var history = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(chain.Sessions, chain.Journal, chain.ProgramId, kinds: ["define_function"], ct: Ct);
+            Assert.Equal(["2030", "2040", null, null], history.Items.Select(line => line.Detail("stub_of")));
+        }
+        await using (var stood = await OpenAsync())
+        {
+            await DefineAsync(stood, Target);
+            await DefineAsync(stood, Stub);
+            Assert.Equal(["2040 -> ", "2030 -> 2040"], await NamedAsync(stood));
+        }
+        await using (var table = await OpenAsync(StubsThroughAConstant()))
+        {
+            await DefineEachAsync(table, "table");
+            Assert.Equal(["2080 -> 2040", "2040 -> "], await NamedAsync(table));
+        }
+        var image = Sh2Image.FingerprintCases();
+        BinaryPrimitives.WriteUInt32BigEndian(image.AsSpan(0x88), 0xA0BA0009);  // bra 0x2200; nop
+        await using var outside = await OpenAsync(image);
+        await DefineAsync(outside, "00002088");
+        Assert.Equal(["2088 -> "], await NamedAsync(outside));
+    }
+
     private static Task<object> PointedAsync(PlacedBench bench) =>
         AnnotationTools.DefinePointedFunctions(bench.Sessions, bench.Journal, bench.ProgramId, "0x20a0", 3, Ct);
 
@@ -153,11 +311,15 @@ public sealed class StubFunctionsTests : IEngineGated
     // The first stub lies above what it leads to, and a pass makes the highest function first: that one definition brings the
     // other two, whose own lines a wet pass then found existing where the dry run had counted them applied. Such a line holds
     // a label's name where one stood when the stub was made, which an import can bring back before the replay.
+    // With the field, the innermost function goes first by its own line; the lines of a build before it have the first stub bring all.
     [Theory]
-    [InlineData(null, false)]
-    [InlineData(Stub, false)]
-    [InlineData(Target, true)]
-    public async Task A_rebuilt_store_gets_a_stubs_chain_back_and_the_dry_run_counts_as_the_wet_one(string? labeled, bool backWithTheImport)
+    [InlineData(null, false, false)]
+    [InlineData(Stub, false, false)]
+    [InlineData(Target, true, false)]
+    [InlineData(null, false, true)]
+    [InlineData(Stub, false, true)]
+    [InlineData(Target, true, true)]
+    public async Task A_rebuilt_store_gets_a_stubs_chain_back_and_the_dry_run_counts_as_the_wet_one(string? labeled, bool backWithTheImport, bool beforeTheField)
     {
         await using var bench = await OpenAsync();
         if (labeled is not null)
@@ -166,6 +328,10 @@ public sealed class StubFunctionsTests : IEngineGated
         }
         await DefineAsync(bench, StubOfTheStub);
         var made = await bench.FunctionEntriesAsync();
+        if (beforeTheField)
+        {
+            await TakeTheFieldOutAsync(bench);
+        }
         await bench.RebuildAsync();
         if (backWithTheImport)
         {
@@ -185,13 +351,15 @@ public sealed class StubFunctionsTests : IEngineGated
 
     // The function a stub's definition makes takes the name of a label that stands there, and the line's name then takes that
     // name's place: with the line counted applied alone, nothing would say that it went. A dry run that made no stub found a label
-    // there and no function whose name to compare, and counted the line applied (D281).
+    // there and no function whose name to compare, and counted the line applied (D281). So it is where the stub's line does not say
+    // what it jumps to.
     [Fact]
     public async Task A_name_that_stood_where_a_stub_brings_its_target_is_a_conflict_with_its_row_and_its_line()
     {
         await using var bench = await OpenAsync();
         await LabelAsync(bench, Target, Label);
         await DefineAsync(bench, StubOfTheStub);
+        await TakeTheFieldOutAsync(bench);
         await bench.RebuildAsync();
         await LabelAsync(bench, Target, "of_the_import");
 
@@ -205,15 +373,53 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(("2040", "of_the_import", Label), (displaced.Address, displaced.Old, displaced.New));
     }
 
+    // Where it does, the target goes by its own line, as any function's over a label: it has the name its line holds, and the label
+    // stands beside it (D283).
+    [Fact]
+    public async Task A_name_that_stood_at_what_a_stubs_line_names_stays_beside_the_functions_own()
+    {
+        await using var bench = await OpenAsync();
+        await LabelAsync(bench, Target, Label);
+        await DefineAsync(bench, StubOfTheStub);
+        await bench.RebuildAsync();
+        await LabelAsync(bench, Target, "of_the_import");
+
+        var dry = await ReplayAsync(bench, dryRun: true);
+        var wet = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal(("applied define_function 3", "applied define_function 3"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(
+            [("labeled", true), ("of_the_import", false)],
+            (await bench.WithClientAsync(c => c.GetSymbolsAtAsync(Target, Ct))).Select(symbol => (symbol.Name, symbol.IsPrimary)).Order());
+        Assert.DoesNotContain(await bench.EditLinesAsync(), line => line.Actor == "replay");
+    }
+
     private const string Label = "labeled";
 
     private static Task<object> ReplayAsync(PlacedBench bench, bool dryRun) =>
         AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, "keep_journal", ct: Ct);
 
-    private static async Task LabelAsync(PlacedBench bench, string address, string name)
+    // Through the client, so that the journal has no line of it.
+    private static async Task LabelAsync(PlacedBench bench, string address, string name, string source = "USER_DEFINED")
     {
         using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
-        await lease.Session.Client.CreateLabelAsync(address, name, Ct);
+        if (source == "USER_DEFINED")
+        {
+            await lease.Session.Client.CreateLabelAsync(address, name, Ct);
+            return;
+        }
+        var path = Path.Combine(Directory.CreateTempSubdirectory("ghs_label_").FullName, "PutLabel.java");
+        await File.WriteAllTextAsync(path, $$"""
+            import ghidra.app.script.GhidraScript;
+            import ghidra.program.model.symbol.SourceType;
+
+            public class PutLabel extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    createLabel(toAddr(0x{{address}}), "{{name}}", true, SourceType.{{source}});
+                }
+            }
+            """, Ct);
+        await lease.Session.Client.RunScriptAsync(path, ct: Ct);
     }
 
     // The journals in use hold a stub's line alone, with no word of the function made with it, and it comes back all the same.
@@ -353,12 +559,14 @@ public sealed class StubFunctionsTests : IEngineGated
             Assert.Equal((own, "USER_DEFINED"), (symbol.Name, symbol.Source));
         }
         using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        // No address of the program holds an import's function, so no line names it as what the stub jumps to (D283).
         Assert.Equal(
             [
-                ("define_function", null, "baz"), ("rename", "baz", "own_baz"),
-                ("define_function", null, "plain_import"), ("rename", "plain_import", "own_plain"),
+                ("define_function", null, "baz", null), ("rename", "baz", "own_baz", null),
+                ("define_function", null, "plain_import", null), ("rename", "plain_import", "own_plain", null),
             ],
-            (await bench.Journal.ReadAsync(lease.Session.StoreKey, Ct)).Where(line => line.IsEdit).Select(line => (line.Kind, line.Old, line.New)));
+            (await bench.Journal.ReadAsync(lease.Session.StoreKey, Ct)).Where(line => line.IsEdit)
+                .Select(line => (line.Kind, line.Old, line.New, line.Detail("stub_of"))));
     }
 
     private static async Task<(string Name, string Source)> PrimaryAsync(PlacedBench bench, string address)

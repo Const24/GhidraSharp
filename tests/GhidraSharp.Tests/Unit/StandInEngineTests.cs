@@ -156,6 +156,22 @@ public sealed class StandInEngineTests
         Assert.Equal(("define_function", "1000", "thunk_FUN_00001002"), (line.Kind, line.Address, line.New));
     }
 
+    // The function stands by the time the engine is asked what it jumps to, so its line follows whatever the engine answers (D283).
+    [Fact]
+    public async Task A_stub_whose_target_the_engine_does_not_say_has_its_line_without_it()
+    {
+        await using var bench = await Bench.StartAsync(new NamesItsOwnStubs());
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+
+        var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, (string)ToolReply.Field(opened, "program_id")!, "0x1000", ct: Ct);
+
+        Assert.Equal(
+            (true, "00001000", "thunk_FUN_00001002", null),
+            (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "entry"), ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        var line = Assert.Single(await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct), line => line.IsEdit);
+        Assert.Equal(("define_function", "1000", "thunk_FUN_00001002", null), (line.Kind, line.Address, line.New, line.Detail("stub_of")));
+    }
+
     // The name stands then, as the reply gives it, and what is missing is the line that says who gave it.
     [Fact]
     public async Task A_journal_that_refuses_the_line_of_a_stubs_name_has_the_notice_say_which_line_it_is()
@@ -387,6 +403,9 @@ public sealed class StandInEngineTests
                 Body = { new Protocol.AddressRange { Start = "00001000", End = "00001001" } },
                 InstructionCount = 1,
             });
+
+        public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
+            Task.FromResult(new FunctionDetailReply { Success = false, Error = "that read is refused here" });
 
         public override Task<RenameSymbolReply> RenameSymbol(RenameSymbolRequest request, ServerCallContext context) =>
             Task.FromResult(new RenameSymbolReply

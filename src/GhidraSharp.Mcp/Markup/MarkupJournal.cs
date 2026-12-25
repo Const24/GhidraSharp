@@ -247,10 +247,11 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a function made, after it landed: <paramref name="old"/> names the function it took its body from, if any.
     /// <paramref name="instructionSetBit"/> says it was decoded under the instruction set an address's low bit names;
     /// the line holds the entry, which is even, so a replay needs it to make the same function.
-    /// <paramref name="madeWithStub"/> is the stub Ghidra made this function with, where nobody asked for it by its address.
+    /// <paramref name="madeWithStub"/> is the stub Ghidra made this function with, where nobody asked for it by its address, and
+    /// <paramref name="stubOf"/> the entry of the function this one jumps to, where it is a stub itself.
     /// </summary>
     public Task AppendDefineFunctionAsync(
-        string key, string address, string? old, string @new, bool instructionSetBit = false, string? madeWithStub = null)
+        string key, string address, string? old, string @new, bool instructionSetBit = false, string? madeWithStub = null, string? stubOf = null)
     {
         var line = new JsonObject
         {
@@ -262,7 +263,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             ["old"] = old,
             ["new"] = @new,
         };
-        // Neither is on a line it says nothing about, not even as null: that line is as it was before the field.
+        // None is on a line it says nothing about, not even as null: that line is as it was before the field.
         if (instructionSetBit)
         {
             line["instruction_set_bit"] = true;
@@ -270,6 +271,10 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         if (madeWithStub is not null)
         {
             line["made_with_stub"] = AddressForm.Normalize(madeWithStub);
+        }
+        if (stubOf is not null)
+        {
+            line["stub_of"] = AddressForm.Normalize(stubOf);
         }
         return AppendLineAsync(key, line);
     }

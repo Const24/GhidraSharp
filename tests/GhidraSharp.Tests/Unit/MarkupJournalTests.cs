@@ -149,23 +149,26 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal(24, line.GetProperty("length").GetInt32());
     }
 
-    // A line with nothing to say of either field lacks it, as every line did before the field: a null would read as a stub
+    // A line with nothing to say of a field lacks it, as every line did before the field: a null would read as a stub
     // the server could not name.
     [Fact]
-    public async Task A_function_made_with_a_stub_names_the_stub_and_the_line_of_any_other_has_no_such_field()
+    public async Task A_function_made_with_a_stub_names_the_stub_a_stub_what_it_jumps_to_and_any_other_line_has_neither_field()
     {
         using var journal = NewJournal();
         await journal.AppendDefineFunctionAsync(Sha, "00002040", null, "FUN_00002040", instructionSetBit: true, madeWithStub: "0x00002030");
-        await journal.AppendDefineFunctionAsync(Sha, "00002030", "00002000", "thunk_FUN_00002040");
+        await journal.AppendDefineFunctionAsync(Sha, "00002030", "00002000", "FUN_00002030");
+        await journal.AppendDefineFunctionAsync(Sha, "00002050", null, "thunk_FUN_00002040", stubOf: "0x00002040");
 
         var lines = File.ReadAllLines(FlatFile, new UTF8Encoding(false)).Select(line => JsonElement.Parse(line)).ToList();
-        Assert.Equal(2, lines.Count);
+        Assert.Equal(3, lines.Count);
         AssertFields(lines[0], "v", "ts", "kind", "actor", "address", "old", "new", "instruction_set_bit", "made_with_stub");
         Assert.Equal("2030", lines[0].GetProperty("made_with_stub").GetString());
         Assert.Equal(JsonValueKind.Null, lines[0].GetProperty("old").ValueKind);
         AssertFields(lines[1], "v", "ts", "kind", "actor", "address", "old", "new");
         Assert.Equal(("define_function", "2030", "00002000"), (
             lines[1].GetProperty("kind").GetString(), lines[1].GetProperty("address").GetString(), lines[1].GetProperty("old").GetString()));
+        AssertFields(lines[2], "v", "ts", "kind", "actor", "address", "old", "new", "stub_of");
+        Assert.Equal("2040", lines[2].GetProperty("stub_of").GetString());
     }
 
     [Fact]
