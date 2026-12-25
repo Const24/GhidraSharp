@@ -516,6 +516,24 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Equal(stands, Standing(replayed.After));
     }
 
+    // The lost line of C source stated two structs, and the next session stated one of them again without it: that one stays as
+    // it was stated last, and the other comes back (D276).
+    [Fact]
+    public async Task A_lost_line_of_two_types_leaves_the_one_a_later_line_states_again()
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(
+            bench,
+            "struct~A{int~x;};struct~B{int~y;}; 20a0=A 20b0=B save struct~A{int~x;int~z;};struct~B{int~y;int~w;}; loss struct~A{short~q;};");
+
+        const string Said = "applied define_struct 1; existing define_struct 1, set_type 2; row applied define_struct at : value_replaced";
+        Assert.Equal((Said, Said), (ToolReply.Replayed(replayed.Dry), ToolReply.Replayed(replayed.Wet)));
+        Assert.Equal("B: Structure of 4 bytes: 0 int y", ((ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(replayed.Wet, "rows")!))).Current);
+        Assert.Equal("20a0 A of 2, 20b0 B of 8", Standing(replayed.After));
+        Assert.Empty(Bucket(replayed.SecondDry, "applied"));
+    }
+
     // The int was typed by a session that never saw the lost struct data, and saved: it is the later word on its bytes. Laid over
     // it with a row to say so, the struct would break no other rule of a replay (D276).
     [Fact]
