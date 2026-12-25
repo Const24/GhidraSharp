@@ -235,6 +235,27 @@ public sealed class StandInEngineTests
         Assert.Equal(2, engine.Passes.Calls.Count(call => call == "SetComment"));
     }
 
+    // An engine that cannot end a pass leaves its writes in the program, a dry run's too, and the session said that nothing was
+    // unsaved: a close with no force threw them away without a word, and a save kept them (D281).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pass_the_engine_could_not_end_counts_as_unsaved_changes(bool dryRun)
+    {
+        await using var bench = await Bench.StartAsync(new UnendingEngine());
+        var (programId, sha) = await bench.OpenAsync();
+        await bench.Journal.AppendCommentAsync(sha, "0x1002", "Pre", null, "words");
+
+        var said = await Assert.ThrowsAnyAsync<Exception>(
+            () => AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, programId, dryRun, ct: Ct));
+
+        Assert.Contains("EndPass failed: the engine could not", said.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(await bench.Journal.ReadAsync(sha, Ct), line => line.Kind == MarkupEntry.ReplayKind);
+        Assert.Equal(true, ToolReply.Field(Assert.Single((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)), "unsaved_changes"));
+        await Assert.ThrowsAsync<McpException>(() => ProgramTools.CloseProgram(bench.Sessions, programId, ct: Ct));
+        await ProgramTools.CloseProgram(bench.Sessions, programId, force: true, Ct);
+    }
+
     // One call through the session's client waits on the real engine for the pass that waits for it, and this engine refuses it:
     // a line of each kind, each with the reads its own path makes.
     [Fact]
@@ -560,6 +581,22 @@ public sealed class StandInEngineTests
         {
             Dies!();
             return new RpcException(new Status(StatusCode.Unavailable, "the process has ended"));
+        }
+    }
+
+    /// <summary>An engine that takes every write and cannot end a pass, kept or not; one asked to end again finds it over, as the real server does.</summary>
+    private sealed class UnendingEngine() : RefusingEngine("")
+    {
+        private int _ends;
+
+        public override Task<EndPassReply> EndPass(EndPassRequest request, ServerCallContext context)
+        {
+            if (++_ends > 1)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "the pass this call belongs to has ended, so it did not run"));
+            }
+            Passes.End(request.Pass, FakePasses.RolledBack);
+            return Task.FromResult(new EndPassReply { Error = "the engine could not" });
         }
     }
 

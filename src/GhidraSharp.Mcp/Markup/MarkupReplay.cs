@@ -172,9 +172,10 @@ internal sealed partial class MarkupReplay(
         {
             caller.ThrowIfCancellationRequested();
             var pass = await session.Client.BeginPassAsync(either.Token).ConfigureAwait(false);
-            await using (pass.ConfigureAwait(false))
+            MarkupReplay? replay = null;
+            try
             {
-                var replay = new MarkupReplay(
+                replay = new MarkupReplay(
                     session, pass.Client, journal, fold, dryRun, keepJournal, judgedAlone, looksAhead: play <= playsLookingAhead, closing)
                 {
                     Plays = play,
@@ -191,11 +192,29 @@ internal sealed partial class MarkupReplay(
                 }
                 if (!dryRun && await replay.RecordDisplacedAsync().ConfigureAwait(false))
                 {
-                    await pass.KeepAsync(closing).ConfigureAwait(false);
+                    await EndAsync(pass.KeepAsync(closing)).ConfigureAwait(false);
                     // Not as each is written: a pass rolled back leaves nothing unsaved.
                     session.NoteEdit(replay._writes);
                 }
                 return replay;
+            }
+            finally
+            {
+                await EndAsync(pass.DisposeAsync().AsTask()).ConfigureAwait(false);
+            }
+
+            // An engine that could not end the pass leaves its writes in the program, kept or not, so they count as unsaved.
+            async Task EndAsync(Task end)
+            {
+                try
+                {
+                    await end.ConfigureAwait(false);
+                }
+                catch (GhidraException e) when (e is not GhidraServerDiedException && e.InnerException is null)
+                {
+                    session.NoteEdit(Math.Max(replay?._writes ?? 0, 1));
+                    throw;
+                }
             }
         }
     }
