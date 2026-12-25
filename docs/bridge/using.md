@@ -127,7 +127,9 @@ await using (var pass = await ghidra.BeginPassAsync(ct))
 - **Not inside one:** `SaveProgramAsync`, an open, `CreateProjectAsync`, `CloseProgramAsync`, `AnalyzeAsync`,
   `RunScriptAsync` and a second `BeginPassAsync` throw a `GhidraException` that says so. End the pass first.
 - **A program opened read-only, or imported with no project, takes a pass too,** which is a way to see what an edit would do
-  on one.
+  on one. One on which a script started a transaction and never ended it takes none: `BeginPassAsync` throws and says so.
+- **Dispose the pass before the server.** A started server's dispose asks for a close, which waits for an open pass, and ends
+  the process after ten seconds.
 
 `PreviewDataTypeAsync` says what one `ApplyDataTypeAsync` would take with nothing written: `Taken` has a row for each item,
 with its length and the types it is made of by value, and where data cut short holds the type back, the

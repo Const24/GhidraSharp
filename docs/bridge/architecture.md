@@ -113,9 +113,10 @@ had and the reason the helper exists at all.
 **A pass** holds a client's writes together, to be kept or rolled back whole (B78). `BeginPass` makes a check point: the
 outer transaction ends as committed and the next opens, so what stood unsaved before the pass is behind it. `EndPass` makes
 another, which keeps what the pass wrote, or ends the outer transaction as aborted, which takes the program back to the
-first: the one abort the engine makes, and it ends the outermost entry, never a nested one. A program with no outer
-transaction, opened read-only or imported with no project, gets one of the pass's own. The writes inside a pass are the
-calls of any other time, through `mutate()`.
+first: the one abort of an open program, and it ends the outermost entry, never a nested one. A program with no outer
+transaction, opened read-only or imported with no project, gets one of the pass's own. A program that holds one more than it
+was opened with, as a script can leave it, is refused a pass, since neither end would do what it says. The writes inside a
+pass are the calls of any other time, through `mutate()`.
 
 `BeginPass` answers once, with the pass's id, on a stream that stays open as long as the pass, and a stream that ends
 without `EndPass`, as a client's that has gone, rolls the pass back. The pass's own calls carry the id in the metadata key

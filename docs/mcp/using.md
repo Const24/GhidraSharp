@@ -779,7 +779,7 @@ the journal takes lines does it from the start (D282).
 clean and for an applied line that replaces a value standing there; the rows of those lines come after all the others. Run it before
 deleting a store as well: on a program that already carries its journal, everything but the lines in another form
 should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
-and `save_program` keeps that. A second replay writes nothing. The reply's `completed` is false where the journal refused the lines
+and `save_program` keeps that. A second replay writes nothing, and its `note` says so. The reply's `completed` is false where the journal refused the lines
 of what the pass displaced and the pass was rolled back: the counts then say what it came to, and nothing is written. After such a
 pass, the next `open_program` still counts `before_last_import`.
 
@@ -808,10 +808,12 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
   took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the
   lost line's bytes, or states its type again, that is the journal's last word there and the lost line is counted under
-  `journal.superseded`. Where the lost line would take data that one of them laid or made longer, and that no line of the pass takes
-  by its own word, the lost line is left: it is counted `existing` although the program lacks its value, since the data standing in
-  its bytes is the journal's later word. Once a later line has cleared that data the next replay lays the line. The `replay` line in
-  `markup_history` names the lines a pass left, in `left` (D276). A type line every type of which a later line states again is
+  `journal.superseded`. A `set_type` line that would take data another line laid or made longer, which its own line does not name and
+  which no line of the pass takes by its own word, is left: it is counted `existing` although the program lacks its value, since the
+  data standing in its bytes is another line's word. Once that data is gone, in this pass or since, the line is laid. The `replay`
+  line in `markup_history` names in `left` the `define_struct` and `set_type` lines the program lacks when the pass ends: those it
+  left, those refused or kept back for a conflict, and one whose data a line of the pass took without naming it. None of them counts
+  as held from then on (D276). A type line every type of which a later line states again is
   counted under `journal.superseded`, and still makes a type the program lacks for the lines after it. A `set_type` line before
   every line that states its type waits for the first of them. The replay first finds the longest run of the lines the program held,
   from the first, whose outcome it holds still: each type as the run's last line for it states it, a line of C source laid out
@@ -839,7 +841,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   journal's value is kept, the values of the journal's own that it takes stand in its row's `current`, beside the one no line
   explains (D277).
 - **`order_unsettled`** on an `existing` row means a lost line was left because whether it can be laid turns on a line behind it,
-  which a pass asks eight times and no more. A later replay may lay it: run one, and read whether the row is gone (D276).
+  which a pass asks eight times and no more. A replay of the same journal on the same program gives the same rows. Clear or retype
+  what `current` names, or the last of the data that holds the lines behind it back, and the next replay can lay such a line (D276).
 - **`no_symbol`** on a row means a name became a label because nothing stood there to rename. With `function_missing` a function stood there
   once, and a label does not bring it back: define the function, or seed the next import with it.
 - **`other_base`** means the edit was written under an import at another image base. Nothing is written for it.

@@ -2117,6 +2117,11 @@ the first of them.
   the committed one and stays. This is the one exception to B1's "never ended as aborted": it ends the outermost entry, never
   a nested one. `mutate()` is as it was, inside a pass and out of one.
 - **A program with no such transaction gets one of the pass's own:** one opened read-only, and one imported with no project.
+- **A pass does not begin on a program that holds a transaction it cannot end.** A script can start one and never end it. Beside
+  it the project's is one entry of two: a check point commits nothing, and a roll back aborts an entry of a transaction that
+  goes on, so a pass said that it was rolled back and its writes stood. The engine counts the entries once a program is open,
+  one for a writable program and none for another, and `BeginPass` is refused, with words, where there are more. Such a program
+  cannot be saved either.
 - **A pass lives as long as a stream.** `BeginPass` answers once, with the pass's id, and stays open. A stream that ends with no
   `EndPass`, the client gone or its call canceled, rolls the pass back. So no pass outlives its client, and there is no limit
   of time to choose.
@@ -2131,7 +2136,8 @@ the first of them.
   goes before those that come after it. `Ping` never waits. A decompile sweep, which lets the engine's lock go between two
   functions (B45), takes its turn for one function at a time too.
 - **A pass's call that arrives after its end is refused,** and an end waits for those already on their way, so no write sent in a
-  pass lands outside it.
+  pass lands outside it. It is told that the pass has ended, whatever call it is: a save sent after a keep was told to keep the
+  pass, or roll it back, first.
 - **Refused inside a pass, with words:** a save, which would commit it; an open, an import and a close, which let its program go;
   a script, which ends transactions of its own; an analysis, whose manager queues work outside the program; and a second begin,
   which would wait for the first for ever. From another caller each waits its turn.
@@ -2143,15 +2149,19 @@ the first of them.
   else reads the program meanwhile. Of the second, analysis alone listens, by a queue of its own: the events are let out before
   the roll back, while what they name still stands, and functions made and rolled back left an analysis afterwards as it was
   without them. `GetFlowBody` stays as B58 has it: it writes nothing, and needs no turn.
+- **Known limit: a started server disposed while a pass of its client is open waits its ten seconds,** and is then killed. The
+  close it sends is a call of no pass, so it waits for the pass that nobody ends. Dispose the pass first.
 - **What holds it:** `PassIntegrationTests`, through the client on real Ghidra. A pass with a write of each kind rolled back
   reads as the program did before it, at once, after a save and after a new open, a comment made before it and not saved among
   what is read, and Ghidra's own flag says of changes what it said; a pass kept is the program, and a save holds it; the same on
   a program opened read-only and on one imported with no project; a client that goes takes its pass with it, and the call behind
   it is answered; another caller's read waits, and its sweep between two functions, while the pass's own go on; and each refused
-  call is refused, and the pass goes on. Red with the pass made an entry nested in the outer transaction, where the save loses
-  the comment made before it; with a keep for the roll back, and a roll back for the keep; with the pass's own transaction left
+  call is refused, and the pass goes on. Red with the pass made an entry nested in the outer transaction and ended as aborted,
+  which takes back nothing a read sees, as the outer one goes on; with a keep for the roll back, and a roll back for the keep; with the pass's own transaction left
   out; with the stream's cancel unheard; with the turn out of the interceptor, and out of the sweep; and with a save, and with a
-  script, let into a pass. `PassTurnTest` holds the order of the turns with no Ghidra, `GhidraSharpServiceImplTest` the stream, its
+  script, let into a pass. A script leaves a transaction open, and no pass begins on that program, writable or not: red with
+  the entries not counted, where the pass's comment stood after it was rolled back. A save, a begin and a read through the client
+  of a pass that has ended are each told that it has, red with the refused calls refused by their name first. `PassTurnTest` holds the order of the turns with no Ghidra, `GhidraSharpServiceImplTest` the stream, its
   cancel and what an end carries, `MappingContractTests` and `ErrorContractTests` what the client sends and throws, and
   `CallLimitContractTests` a pass held open past the limit and a stuck call inside one.
 

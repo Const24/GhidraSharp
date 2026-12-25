@@ -543,7 +543,9 @@ below says what an older server answers, it is one that reports this client's wi
   So a caller reads what a row of edits comes to on the program itself, one opened read-only or imported with no project too.
   Every other call waits on the server until the pass ends, one of the client it was opened from among them, but `PingAsync`.
   A save, an open, an import, a close, an analysis, a script and a second pass throw a `GhidraException` inside one, and a
-  client that goes takes its pass with it. ([B78](docs/bridge/decisions.md))
+  client that goes takes its pass with it. A program on which a script left a transaction open takes no pass, as it takes no
+  save. Dispose a pass before the server it is on, whose own dispose otherwise waits ten seconds for it.
+  ([B78](docs/bridge/decisions.md))
 - **`GetFlowGapsAsync`** counts unresolved computed jumps, unresolved call sites and calls from code in no function, over the
   functions holding some addresses or over the whole program. `UndecodableFlowTargets` counts the places a decoded instruction's
   flow goes on to whose bytes the program's language does not decode, `UndecodableFlowSamples` gives the lowest ten, and
@@ -652,6 +654,9 @@ below says what an older server answers, it is one that reports this client's wi
 - **`DescribeAddressAsync` says what the listing holds at the address:** `CodeUnit` is `instruction`, `data` or `undefined`, and
   `CodeUnitStart` says where that unit starts when the address is inside it. Both are null from an older server.
   ([D104](docs/mcp/decisions.md))
+- **`DescribeAddressAsync` takes a length and says where that many bytes end:** `LastAddress` is where the last of them lies, printed
+  as `Address` is, and null without a length and past the end of the address space. Where addresses count words a caller cannot
+  add a length to one. ([D276](docs/mcp/decisions.md))
 - **`ReadListingAsync`** reads what `GetInstructionsAsync` does and adds `SkippedBytes`: in a read in address order, how many bytes
   lie between the address and the first instruction. Null from an older server and in a read of a function.
   ([D105](docs/mcp/decisions.md))
@@ -733,27 +738,28 @@ below says what an older server answers, it is one that reports this client's wi
 
 - **`replay_markup`** compares the journal with the program and, with `dryRun` false, writes the difference: each place's last
   line, and each `define_struct` and `set_type` line as a step in the order written where the journal has a `define_struct`
-  line. Of those, a line no save reached comes after the lines later sessions took without it, so the data those laid stays;
-  where it would take data the pass leaves standing, it is left, and counted `existing` though the program lacks its value, and
-  the `replay` line in the journal names it in `left`. It replays only lines in this version's own form, the form its tools
-  write. A line 0.7.0 wrote, with no `v`, is never applied: a row of outcome `other_form` with reason `format_1` names it by its
-  kind, its address and `line`, its offset in `markup_history`, and the report counts it by kind, so a journal 0.7.0 wrote
-  changes nothing in the program, dry or wet. A line of another `v`, of a kind no tool of this version writes, or an edit
-  without a field its kind always carries is named the same way, with reason `other_format`, `other_kind` or `missing_field`.
-  The markup a 0.7.x session made stays in the program it made it on, and `transfer_markup` carries names and comments from that
-  program to another build. It defaults to a dry run, which is the pass itself, played on the program and rolled back at its
-  end: its counts and rows are what writing gives, of every kind of line, and it takes the program's write turn and as long as
-  writing does. It reports every line under a count, leaves script runs unexecuted, and answers `baseline`, comparing the
-  functions and instructions of the last two imports. A line that is not clean has a row, and so has an applied line that
-  replaces a value standing in the program, of reason `value_replaced` with that value in `current`, in a dry run as in a wet
-  one. A dry run on a program carrying its journal is the check to run before deleting a store. Where the journal refuses the
-  lines holding what a pass displaced, the pass is rolled back whole, with `completed` false and `notice` saying so, and where
-  it refuses the pass's own line alone, `notice` says what the journal lacks. `prior_markup`'s `unsaved` and `replayed` count
-  conflicts kept for the journal. A place whose data a later `set_type` took stays empty on a rebuilt store, as it was live. A
-  `set_type` row that fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store
-  rebuilt without it, and `engine_refused` where the engine refused a type it has. A call the engine refuses on a line of any
-  kind makes that line a `failed` row of reason `engine_refused`, and the pass goes on, where a refused write of a function, a
-  comment or a bookmark, or a refused read of what stands at a place, ended the whole pass.
+  line. Of those, a line no save reached comes after the lines later sessions took without it, so the data those laid stays; a
+  line that would take data the pass leaves standing, and that its own line does not name, is left, and counted `existing`
+  though the program lacks its value; and the `replay` line in the journal names in `left` each of them the program lacks when
+  the pass ends, one refused or in conflict too. It replays only lines in this version's own form, the form its tools write. A
+  line 0.7.0 wrote, with no `v`, is never applied: a row of outcome `other_form` with reason `format_1` names it by its kind,
+  its address and `line`, its offset in `markup_history`, and the report counts it by kind, so a journal 0.7.0 wrote changes
+  nothing in the program, dry or wet. A line of another `v`, of a kind no tool of this version writes, or an edit without a
+  field its kind always carries is named the same way, with reason `other_format`, `other_kind` or `missing_field`. The markup a
+  0.7.x session made stays in the program it made it on, and `transfer_markup` carries names and comments from that program to
+  another build. It defaults to a dry run, which is the pass itself, played on the program and rolled back at its end: its
+  counts and rows are what writing gives, of every kind of line, and it takes the program's write turn and as long as writing
+  does. It reports every line under a count, leaves script runs unexecuted, and answers `baseline`, comparing the functions and
+  instructions of the last two imports. A line that is not clean has a row, and so has an applied line that replaces a value
+  standing in the program, of reason `value_replaced` with that value in `current`, in a dry run as in a wet one. A dry run on a
+  program carrying its journal is the check to run before deleting a store. Where the journal refuses the lines holding what a
+  pass displaced, the pass is rolled back whole, with `completed` false and `notice` saying so, and where it refuses the pass's
+  own line alone, `notice` says what the journal lacks. `prior_markup`'s `unsaved` and `replayed` count conflicts kept for the
+  journal. A place whose data a later `set_type` took stays empty on a rebuilt store, as it was live. A `set_type` row that
+  fails says `unresolved_type` only where no type has the name, as one a script made is missing from a store rebuilt without it,
+  and `engine_refused` where the engine refused a type it has. A call the engine refuses on a line of any kind makes that line a
+  `failed` row of reason `engine_refused`, and the pass goes on, where a refused write of a function, a comment or a bookmark,
+  or a refused read of what stands at a place, ended the whole pass.
   ([D84, D86, D87, D119, D120, D214, D219, D275, D276, D277, D281, D282](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last

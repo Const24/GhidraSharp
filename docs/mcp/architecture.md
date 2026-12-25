@@ -160,8 +160,9 @@ What the lines say beyond their fields:
 - `save_attempt`: a save was sent, and until a `save` follows nobody knows how it ended.
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
-- `replay`: a `replay_markup` that was no dry run. `left` is the lines its pass left, counted from 0 as `markup_history` read
-  unfiltered counts them: the program lacks those still (D276). A line whose pass left none has no `left`.
+- `replay`: a `replay_markup` that was no dry run. `left` is the `define_struct` and `set_type` lines the program lacks when the
+  pass ends, counted from 0 as `markup_history` read unfiltered counts them, whatever kept them back (D276). A line whose pass
+  laid them all has no `left`.
 - `define_function`: `old` is the function it took its body from. `made_with_stub` is on the line of a function nobody
   asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what the stub
   jumps to (D279).
@@ -189,9 +190,10 @@ left: a wet pass is kept at its end and a dry one rolled back, and the two say t
 `define_struct` line, each `set_type` line is a step of its own instead, which `MarkupReplay` replays with the type lines in
 the order the program took them (D214, D276). The fold reads that order from the `save`, `save_attempt`, `writable_open`,
 `import` and `replay` lines: the journal's own, but that a line no save reached comes behind the lines taken without it, or
-is superseded by one of them. At each such line's turn the engine says what it would take, and one that would take data of
-theirs is left; where a line was laid because one behind it takes what is in its way, and that one does not, the pass is
-rolled back and played again without that trust (D276). A line in a form this version does not write folds into no intent:
+is superseded by one of them. At each `set_type` line's turn the engine says what it would take, and one that would take data
+that is another line's word is left, and asked again once the last line has had its turn; where a line was laid because one
+behind it takes what is in its way, and that one does not, the pass is rolled back and played again without that trust (D276).
+Where a line's bytes end the engine says too, asked with the line's address before the fold. A line in a form this version does not write folds into no intent:
 format 1, another `v`, a kind no tool writes, as the `correction` line two release candidates documented, or an edit without
 a field this version writes on every edit of its kind, as a `set_type` line without `length`. `MarkupReplay` names each by
 an `other_form` row and applies none (D219). Only `agent` edits are intent, and of a `define_function` the name only where
