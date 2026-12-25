@@ -140,8 +140,12 @@ internal sealed partial class MarkupReplay(
     private const string Source = "USER_DEFINED";
     private const string Placeholder = "DEFAULT";
 
+    // The functions, and the set_type lines, each in the order this play takes them.
     private readonly IReadOnlyList<FoldedEdit> _functions = MarkupFold.InTheOrderMade(
         fold.Edits.TakeWhile(edit => edit.Kind == MarkupEntry.DefineFunctionKind), known.MadeBefore);
+    private readonly List<FoldedEdit> _steps = fold.InJournalOrder
+        ? [.. AfterTheLineThatMakesItsType([.. InTheOrderTaken(fold)]).Select(step => step.Edit).OfType<FoldedEdit>().Where(edit => !edit.Repeated)]
+        : [.. fold.Edits.Where(edit => edit.Kind == MarkupEntry.SetTypeKind)];
 
     // The pass's own: a call through the session's client would wait for this pass, which waits for it.
     private readonly GhidraClient _client = client;
@@ -202,7 +206,7 @@ internal sealed partial class MarkupReplay(
         ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
-        // Each play shows one line more, so the plays end by themselves, and the cap is for time (D276).
+        // Each play shows one line more at least, so the plays end by themselves, and the cap is for time (D276).
         var known = new Shown();
         for (var play = 1; ; play++)
         {
@@ -273,8 +277,6 @@ internal sealed partial class MarkupReplay(
                 Detail = OtherFormDetail(other),
             });
         }
-        // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
-        // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
         var (inFront, behind) = InTheirPlaces();
         foreach (var function in inFront)
         {
@@ -285,6 +287,8 @@ internal sealed partial class MarkupReplay(
         {
             return;
         }
+        // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
+        // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
         var typesReplayed = false;
         foreach (var edit in fold.Edits.Skip(_functions.Count))
         {
@@ -689,11 +693,6 @@ internal sealed partial class MarkupReplay(
         }
         return inTheWay.Count == 0 ? null : inTheWay.MaxBy(TurnOf);
     }
-
-    // The set_type lines of the journal in the order a replay takes them.
-    private readonly List<FoldedEdit> _steps = fold.InJournalOrder
-        ? [.. AfterTheLineThatMakesItsType([.. InTheOrderTaken(fold)]).Select(step => step.Edit).OfType<FoldedEdit>().Where(edit => !edit.Repeated)]
-        : [.. fold.Edits.Where(edit => edit.Kind == MarkupEntry.SetTypeKind)];
 
     private int TurnOf(int line) => _steps.FindIndex(step => step.Line == line);
 
