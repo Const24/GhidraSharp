@@ -64,7 +64,7 @@ public final class StubEngine implements GhidraEngine {
     }
 
     @Override
-    public AddressResult describeAddress(String address) {
+    public AddressResult describeAddress(String address, int length) {
         return AddressResult.failure("DescribeAddress not implemented yet (StubEngine)");
     }
 

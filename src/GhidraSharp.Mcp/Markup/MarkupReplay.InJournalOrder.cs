@@ -384,7 +384,7 @@ internal sealed partial class MarkupReplay
                 && Explains(at, item.DataType)
                 && !(LaidBy(at, item.DataType, turn) is { } by
                     && by.Line < step.Line
-                    && MarkupFold.Offset(at) < MarkupFold.Offset(edit.Address) + (ulong)Math.Max(edit.Length, 1)
+                    && AddressPosition.Of(at).IsUpTo(AddressPosition.Of(edit.Last ?? edit.Address))
                     && (item.Length <= by.Length || !item.MadeOf.Any(step.StatedWithoutIt.Contains)));
         }
 

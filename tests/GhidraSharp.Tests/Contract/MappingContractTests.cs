@@ -190,6 +190,8 @@ public sealed class MappingContractTests(HappyServerFixture fixture) : IClassFix
         Assert.Equal("00001000", at.FunctionEntry);
         Assert.Equal("instruction", at.CodeUnit);
         Assert.Equal("00001006", at.CodeUnitStart);
+        Assert.Null(at.LastAddress);
+        Assert.Equal("the last of 8", (await Client.DescribeAddressAsync("0x1008", 8, TestContext.Current.CancellationToken)).LastAddress);
     }
 
     [Fact]

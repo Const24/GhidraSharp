@@ -20,7 +20,8 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="ClearedAt">On a set_type that is a step: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers, but those a line taken without this one typed since.</param>
 /// <param name="Repeated">On a set_type that is a step: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
 /// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
-/// <param name="Length">On a set_type that is a step: the bytes its data took, as the line says.</param>
+/// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
+/// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -37,7 +38,8 @@ internal sealed record FoldedEdit(
     IReadOnlyList<string>? ClearedAt = null,
     bool Repeated = false,
     bool TookCode = false,
-    int Length = 0);
+    int Length = 0,
+    string? Last = null);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -236,7 +238,7 @@ internal static partial class MarkupFold
         // holding a type line each set_type line is a step of its own, none folded into a later one (D214).
         var inJournalOrder = entries.Any(entry => OtherForm.Of(entry) is null && entry.Actor == MarkupEntry.Agent
             && entry.Kind == MarkupEntry.DefineStructKind && TypeDefinition.Of(entry) is { } stated && PathsOf(entry, stated).Count > 0);
-        var steps = new List<(FoldedEdit Edit, int Length, string? Old)>();
+        var steps = new List<(FoldedEdit Edit, string? Old)>();
         var order = new StepOrder();
         var scripts = new List<RecordedScript>();
         var types = new List<(TypeDefinition Definition, IReadOnlyList<string> Paths, HashSet<string> StatedLater, List<TypeDefinition> Held, string? At, int Line)>();
@@ -328,7 +330,7 @@ internal static partial class MarkupFold
                 if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
                 {
                     var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
-                    foreach (var taken in ClearedBy(address, entry.DetailCount("length"), entry.Old, typed))
+                    foreach (var taken in ClearedBy(address, entry.LastAddress, entry.Old, typed))
                     {
                         var takenKey = (MarkupEntry.SetTypeKind, taken, (string?)null, (string?)null, (string?)null);
                         if (places.TryGetValue(takenKey, out var there) && there is not null)
@@ -346,12 +348,14 @@ internal static partial class MarkupFold
                     entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
                     InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
                     Line: line,
-                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction");
+                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction",
+                    Length: stepped ? entry.DetailCount("length") : 0,
+                    Last: stepped ? entry.LastAddress : null);
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
-                    steps.Add((places[key]!, entry.DetailCount("length"), entry.Old));
-                    order.Take(new Step(line, [], Extent.Of(address, entry.DetailCount("length")), address, importBase));
+                    steps.Add((places[key]!, entry.Old));
+                    order.Take(new Step(line, [], Extent.Of(address, entry.LastAddress), address, importBase));
                 }
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
@@ -391,8 +395,7 @@ internal static partial class MarkupFold
             .Concat(steps.Where(step => !order.At(step.Edit.Line).Overtaken).Select(step => step.Edit with
             {
                 // A step's clear took what its old names elsewhere and the places its length covers.
-                ClearedAt = [.. ClearedBy(step.Edit.Address, step.Length, step.Old, typedPlaces).Where(place => !order.At(step.Edit.Line).TypedWithoutIt.Contains(place))],
-                Length = step.Length,
+                ClearedAt = [.. ClearedBy(step.Edit.Address, step.Edit.Last, step.Old, typedPlaces).Where(place => !order.At(step.Edit.Line).TypedWithoutIt.Contains(place))],
                 Repeated = !order.At(step.Edit.Line).LaysAnew && RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
             }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
@@ -549,19 +552,10 @@ internal static partial class MarkupFold
     /// The places other than its own whose data a set_type line's clear took: each <c>old</c> names with an address, the
     /// unit straddling the place among them, and each of the journal's typed places inside the bytes the data took.
     /// </summary>
-    internal static IReadOnlyList<string> ClearedBy(string address, int length, string? old, IEnumerable<string> typedPlaces)
+    internal static IReadOnlyList<string> ClearedBy(string address, string? last, string? old, IEnumerable<string> typedPlaces)
     {
         var cleared = TakenAt(old, address).Where(taken => taken.Address is not null).Select(taken => taken.Address!).ToList();
-        var start = Offset(address);
-        var space = SpaceOf(address);
-        foreach (var place in typedPlaces)
-        {
-            var at = Offset(place);
-            if (at > start && at - start < (ulong)Math.Max(length, 0) && SpaceOf(place) == space)
-            {
-                cleared.Add(place);
-            }
-        }
+        cleared.AddRange(typedPlaces.Where(Extent.Of(address, last).Holds));
         return [.. cleared.Where(place => place != address).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
@@ -592,14 +586,10 @@ internal static partial class MarkupFold
         displaced == "data" && TakenAt(old, edit.Address).ToList() is [(var name, null)]
         && name == TypeDefinition.NameOf(edit.ResolvedType ?? edit.Wanted ?? "");
 
-    internal static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
+    private static string SpaceOf(string address) => address[..(address.LastIndexOf(':') + 1)];
 
     // An address's offset in its space, or 0 where the text is none.
-    internal static ulong Offset(string address)
-    {
-        var digits = address[(address.LastIndexOf(':') + 1)..];
-        return ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var offset) ? offset : 0;
-    }
+    internal static ulong Offset(string address) => AddressPosition.Of(address).Word;
 
     // Ghidra's own name for a function is FUN_ and its address, with the address's space where it prints one. Only the
     // address tells that from a stated name: FUN_other_0020 is a legal name, and the engine refuses Ghidra's own as one.
@@ -631,15 +621,16 @@ internal static partial class MarkupFold
     private static partial Regex DefaultThunkName();
 }
 
-/// <summary>The bytes data takes, or would take, in one address space.</summary>
-internal readonly record struct Extent(string Space, ulong Start, ulong Length)
+/// <summary>The bytes a set_type line's data took, from its first address to its last.</summary>
+internal readonly record struct Extent(AddressPosition First, AddressPosition Last)
 {
-    /// <summary>The bytes from an address, as a line or the program's print gives it, one at least.</summary>
-    public static Extent Of(string address, long length) =>
-        new(MarkupFold.SpaceOf(address), MarkupFold.Offset(address), (ulong)Math.Max(length, 1));
+    /// <summary>From an address to the last the engine gave; the address alone where it gave none.</summary>
+    public static Extent Of(string address, string? last) =>
+        new(AddressPosition.Of(address), AddressPosition.Of(last ?? address));
 
-    public bool Meets(Extent other) =>
-        Space == other.Space && (Start <= other.Start ? other.Start - Start < Length : Start - other.Start < other.Length);
+    public bool Holds(string address) => AddressPosition.Of(address) is var at && First.IsUpTo(at) && at.IsUpTo(Last);
+
+    public bool Meets(Extent other) => First.IsUpTo(other.Last) && other.First.IsUpTo(Last);
 }
 
 /// <summary>Where a place stands against what the journal wants there.</summary>

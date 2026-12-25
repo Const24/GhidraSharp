@@ -434,6 +434,12 @@ public sealed record AddressDescription
 
     /// <summary>Where that instruction or data item starts: below <see cref="Address"/> when the address is inside it.</summary>
     public string? CodeUnitStart { get; init; }
+
+    /// <summary>
+    /// Where the last byte of the run asked about lies, printed as <see cref="Address"/> is; <c>null</c> where the call gave no
+    /// length, and where the run goes past the end of its address space.
+    /// </summary>
+    public string? LastAddress { get; init; }
 }
 
 /// <summary>A single disassembled machine instruction from the program listing.</summary>

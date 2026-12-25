@@ -2014,7 +2014,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     }
 
     @Override
-    public AddressResult describeAddress(String address) {
+    public AddressResult describeAddress(String address, int length) {
         try {
             synchronized (lock) {
                 if (program == null) {
@@ -2035,10 +2035,19 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                         fn == null ? "" : fn.getEntryPoint().toString(),
                         codeUnitKind(unit),
                         unit == null ? "" : unit.getMinAddress().toString(),
+                        length > 0 ? lastOf(addr, length) : "",
                         "");
             }
         } catch (Exception e) {
             return AddressResult.failure(describe(e));
+        }
+    }
+
+    private static String lastOf(Address first, int length) {
+        try {
+            return first.addNoWrap(length - 1).toString();
+        } catch (AddressOverflowException e) {
+            return "";
         }
     }
 

@@ -179,7 +179,7 @@ public sealed class WireRevisionTests
     {
         var now = (GhidraClient.WireRevision, WireHash(GhidrasharpReflection.Descriptor));
 
-        Assert.True(now == (2, "3760f45fc8a00293c415db9927b632f47129eb5b1367827b435bfb8c3aec7f68"), $"What is sent changed, or the revision did, and the pair is now {now}.");
+        Assert.True(now == (2, "c17a1a49952148273cefec4924ba6c7511777007169675e1663460817e42d9b3"), $"What is sent changed, or the revision did, and the pair is now {now}.");
     }
 
     // The changelog told whoever writes a server or a test double to answer wire revision 1 after the revision went to 2, and

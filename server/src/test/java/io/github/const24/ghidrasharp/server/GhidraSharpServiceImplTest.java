@@ -126,6 +126,9 @@ class GhidraSharpServiceImplTest {
         assertEquals("00001000", r.getFunctionEntry());
         assertEquals("instruction", r.getCodeUnit());
         assertEquals("00001006", r.getCodeUnitStart());
+        assertEquals("", r.getLastAddress());
+        assertEquals("the last of 8", stub.describeAddress(
+                DescribeAddressRequest.newBuilder().setAddress("0x1008").setLength(8).build()).getLastAddress());
     }
 
     // Unset and zero differ: zero says an instruction starts at the address, unset that nothing measured it.

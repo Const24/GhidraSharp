@@ -15,7 +15,12 @@ public sealed class MarkupFoldTests : IDisposable
     {
         using var journal = new MarkupJournal(_root);
         await File.WriteAllLinesAsync(journal.PathFor(Sha), lines, TestContext.Current.CancellationToken);
-        return MarkupFold.Of(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken));
+        return MarkupFold.Of([.. (await journal.ReadAsync(Sha, TestContext.Current.CancellationToken)).Select(WithItsEnd)]);
+
+        // The engine's word for where a line's bytes end, which a replay asks before it folds: these addresses count bytes.
+        static MarkupEntry WithItsEnd(MarkupEntry line) => line.DetailCount("length") is > 0 and var length && line.Address is { } address
+            ? line with { LastAddress = (MarkupFold.Offset(address) + (ulong)length - 1).ToString("x", System.Globalization.CultureInfo.InvariantCulture) }
+            : line;
     }
 
     private static string Rename(string address, string? old, string name, string actor = "agent") =>

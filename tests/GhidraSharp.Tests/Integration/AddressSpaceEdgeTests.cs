@@ -59,6 +59,59 @@ public sealed class AddressSpaceEdgeTests : IEngineGated
         Assert.Equal(["first_caller", "second_caller"], names);
     }
 
+    // Eight bytes from code:0010 end in the second byte of code:0013, where the length added to the address said code:0017.
+    [Theory]
+    [InlineData("code:0010", 8, "code:0013.1")]
+    [InlineData("code:0010", 1, "code:0010")]
+    [InlineData("code:0010.1", 2, "code:0011")]
+    [InlineData("code:0010", 0, null)]
+    [InlineData("code:0010", int.MaxValue, null)] // past the end of the space
+    public async Task The_server_says_where_a_run_of_bytes_ends(string address, int length, string? last)
+    {
+        await using var bench = await ToolBench.OpenAsync(CallsWhereAddressesCountWords(), writable: false, "0x0", WordAddressed);
+
+        Assert.Equal(last, await bench.ClientCallAsync(async client => (await client.DescribeAddressAsync(address, length, Ct)).LastAddress));
+    }
+
+    // A struct of eight bytes at code:0010 ends in code:0013. Its length added to its address, it reached code:0017: an int typed at
+    // code:0016 since the struct was lost was laid on its bytes, so the struct was superseded with no row and never came back; and a
+    // short at code:0014, which its line never reached, was an earlier line's data inside its bytes, and the struct took it once it
+    // was longer. Where addresses count bytes neither is so (D276).
+    [Theory]
+    [InlineData("code:0016", false, "applied set_type 1; existing define_struct 1, set_type 1", "code:0010 Rec 8, code:0016 int 2")]
+    [InlineData("code:0014", true, "existing define_struct 1, set_type 2", "code:0014 int 2")]
+    public async Task A_lost_line_is_judged_by_the_bytes_it_took_where_addresses_count_words(string beside, bool saved, string pass, string stands)
+    {
+        // Erased but for the RET the entry point needs, so that analysis decodes nothing where the types go.
+        var image = new byte[0x200];
+        Array.Fill(image, (byte)0xFF);
+        (image[0], image[1]) = (0x08, 0x95);
+        await using var bench = new PlacedBench(image, WordAddressed, "code:0000");
+        await bench.OpenAsync();
+        Task DefineAsync(int fields) => StructBench.DefineAsync(
+            bench, "Rec", [.. Enumerable.Range(0, fields).Select(i => new Mcp.Tools.StructFieldEntry(2 * i, "short"))], replace: true);
+        Task BesideAsync() => StructBench.SetTypeAsync(bench, beside, "int");
+        await DefineAsync(4);
+        if (saved)
+        {
+            await BesideAsync();
+        }
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await StructBench.SetTypeAsync(bench, "code:0010", "Rec");
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await (saved ? DefineAsync(6) : BesideAsync());
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        Assert.Equal((pass, pass), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(stands, await bench.WithClientAsync(async client => string.Join(
+            ", ", (await client.ListDataItemsAsync("code:0000", "code:0050", ct: Ct)).Items.Select(item => $"{item.Address} {item.DataType} {item.Length}"))));
+        Assert.DoesNotContain("applied", ToolReply.Replayed(await bench.ReplayAsync()), StringComparison.Ordinal);
+    }
+
     // Every body here ends in a word's last byte, which the server prints as code:0041.1. The index could not read
     // that, so it held no function at all, and every caller read as code no function covers.
     [Fact]

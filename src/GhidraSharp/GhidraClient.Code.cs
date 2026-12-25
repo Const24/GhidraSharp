@@ -393,10 +393,22 @@ public sealed partial class GhidraClient
     /// <param name="address">The address to ask about (hex).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="GhidraException">No program is open, or the text is not an address.</exception>
-    public async Task<AddressDescription> DescribeAddressAsync(string address, CancellationToken ct = default)
+    public Task<AddressDescription> DescribeAddressAsync(string address, CancellationToken ct = default) =>
+        DescribeAddressAsync(address, 0, ct);
+
+    /// <summary>
+    /// What <paramref name="address"/> is, and in <see cref="AddressDescription.LastAddress"/> where the last of
+    /// <paramref name="length"/> bytes from it lies. Where addresses count words a caller cannot add a length to one.
+    /// </summary>
+    /// <param name="address">The address to ask about (hex).</param>
+    /// <param name="length">How many bytes from it; 0 asks about no run.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="GhidraException">No program is open, or the text is not an address.</exception>
+    public async Task<AddressDescription> DescribeAddressAsync(string address, int length, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        var reply = await _client.DescribeAddressAsync(new DescribeAddressRequest { Address = address }, cancellationToken: ct);
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        var reply = await _client.DescribeAddressAsync(new DescribeAddressRequest { Address = address, Length = length }, cancellationToken: ct);
         if (!reply.Success)
         {
             throw new GhidraException($"DescribeAddress failed: {reply.Error}");
@@ -409,6 +421,7 @@ public sealed partial class GhidraClient
             FunctionEntry = reply.FunctionEntry.Length == 0 ? null : reply.FunctionEntry,
             CodeUnit = reply.CodeUnit.Length == 0 ? null : reply.CodeUnit,
             CodeUnitStart = reply.CodeUnitStart.Length == 0 ? null : reply.CodeUnitStart,
+            LastAddress = reply.LastAddress.Length == 0 ? null : reply.LastAddress,
         };
     }
 

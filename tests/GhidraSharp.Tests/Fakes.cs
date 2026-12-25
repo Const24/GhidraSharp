@@ -365,6 +365,7 @@ internal sealed class HappyFake : CurrentWireFake
             FunctionEntry = "00001000",
             CodeUnit = "instruction",
             CodeUnitStart = "00001006",
+            LastAddress = request.Length > 0 ? $"the last of {request.Length}" : "",
         });
 
     public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>

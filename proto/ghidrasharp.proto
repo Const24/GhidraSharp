@@ -739,6 +739,7 @@ message FunctionDetailReply {
 
 message DescribeAddressRequest {
   string address = 1;  // hex
+  int32 length = 2;    // above 0: a run of this many bytes from the address, whose end last_address gives
 }
 
 message DescribeAddressReply {
@@ -752,6 +753,9 @@ message DescribeAddressReply {
   // defines. Empty where nothing can be: no memory there, or an import's EXTERNAL: address.
   string code_unit = 7;
   string code_unit_start = 8;  // where that instruction or data item starts, below address when inside it
+  // Where the last byte of the run asked about lies, printed as address is: where addresses count words only the server can
+  // say it. Empty without a length, and where the run goes past the end of its address space.
+  string last_address = 9;
 }
 
 message DataAtRequest {

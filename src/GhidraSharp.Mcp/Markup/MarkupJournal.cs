@@ -75,6 +75,9 @@ public sealed record MarkupEntry
     /// <summary>The fields only this kind of line has, which reach a reader beside the common ones.</summary>
     [JsonExtensionData] public Dictionary<string, JsonElement>? Details { get; init; }
 
+    /// <summary>Where the last byte of a set_type line's data lies, as the program prints it: what a replay asks the engine of the line's <c>length</c>, and <c>null</c> before it has.</summary>
+    internal string? LastAddress { get; init; }
+
     internal bool IsEdit => Kind is RenameKind or CommentKind or BookmarkKind or SetTypeKind or DefineFunctionKind or DefineStructKind;
 
     /// <summary>Whether the line has a kind-specific field set true.</summary>

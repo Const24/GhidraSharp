@@ -644,7 +644,7 @@ internal sealed partial class MarkupReplay(
 
     // As the engine words what a set_type takes, but every item: the data at the line's own place bare, the rest with where it stands.
     private static string Worded(FoldedEdit edit, IEnumerable<(string Address, string Type)> data) => string.Join(", ", data.Distinct()
-        .OrderBy(item => MarkupFold.Offset(item.Address))
+        .OrderBy(item => AddressPosition.Of(item.Address) is var at ? (at.Word, at.Byte) : default)
         .Select(item => item.Address == edit.Address ? item.Type : $"{item.Type} at {item.Address}"));
 
     private async Task RenameAsync(FoldedEdit edit, string place)
@@ -939,12 +939,12 @@ internal sealed partial class MarkupReplay(
     /// <summary>
     /// The journal with each address a line carries made the program's own print of it, in <see cref="AddressForm"/>'s
     /// form, asked once per address before anything is written: two spellings the program reads as one address are one
-    /// place, and one offset in two spaces stays two (D218). An address the engine refuses keeps its text, and so
-    /// does a format 1 line's symbol name.
+    /// place, and one offset in two spaces stays two (D218). A set_type line has with it where the last byte its data took
+    /// lies. An address the engine refuses keeps its text, and so does a format 1 line's symbol name.
     /// </summary>
     internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
     {
-        var printed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var printed = new Dictionary<(string Address, int Length), (string Address, string? Last)>();
         var resolved = new List<MarkupEntry>(entries.Count);
         foreach (var entry in entries)
         {
@@ -953,19 +953,21 @@ internal sealed partial class MarkupReplay(
                 resolved.Add(entry);
                 continue;
             }
-            if (!printed.TryGetValue(address, out var print))
+            var asked = (address, entry.Kind == MarkupEntry.SetTypeKind ? Math.Max(entry.DetailCount("length"), 0) : 0);
+            if (!printed.TryGetValue(asked, out var print))
             {
                 try
                 {
-                    print = AddressForm.Normalize((await session.Client.DescribeAddressAsync(address, ct).ConfigureAwait(false)).Address) ?? address;
+                    var described = await session.Client.DescribeAddressAsync(address, asked.Item2, ct).ConfigureAwait(false);
+                    print = (AddressForm.Normalize(described.Address) ?? address, AddressForm.Normalize(described.LastAddress));
                 }
                 catch (GhidraException e) when (e is not GhidraServerDiedException)
                 {
-                    print = address;
+                    print = (address, null);
                 }
-                printed[address] = print;
+                printed[asked] = print;
             }
-            resolved.Add(print == address ? entry : entry with { Address = print });
+            resolved.Add(entry with { Address = print.Address, LastAddress = print.Last });
         }
         return resolved;
     }

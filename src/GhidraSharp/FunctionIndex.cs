@@ -92,7 +92,7 @@ public sealed class FunctionIndex
     /// <remarks>
     /// A bound's address space is matched by the name the bodies are printed with. The server reads other spellings of
     /// an address too, such as bare hex on a program whose bodies name their space, and one of those matches nothing here:
-    /// <see cref="GhidraClient.DescribeAddressAsync"/> gives the printed form of any address the server reads.
+    /// <see cref="GhidraClient.DescribeAddressAsync(string, CancellationToken)"/> gives the printed form of any address the server reads.
     /// </remarks>
     /// <param name="start">The lowest address, as the server prints it, or <c>null</c> for the lowest in the space <paramref name="end"/> names.</param>
     /// <param name="end">The highest address, or <c>null</c> for the highest in the space <paramref name="start"/> names.</param>

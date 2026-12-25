@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Const24.GhidraSharp.Mcp;
@@ -51,4 +52,25 @@ internal static partial class AddressForm
         digits = digits.TrimStart('0').ToLowerInvariant();
         return string.Concat(text.AsSpan(0, digitsAt), digits.Length == 0 ? "0" : digits);
     }
+}
+
+/// <summary>
+/// Where a printed address falls in its space, the word and then the byte in it. The text does not say how many bytes make a
+/// word, so two are put in order here and nothing is added to one: where a run of bytes ends, the server says (B16, B17).
+/// </summary>
+internal readonly record struct AddressPosition(string Space, ulong Word, ulong Byte)
+{
+    /// <summary>The position of an address as the program prints it, or as <see cref="AddressForm.Normalize"/> leaves it; the first of its space for text that is none.</summary>
+    public static AddressPosition Of(string address)
+    {
+        var digitsAt = address.LastIndexOf(':') + 1;
+        var parts = address[digitsAt..].Split('.', 2);
+        return new AddressPosition(address[..digitsAt], Hex(parts[0]), parts.Length > 1 ? Hex(parts[1]) : 0);
+
+        static ulong Hex(string digits) =>
+            ulong.TryParse(digits, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var number) ? number : 0;
+    }
+
+    /// <summary>At the other's place or ahead of it, in one space.</summary>
+    public bool IsUpTo(AddressPosition other) => Space == other.Space && (Word, Byte).CompareTo((other.Word, other.Byte)) <= 0;
 }

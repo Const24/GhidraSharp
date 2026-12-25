@@ -181,8 +181,11 @@ public interface GhidraEngine {
     /** Full detail for one function (by entry address or name): typed signature, params, locals, callers. */
     FunctionDetailResult getFunction(String address, String name, boolean includeCallers);
 
-    /** What an address is, where having no block or no function is an answer and not a failure. */
-    AddressResult describeAddress(String address);
+    /**
+     * What an address is, where having no block or no function is an answer and not a failure; with a {@code length} above 0
+     * also where the last of that many bytes from it lies.
+     */
+    AddressResult describeAddress(String address, int length);
 
     /**
      * The defined data item at {@code address} (or an undefined marker if none), or with {@code dataType} set, the
@@ -704,13 +707,14 @@ public interface GhidraEngine {
 
     /**
      * What an address is; memoryBlock, the function and the code unit are empty where nothing holds it. codeUnit is
-     * "instruction", "data" or "undefined", and codeUnitStart where that unit starts.
+     * "instruction", "data" or "undefined", and codeUnitStart where that unit starts. lastAddress is empty where no run
+     * was asked about, or where it goes past the end of the space.
      */
     record AddressResult(boolean success, String address, String memoryBlock, String functionName,
-                         String functionEntry, String codeUnit, String codeUnitStart, String error) {
+                         String functionEntry, String codeUnit, String codeUnitStart, String lastAddress, String error) {
 
         public static AddressResult failure(String error) {
-            return new AddressResult(false, "", "", "", "", "", "", error);
+            return new AddressResult(false, "", "", "", "", "", "", "", error);
         }
     }
 

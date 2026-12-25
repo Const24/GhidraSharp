@@ -676,7 +676,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
 
     @Override
     public void describeAddress(DescribeAddressRequest request, StreamObserver<DescribeAddressReply> responseObserver) {
-        GhidraEngine.AddressResult r = engine.describeAddress(request.getAddress());
+        GhidraEngine.AddressResult r = engine.describeAddress(request.getAddress(), request.getLength());
         responseObserver.onNext(DescribeAddressReply.newBuilder()
                 .setSuccess(r.success())
                 .setError(nullToEmpty(r.error()))
@@ -686,6 +686,7 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
                 .setFunctionEntry(nullToEmpty(r.functionEntry()))
                 .setCodeUnit(nullToEmpty(r.codeUnit()))
                 .setCodeUnitStart(nullToEmpty(r.codeUnitStart()))
+                .setLastAddress(nullToEmpty(r.lastAddress()))
                 .build());
         responseObserver.onCompleted();
     }
