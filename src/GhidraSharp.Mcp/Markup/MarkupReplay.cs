@@ -260,8 +260,14 @@ internal sealed partial class MarkupReplay(
     // Asked once every type is laid: a pass takes data and lays the same again on its way, which replaces nothing (D277).
     private async Task TellWhatTheTypesReplacedAsync()
     {
-        foreach (var (at, (stood, length)) in _before)
+        // A program that carries a journal of thousands of places is not read twice for a pass that wrote none of them.
+        foreach (var (at, (stood, length)) in _before.Where(_ => _typeWrites > 0))
         {
+            // Once one differs, the others are asked for only where a line took what stood there.
+            if (!_typesAsTheyStood && !_takenBy.ContainsKey(at))
+            {
+                continue;
+            }
             var now = await DataAtAsync(at).ConfigureAwait(false);
             _typesAsTheyStood &= now?.DataType == stood && (now?.Length ?? 0) == length;
             if (now?.DataType != stood && stood is not null && !ClaimsNothing(stood) && _takenBy.TryGetValue(at, out var line))
