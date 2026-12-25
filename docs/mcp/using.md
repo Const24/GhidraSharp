@@ -779,9 +779,9 @@ the journal takes lines does it from the start (D282).
 clean and for an applied line that replaces a value standing there; the rows of those lines come after all the others. Run it before
 deleting a store as well: on a program that already carries its journal, everything but the lines in another form
 should come back `existing`, and anything else is what the store holds that the journal does not. With `dryRun` false it writes,
-and `save_program` keeps that. A second replay writes nothing, and its `note` says so. The reply's `completed` is false where the journal refused the lines
-of what the pass displaced and the pass was rolled back: the counts then say what it came to, and nothing is written. After such a
-pass, the next `open_program` still counts `before_last_import`.
+and `save_program` keeps that. A second replay writes nothing, and its `note` says so. The reply's `completed` is false where
+the journal refused the lines of what the pass displaced and the pass was rolled back: the counts then say what it came to, and
+nothing is written. After such a pass, the next `open_program` still counts `before_last_import`.
 
 What a replay promises: on a project rebuilt from the same binary, a journal of edits made through these tools, scripts aside,
 comes back as they left it, each place typed at the type and length they left and each type with the members they left, each

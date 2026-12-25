@@ -7539,7 +7539,7 @@ answered with the error, what the pass had written before it was in no report, a
 
 ## D276 — a replay takes the type steps in the order the program took them
 
-**Proposed (amends D214's bullets "Each line a step" and "The store is judged before any write").** D214 replays the
+**Accepted (amends D214's bullets "Each line a step" and "The store is judged before any write").** D214 replays the
 `define_struct` and `set_type` lines in the journal's order, since each was taken live on what the lines before it left. A
 line no save reached breaks that. The next session took its lines on a program without the lost one, and the program holds
 what they laid. Replayed in the journal's order, the lost line and the lines after it met a program they were never taken
@@ -7563,7 +7563,9 @@ What a replay does now:
   its pass ends, one it had held before among them: the lines the journal wrote after such a one stand without it, as a later
   session's do. At the end the second list follows the first, and that is the order the steps replay in. Where nothing was
   taken after the loss, as on a project rebuilt after its last session, no line moves.
-- **The run of lines the program holds is looked for in the first list alone.** The journal says that it lacks the others.
+- **The run of lines the program holds is looked for in the first list alone.** The journal says that it lacks the others. So on
+  a project imported again every line is replayed, those too that come to nothing together, as data laid and cleared before the
+  first type line, which counted `existing` where the bare program was taken to hold them. What stands at the end is the same.
 - **A step of the second list is superseded where a line taken without it was laid on its bytes, or states its type
   again.** That line is the journal's last word there. The step is counted under `journal.superseded` and not replayed. A
   lost line of C source, some of whose types such a line states again, is stated with those kept as they stand. A line
@@ -7630,6 +7632,50 @@ What a replay does now:
   - An import that no line of the journal records, as one another process made into the same store, is not read as one:
     the steps before it count as held by a program that lacks them.
   - A journal with no type line has no steps, and folds as D214 says.
+- **What holds it:** `MarkupFoldTests` holds the order with no JVM: a lost line behind those taken without it, red with the move
+  at `writable_open` out; the superseded ones, red with the drop out; the journal's own order where nothing was taken after the
+  loss and where a completed replay brought the lines back, red with that return out; and a line a pass did not lay kept behind
+  what was taken since, one a save had reached before the pass among them, red with `left` not read and with the held lines not
+  asked of it.
+  - `StructDefinitionIntegrationTests` takes the sequences above and others through the tools with a forced close as the loss.
+    What a save held stands after the wet pass, and the dry pass says what the wet one does: red with the lost lines replayed
+    where they were written, and with the question at the step's turn out. An `int` of a later session stays under a lost
+    struct's bytes, red by the same edit.
+  - What is in the way and what is not: lines lost together, and a project imported again with one line typed before the
+    replay, come back whole in one pass, red with an earlier line's data always in the way, with the word of a step behind
+    out, and with the length of an item in the way not asked. A type that holds the one made longer, by value, in a union, as
+    an array, through a typedef, in C source, takes no later line's data, and a function pointer's parameter holds nothing:
+    red with what an item is made of not asked, and with the first of those types alone asked.
+  - Every step, whatever brought it to its turn: thirteen journals with a line no pass can land, a value or a layout no line
+    explains, a pass that kept the program's value, and a line that waits for its type's own. Each took saved data that no line
+    named. Red with a step asked only where a later line stands ahead of it, with a type kept back or refused taken to stand as
+    stated, and with a line whose value stands laid again.
+  - What a pass left is asked again: four journals whose data in the way goes in the same pass, red with the second asking out;
+    and `left` names a line of each kind the pass did not lay, red with each kind's own naming out. A layout the replay laid is no
+    foreign one to the next pass, red with a source checked alone and not around the types stated since.
+  - The plays: a pass is played twice where the line behind a moved one is left or refused, and once where that line's word was
+    done; red with the second play out, and with the clear whose data was gone taken for a line that laid nothing. A chain of
+    eight lost structs, each laid on trust for the next, is settled by the eighth play and has no row, and one of nine has its
+    rows at each pass until what holds the last one back is cleared: red with six plays, and with nine. A pass that ends as it
+    began writes nothing, counts what it laid `existing` and leaves `unsaved_changes` false, red with the end not compared.
+  - What a pass left the next asks for again: left behind a `short` typed there since, laid once its bytes are bare. Red with the
+    `replay` line naming none, and with the fold not reading it. A line under another base keeps its row, red with the base out
+    of the test of shared bytes. Of two structs one lost line states, the one stated again since stays as it is, red with both
+    stated. A type line refused behind a layout that a line of the pass replaced names that layout (D277).
+  - `AddressSpaceEdgeTests` loses a struct on an image whose addresses count words: it comes back beside an `int` typed past its
+    end since, and is left for a `short` that its line never reached; red with its length added to its address.
+  - `LostLineReplayTests` takes the eighty-four journals of `LostLineSequences.txt` on Ghidra and asks five things that need
+    no model: dry says what wet does, row by row; a saved value stands after the wet pass, or a row names it; data typed
+    since the loss stands, but where a lost line's own word is that it takes it; a lost line is back, or a later line or data
+    its own word does not name is in its place, as the engine's preview tells; and a second dry pass finds nothing to apply.
+    Fifty-six of them broke one on the replay before this decision, most by a loss with no row. One does with the lost lines
+    replayed where they were written, as the question at each step's turn guards most of what the order does, eight with that
+    question out too, and sixteen with a line left for data at its own place or that its own line names.
+  - Beside the suite, 2,047 journals were taken live once, drawn at random, over types that hold types, or around the shapes that
+    had broken an earlier build, and what Ghidra held was read before and after a dry pass and three wet ones. No saved value went
+    without a row that names it, dry said what wet did, and no line was left whose bytes were bare. The second pass wrote again in
+    three: in two a function is made where a lost clear had made room for it, which no type line decides, and in one the
+    `define_struct` tool itself takes two statements of one source before it calls it unchanged.
 
 ## D277 — a replay's applied line that replaces a standing value has a row, dry as wet
 
@@ -7681,11 +7727,12 @@ line `applied` with no row, dry and wet: what a wet pass would replace could not
     also where the line names a type the pass makes, and none for data the pass laid and took itself. Red with the row out
     of the step and out of the type line, and with what the pass laid counted as what stood. Its live sequences have no row
     on a rebuilt store, red by the same edit.
-  - And the values beside a conflict: one the conflict's line takes, one the line behind it takes where the program's
-    value is kept, and two layouts one type line states, one of them changed by no line. Red with the conflict's row made of
-    the foreign value alone, or with the step's row out. With that line kept back, the other of its two types stands as it was
-    saved, red with the line ahead of it laid; and a type a lost line keeps has no row of that line, on three journals where
-    each pass wrote it again, red with every type of the engine's answer taken for the line's.
+  - And the values beside a conflict: one the conflict's line takes, one the line behind it takes where the program's value
+    is kept, one behind a line that an earlier version's pass did not lay and a later line repeats, and two layouts one type
+    line states, one of them changed by no line. Red with the conflict's row made of the foreign value alone, or with the
+    step's row out. With that line kept back, the other of its two types stands as it was saved, red with the line ahead of
+    it laid; and a type a lost line keeps has no row of that line, on three journals where each pass wrote it again, red with
+    every type of the engine's answer taken for the line's.
 
 ## D278 — over a volatile range a mask that also masks the status register is cut to its lowest bit in the C, and a test holds it
 

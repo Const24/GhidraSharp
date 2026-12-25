@@ -2152,18 +2152,20 @@ the first of them.
 - **Known limit: a started server disposed while a pass of its client is open waits its ten seconds,** and is then killed. The
   close it sends is a call of no pass, so it waits for the pass that nobody ends. Dispose the pass first.
 - **What holds it:** `PassIntegrationTests`, through the client on real Ghidra. A pass with a write of each kind rolled back
-  reads as the program did before it, at once, after a save and after a new open, a comment made before it and not saved among
-  what is read, and Ghidra's own flag says of changes what it said; a pass kept is the program, and a save holds it; the same on
-  a program opened read-only and on one imported with no project; a client that goes takes its pass with it, and the call behind
-  it is answered; another caller's read waits, and its sweep between two functions, while the pass's own go on; and each refused
-  call is refused, and the pass goes on. Red with the pass made an entry nested in the outer transaction and ended as aborted,
-  which takes back nothing a read sees, as the outer one goes on; with a keep for the roll back, and a roll back for the keep; with the pass's own transaction left
-  out; with the stream's cancel unheard; with the turn out of the interceptor, and out of the sweep; and with a save, and with a
-  script, let into a pass. A script leaves a transaction open, and no pass begins on that program, writable or not: red with
-  the entries not counted, where the pass's comment stood after it was rolled back. A save, a begin and a read through the client
-  of a pass that has ended are each told that it has, red with the refused calls refused by their name first. `PassTurnTest` holds the order of the turns with no Ghidra, `GhidraSharpServiceImplTest` the stream, its
-  cancel and what an end carries, `MappingContractTests` and `ErrorContractTests` what the client sends and throws, and
-  `CallLimitContractTests` a pass held open past the limit and a stuck call inside one.
+  reads as the program did before it, at once, after a save and after a new open, a comment made before it and not saved
+  among what is read, and Ghidra's own flag says of changes what it said; a pass kept is the program, and a save holds it;
+  the same on a program opened read-only and on one imported with no project; a client that goes takes its pass with it, and
+  the call behind it is answered; another caller's read waits, and its sweep between two functions, while the pass's own go
+  on; and each refused call is refused, and the pass goes on. Red with the pass made an entry nested in the outer
+  transaction and ended as aborted, which takes back nothing a read sees, as the outer one goes on; with a keep for the roll
+  back, and a roll back for the keep; with the pass's own transaction left out; with the stream's cancel unheard; with the
+  turn out of the interceptor, and out of the sweep; and with a save, and with a script, let into a pass. A script leaves a
+  transaction open, and no pass begins on that program, writable or not: red with the entries not counted, where the pass's
+  comment stood after it was rolled back. A save, a begin and a read through the client of a pass that has ended are each
+  told that it has, red with the refused calls refused by their name first. `PassTurnTest` holds the order of the turns with
+  no Ghidra, `GhidraSharpServiceImplTest` the stream, its cancel and what an end carries, `MappingContractTests` and
+  `ErrorContractTests` what the client sends and throws, and `CallLimitContractTests` a pass held open past the limit and a
+  stuck call inside one.
 
 ## B79 — a preview gives each item it would take, and the data that holds a type back
 
