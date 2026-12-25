@@ -195,6 +195,10 @@ internal sealed partial class MarkupReplay(
     private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
     // By its line, the ranges of the body of each function this pass made.
     private readonly Dictionary<int, List<Extent>> _bodies = [];
+    // The places a function's definition decoded again from one it calls or jumps to on, each clear of which leaves its code (D286).
+    private readonly List<(FoldedEdit Function, HashSet<string> Places)> _decodedAgain = [];
+    // Where a function this pass made goes on into bytes a clear has opened, with the data at which that flow stops, null until asked (D287).
+    private readonly List<(FoldedEdit Function, string Place, HashSet<string>? StopsAt)> _opened = [];
 
     /// <summary>
     /// Plays the fold over the program in a pass and keeps it, or in a dry run rolls it back. The caller holds the program's write
@@ -701,8 +705,9 @@ internal sealed partial class MarkupReplay(
     private static bool IsAbove(FoldedEdit step, FoldedEdit function) =>
         step.Line < function.Line && step.ImportBase == function.ImportBase && function.TakenWithout?.Contains(step.Line) != true;
 
+    // Than the step the function goes behind by what the plays before this one showed, and this one so far.
     private bool IsLater(FoldedEdit step, FoldedEdit function) =>
-        !known.Behind.TryGetValue(function.Line, out var its) || TurnOf(step.Line) > TurnOf(its);
+        new[] { known, _shows }.All(shown => !shown.Behind.TryGetValue(function.Line, out var its) || TurnOf(step.Line) > TurnOf(its));
 
     // What stands where a function's flow goes on, by address, in the words LeavesAtItsPlace has: in the bytes of the next instruction
     // and of its delay slot, whose data stops the decoding at the branch. A decode and a preview, which write nothing.
@@ -731,21 +736,37 @@ internal sealed partial class MarkupReplay(
 
     // The functions this pass made that a step stands above and meets go behind the last step above them that says what its place
     // holds. A type meets the code it would take: the engine names the first instruction, and the bodies this pass made say whose
-    // others there are; what no line's function holds is of those that call it. A clear meets a function that calls the data it takes,
-    // which the definition passed over (D287).
+    // others there are; what is not a later line's function's own is of those that go to it. A clear meets a function that goes to
+    // the data it takes, which the definition passed over (D287).
     private async Task NoteFunctionsMadeSinceAsync(FoldedEdit step, DataTypePreview taking)
     {
-        var called = Clears(step) ? taking.Taken.Count > 0 ? step.Address : null : taking.FirstInstruction;
-        if (!looksAhead || called is null || !_functions.Any(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
+        if (!looksAhead || !_functions.Any(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
         {
             return;
         }
-        var holder = LineOf((await DescribedAsync(called).ConfigureAwait(false))?.FunctionEntry);
-        var callers = holder is null ? await CallersMadeSinceAsync(step, called).ConfigureAwait(false) : [];
-        var bytes = Extent.Of(step.Address, step.Last);
-        foreach (var function in _functions.Where(function => IsAbove(step, function) && _bodies.TryGetValue(function.Line, out var body)
-            && (function == holder || callers.Contains(function) || (!Clears(step) && body.Exists(bytes.Meets)))))
+        IReadOnlyCollection<FoldedEdit> met;
+        if (Clears(step))
         {
+            met = taking.Taken.Count > 0 ? await StoppedAtAsync(step).ConfigureAwait(false) : [];
+        }
+        else if (taking.FirstInstruction is { } code)
+        {
+            var bytes = Extent.Of(step.Address, step.Last);
+            var holder = LineOf((await DescribedAsync(code).ConfigureAwait(false))?.FunctionEntry);
+            var going = holder?.Line > step.Line ? [] : await GoingToAsync(AddressForm.Normalize(code)!).ConfigureAwait(false);
+            met = [.. _functions.Where(function => _bodies.TryGetValue(function.Line, out var body)
+                && (function == holder || going.Contains(function) || body.Exists(bytes.Meets)))];
+        }
+        else
+        {
+            return;
+        }
+        foreach (var function in met.Where(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
+        {
+            if (Clears(step))
+            {
+                _opened.Add((function, step.Address, null));
+            }
             var last = _steps.FindLast(other => IsAbove(other, function) && Names(other, step.Address))!;
             if (IsLater(last, function))
             {
@@ -840,36 +861,111 @@ internal sealed partial class MarkupReplay(
         !(clear.TookCode || clear.EarlierTookCode)
         || (await DescribedAsync(place).ConfigureAwait(false) is { } code && await IsMadeSinceAsync(clear, code).ConfigureAwait(false));
 
-    // A line that made the function which holds the code; or, where no line's function does, one that made a function which calls it.
-    private async Task<bool> IsMadeSinceAsync(FoldedEdit clear, AddressDescription code) =>
-        LineOf(code.FunctionEntry) is { } holder
-            ? holder.Line > clear.Line
-            : (await CallersMadeSinceAsync(clear, code.Address).ConfigureAwait(false)).Count > 0;
+    // A line that made the function which holds the code, or one whose function goes to it or to code it flows on from: by the lines'
+    // order alone, since a clear lost before the function was made cuts nothing of it either.
+    private async Task<bool> IsMadeSinceAsync(FoldedEdit clear, AddressDescription code)
+    {
+        var place = AddressForm.Normalize(code.Address)!;
+        if (LineOf(code.FunctionEntry)?.Line > clear.Line || _decodedAgain.Exists(run => run.Function.Line > clear.Line && run.Places.Contains(place)))
+        {
+            return true;
+        }
+        // The first of them decoded it again, and any after that found it standing.
+        if ((await GoingToAsync(place).ConfigureAwait(false)).Where(function => function.Line > clear.Line).MinBy(function => function.Line) is not { } first)
+        {
+            return false;
+        }
+        _decodedAgain.Add((first, await DecodedAgainFromAsync(place, first).ConfigureAwait(false)));
+        return true;
+    }
 
     private FoldedEdit? LineOf(string? entry) =>
         AddressForm.Normalize(entry) is { } at ? _functions.FirstOrDefault(made => made.Address == at && UnderOtherBase(made) is null) : null;
 
-    // The functions whose lines stand below a step and which call a place directly: the definition of each decoded what stands there,
-    // or would have. Not through a register or a table, whose reference is analysis's and which a definition does not follow.
-    private async Task<IReadOnlyCollection<FoldedEdit>> CallersMadeSinceAsync(FoldedEdit step, string place)
+    // The functions of the journal that call a place or jump to it directly, which a definition follows and decodes. Not through a
+    // register or a table, whose reference is analysis's and which it does not follow.
+    private async Task<HashSet<FoldedEdit>> GoingToAsync(string place)
     {
-        var callers = new HashSet<FoldedEdit>(ReferenceEqualityComparer.Instance);
+        var going = new HashSet<FoldedEdit>(ReferenceEqualityComparer.Instance);
         try
         {
-            foreach (var call in await _client.GetReferencesToAsync(place, ct).ConfigureAwait(false))
+            foreach (var flow in await _client.GetReferencesToAsync(place, ct).ConfigureAwait(false))
             {
-                if (call.ReferenceType is "UNCONDITIONAL_CALL" or "CONDITIONAL_CALL"
-                    && LineOf((await DescribedAsync(call.FromAddress).ConfigureAwait(false))?.FunctionEntry) is { } caller && IsAbove(step, caller))
+                if (flow.ReferenceType is "UNCONDITIONAL_CALL" or "CONDITIONAL_CALL" or "UNCONDITIONAL_JUMP" or "CONDITIONAL_JUMP"
+                    && LineOf((await DescribedAsync(flow.FromAddress).ConfigureAwait(false))?.FunctionEntry) is { } function)
                 {
-                    callers.Add(caller);
+                    going.Add(function);
                 }
             }
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            // Nothing is known of who calls it: the line goes as it comes.
+            // Nothing is known of who goes there: the line goes as it comes.
         }
-        return callers;
+        return going;
+    }
+
+    // The instructions a definition decoded again from a place on. It stops at code that stands, and what stood when the function was
+    // made the journal says: all but what a clear above its line had taken. A delay slot has no line of its own and goes with its branch.
+    private async Task<HashSet<string>> DecodedAgainFromAsync(string place, FoldedEdit function)
+    {
+        var places = new HashSet<string>(StringComparer.Ordinal) { place };
+        var cleared = _steps.Where(step => Clears(step) && (step.TookCode || step.EarlierTookCode) && step.Line < function.Line)
+            .Select(step => step.Address).ToHashSet(StringComparer.Ordinal);
+        try
+        {
+            var flow = await _client.GetFlowBodyAsync(place, ct: ct).ConfigureAwait(false);
+            var code = flow.HeldBy is null ? flow.Instructions : await _client.GetInstructionsAsync(place, 0, ct).ConfigureAwait(false);
+            foreach (var instruction in code.SkipWhile(instruction => AddressForm.Normalize(instruction.Address) != place).Skip(1)
+                .Where(instruction => !instruction.Representation.StartsWith('_')))
+            {
+                if (AddressForm.Normalize(instruction.Address) is not { } next || !cleared.Contains(next))
+                {
+                    break;
+                }
+                places.Add(next);
+            }
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // The place itself is known, and what follows it goes as it comes.
+        }
+        return places;
+    }
+
+    // The functions that go to the place of a clear, or into bytes a clear ahead of it opened and on from there to its place.
+    private async Task<IReadOnlyCollection<FoldedEdit>> StoppedAtAsync(FoldedEdit clear)
+    {
+        var stopped = await GoingToAsync(clear.Address).ConfigureAwait(false);
+        for (var i = 0; i < _opened.Count; i++)
+        {
+            var (function, place, stops) = _opened[i];
+            // Asked at the next clear, since the one that opened the place writes after this look.
+            stops ??= await FlowStopsAtAsync(place).ConfigureAwait(false);
+            _opened[i] = (function, place, stops);
+            if (stops.Contains(clear.Address))
+            {
+                stopped.Add(function);
+            }
+        }
+        return stopped;
+    }
+
+    private async Task<HashSet<string>> FlowStopsAtAsync(string place)
+    {
+        var stops = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var stop in (await _client.GetFlowBodyAsync(place, ct: ct).ConfigureAwait(false)).DecodingStopped)
+            {
+                stops.UnionWith((await WhatStandsInTheWayAsync(stop.Address, instructionSetBit: false).ConfigureAwait(false)).Select(stands => stands.Address));
+            }
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // Code cannot start there: nothing flows on.
+        }
+        return stops;
     }
 
     // What a set_type line met that is not the journal's to take: why it is a conflict, the data, and the code in words.

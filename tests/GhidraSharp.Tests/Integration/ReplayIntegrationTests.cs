@@ -1030,24 +1030,25 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(("instruction", null), await CalleeAsync());
     }
 
-    // A routine at 0x2040 that one function calls directly and one through a register.
+    // A routine at 0x2040 that one function calls directly, one through a register, and one jumps to.
     private static byte[] ARoutineAndItsCallers() => FlowImage.Of(
         0x80,
         (0x00, [0x000B, 0x0009]),                                           // rts; nop
         (0x20, [0xB00E, 0x0009, 0x000B, 0x0009]),                           // bsr 0x2040; nop; rts; nop
-        (0x40, [0xE003, 0x000B, 0x0009]),                                   // mov #3,r0; rts; nop
+        (0x30, [0xE001, 0xA005, 0x0009]),                                   // mov #1,r0; bra 0x2040; nop
+        (0x40, [0xE003, 0x8F01, 0xE104, 0xE205, 0x000B, 0x0009]),           // mov #3,r0; bf/s 0x2048; mov #4,r1; mov #5,r2; rts; nop
         (0x60, [0xD102, 0x410B, 0x0009, 0x000B, 0x0009, 0x0009, 0x0000, 0x2040]));  // mov.l @(0x206c),r1; jsr @r1; nop; rts; nop
 
     private const string Routine = "00002040";
     private const string Caller = "00002020";
     private const string CallerThroughARegister = "00002060";
-    private const string Whole = "2040 instruction, 2042 instruction, 2044 instruction";
-    private const string Cut = "2040 undefined, 2042 instruction, 2044 instruction";
+    private const string Jumper = "00002030";
+    private const string Whole = "2040 instruction, 2042 instruction, 2044 instruction, 2046 instruction, 2048 instruction, 204a instruction";
 
     private static async Task<string> RoutineAsync(Bench bench)
     {
         var units = new List<string>();
-        foreach (var at in new[] { "2040", "2042", "2044" })
+        foreach (var at in new[] { "2040", "2042", "2044", "2046", "2048", "204a" })
         {
             units.Add($"{at} {await UnitAtAsync(bench, at)}");
         }
@@ -1059,7 +1060,11 @@ public sealed class ReplayIntegrationTests : IEngineGated
 
     // The definition of a function decodes what it calls and makes no function of it. A replay took the routine for the clear's own
     // past and cut its first instruction with no row, on the program that had lost nothing too; and made the function ahead of a
-    // clear whose data stood where it calls, which left the routine undecoded with no row (D286, D287).
+    // clear whose data stood where it calls, which left the routine undecoded with no row. A clear over a range has a line for each
+    // instruction, and data in two items one for each, the second here from a delay slot on, and the call names the first alone; data
+    // in the caller's own body is shown in the one play with it. A routine that was a function before the
+    // clear is decoded again as well, by a jump as by a call; and a clear lost before the function was made says nothing of what that
+    // decoded (D286, D287).
     [Theory]
     [InlineData("carried", "existing define_function 1, set_type 1", 1)]
     [InlineData("carried, saved", "existing define_function 1, set_type 1", 1)]
@@ -1075,6 +1080,21 @@ public sealed class ReplayIntegrationTests : IEngineGated
     [InlineData("the caller lost, a type line", "applied define_function 1, define_struct 1; existing set_type 1", 1)]
     [InlineData("data, the caller and its clear lost, a type line", "applied define_function 1, define_struct 1, set_type 1; existing set_type 1; row applied set_type at 2040: value_replaced", 2)]
     [InlineData("data, rebuilt, a type line", "applied define_function 1, define_struct 1, set_type 2", 2)]
+    [InlineData("whole, carried, saved", "existing define_function 1, set_type 4", 1)]
+    [InlineData("whole, carried, saved, a type line", "existing define_function 1, define_struct 1, set_type 4", 1)]
+    [InlineData("whole, rebuilt", "applied define_function 1; existing set_type 4", 1)]
+    [InlineData("whole, rebuilt, the routine decoded, a type line", "applied define_function 1, define_struct 1; existing set_type 4", 1)]
+    [InlineData("whole, the caller lost", "applied define_function 1; existing set_type 4", 1)]
+    [InlineData("data, whole, the caller and its clear lost", "applied define_function 1, set_type 2; row applied set_type at 2040: value_replaced; row applied set_type at 2044: value_replaced", 2)]
+    [InlineData("data, whole, rebuilt, a type line", "applied define_function 1, define_struct 1, set_type 4", 2)]
+    [InlineData("data, in the caller too, the caller and its clear lost", "applied define_function 1, set_type 2; row applied set_type at 2040: value_replaced; row applied set_type at 2024: value_replaced", 2)]
+    [InlineData("a function, carried, saved", "existing define_function 2, set_type 1", 1)]
+    [InlineData("a function, whole, rebuilt", "applied define_function 2; existing set_type 4", 1)]
+    [InlineData("a function, whole, carried, saved, a type line", "existing define_function 2, define_struct 1, set_type 4", 1)]
+    [InlineData("a function, by a jump, carried, saved", "existing define_function 2, set_type 1", 1)]
+    [InlineData("a function, by a jump, whole, rebuilt", "applied define_function 2; existing set_type 4", 1)]
+    [InlineData("the clear lost, carried, saved", "existing define_function 1, set_type 1", 1)]
+    [InlineData("the clear lost, rebuilt, the routine decoded", "applied define_function 1; existing set_type 1", 1)]
     public async Task A_routine_a_clear_had_opened_is_decoded_again_by_the_function_that_calls_it(string shape, string expected, int plays)
     {
         bool Is(string part) => shape.Split(", ").Contains(part);
@@ -1084,21 +1104,44 @@ public sealed class ReplayIntegrationTests : IEngineGated
         if (Is("data"))
         {
             await AnnotationTools.SetType(sessions, journal, id, Routine, "int", Ct);
+            if (Is("whole"))
+            {
+                await AnnotationTools.SetType(sessions, journal, id, "2044", "int", Ct);
+            }
+            if (Is("in the caller too"))
+            {
+                await AnnotationTools.SetType(sessions, journal, id, "2024", "int", Ct);
+            }
+        }
+        else if (Is("a function"))
+        {
+            await AnnotationTools.DefineFunction(sessions, journal, id, Routine, ct: Ct);
         }
         else
         {
             await DecodeTheRoutineAsync(bench);
         }
-        if (Is("the caller and its clear lost"))
+        if (Is("the caller and its clear lost") || Is("the clear lost"))
         {
             await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
         }
-        await AnnotationTools.ClearData(sessions, journal, id, Routine, includeInstructions: !Is("data"), ct: Ct);
+        await (Is("whole")
+            ? AnnotationTools.ClearData(sessions, journal, id, start: Routine, end: "204b", includeInstructions: !Is("data"), ct: Ct)
+            : AnnotationTools.ClearData(sessions, journal, id, Routine, includeInstructions: !Is("data"), ct: Ct));
+        if (Is("in the caller too"))
+        {
+            await AnnotationTools.ClearData(sessions, journal, id, "2024", ct: Ct);
+        }
         if (Is("the caller lost"))
         {
             await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
         }
-        await AnnotationTools.DefineFunction(sessions, journal, id, Caller, ct: Ct);
+        if (Is("the clear lost"))
+        {
+            await sessions.CloseAsync(id, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        await AnnotationTools.DefineFunction(sessions, journal, id, Is("by a jump") ? Jumper : Caller, ct: Ct);
         if (Is("a type line"))
         {
             await AnnotationTools.DefineStruct(sessions, journal, id, "Rec", [new(0, "int", "a")], ct: Ct);
@@ -1138,13 +1181,17 @@ public sealed class ReplayIntegrationTests : IEngineGated
     }
 
     // The controls: a caller defined before the clear, which decoded nothing since; a function that calls it through a register, by a
-    // reference analysis makes, where a definition decodes nothing; and code that no function of the journal calls. Each is cut as
-    // the clear left it.
+    // reference analysis makes, where a definition decodes nothing; and code that no function of the journal calls. And of a routine
+    // that is called, an instruction behind one that stood when the caller was defined, where the decoding ended: the second with the
+    // first never cleared, and the third with the second never cleared, or cleared after. Each is cut as the clear left it.
     [Theory]
-    [InlineData("the caller above")]
-    [InlineData("a computed call")]
-    [InlineData("nobody calls")]
-    public async Task A_routine_no_later_line_calls_by_itself_is_cleared_again(string control)
+    [InlineData("the caller above", "2040", "2040")]
+    [InlineData("a computed call", "2040", "2040")]
+    [InlineData("nobody calls", "2040", "2040")]
+    [InlineData("the second alone", "2042", "2042 2044")]
+    [InlineData("the first and the third", "2040 2046", "2046")]
+    [InlineData("the second after the caller", "2040 2046", "2042 2044 2046")]
+    public async Task A_routine_no_later_line_decoded_again_is_cleared_again(string control, string cleared, string cut)
     {
         await using var bench = new Bench(ARoutineAndItsCallers());
         await bench.OpenAsync();
@@ -1153,12 +1200,21 @@ public sealed class ReplayIntegrationTests : IEngineGated
         {
             await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Caller, ct: Ct);
         }
-        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Routine, includeInstructions: true, ct: Ct);
+        foreach (var place in cleared.Split(' '))
+        {
+            await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, place, includeInstructions: true, ct: Ct);
+        }
         if (control != "the caller above")
         {
-            await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, CallerThroughARegister, ct: Ct);
+            var later = control is "a computed call" or "nobody calls" ? CallerThroughARegister : Caller;
+            await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, later, ct: Ct);
         }
-        Assert.Equal(Cut, await RoutineAsync(bench));
+        if (control == "the second after the caller")
+        {
+            await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "2042", includeInstructions: true, ct: Ct);
+        }
+        var left = cut.Split(' ').Aggregate(Whole, (units, place) => units.Replace($"{place} instruction", $"{place} undefined", StringComparison.Ordinal));
+        Assert.Equal(left, await RoutineAsync(bench));
         if (control == "a computed call")
         {
             // What analysis finds of the call, and the code it decodes there.
@@ -1177,9 +1233,15 @@ public sealed class ReplayIntegrationTests : IEngineGated
 
         var wet = await bench.ReplayAsync(dryRun: false);
 
-        Assert.Equal(Cut, await RoutineAsync(bench));
+        Assert.Equal(left, await RoutineAsync(bench));
         Assert.Equal(
-            control == "a computed call" ? "applied set_type 1; existing define_function 1" : "applied define_function 1, set_type 1",
+            control switch
+            {
+                "a computed call" => "applied set_type 1; existing define_function 1",
+                "the first and the third" => "applied define_function 1, set_type 1; existing set_type 1",
+                "the second after the caller" => "applied define_function 1, set_type 2; existing set_type 1",
+                _ => "applied define_function 1, set_type 1",
+            },
             ToolReply.Replayed(wet));
     }
 

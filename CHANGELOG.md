@@ -1161,9 +1161,10 @@ below says what an older server answers, it is one that reports this client's wi
 - **A replay finds a clear already made.** A `set_type` line to `undefined` over bytes that hold nothing counts as
   `existing`: it was counted `applied` and written again at every pass, so a second replay did not write nothing.
   In a journal with a `define_struct` line, whose lines replay in order, the code such a line took where it starts at
-  its place now clears again with no `conflict` too. And a clear leaves code no call at its place took and the code of a
-  function a later line made, `existing` with no row: a replay cleared the first instruction of a function defined where
-  the clear had made room, on the program that carries the journal as on one built again.
+  its place now clears again with no `conflict` too. And a clear leaves code no call at its place took, the code of a
+  function a later line made and the code such a function calls or jumps to directly, `existing` with no row: a replay
+  cleared the first instruction of a function defined where the clear had made room, on the program that carries the
+  journal as on one built again.
   ([D187, D214, D286](docs/mcp/decisions.md))
 - **A replay finds `undefined4` a line laid.** Data that gives only a size claims nothing about its bytes: a line that
   laid it counts `existing`, where it was counted `applied` and written again at every pass, and a line wanting another

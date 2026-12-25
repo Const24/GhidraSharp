@@ -805,8 +805,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   conflict, and
   the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
   and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
-  again at every import (D187). Code that a clear meets and no call at its place took, or that a function made by a later line
-  holds, is no conflict either: it stays, and the line is `existing` (D286).
+  again at every import (D187). Code that a clear meets is no conflict either, and stays, the line `existing`, where no call at its
+  place took it, where a function made by a later line holds it, or where such a function calls it or jumps to it directly (D286).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
   step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
   took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the

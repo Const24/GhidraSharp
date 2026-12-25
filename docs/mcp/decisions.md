@@ -8117,15 +8117,19 @@ jumped to by the one defined after.
   first, which alone is called.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
-  and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing
-  unsaved that was not, red in every case with the look at whose code it is out. A routine a later definition calls stays, red with
-  that look asked of every clear; an instruction taken out of a function whose line stands above is taken again, red with the order
-  of the two lines not asked; code a type took that was cleared since is the clear's `conflict`, red with the last line's own word
-  alone; and a function made under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests`
-  clears code and decodes it again under the other instruction set, on the program that carries it, and in the same set on a
-  project built again, each with a type line in the journal and without: red with the look asked only of a clear that took data,
-  with it left out of a step's turn, and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds
-  which lines of a place a clear's stands for.
+  and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing unsaved
+  that was not, red in every case with the look at whose code it is out. A routine a later definition calls stays, red with that
+  look asked of every clear; so does one cleared with its code, by its first instruction and over its range, on the same programs
+  and where the clear was lost, a function made before or not, called or jumped to: red with the references not asked, with nobody
+  asked where a function holds the code, with the lost clear passed over, and with the instructions behind the first left to go.
+  It is cut as the clear left it where the caller's line stands above, where the call is computed, where nobody calls it, and
+  behind an instruction that stood when the caller was made. An instruction taken out of a function whose line stands above is
+  taken again, red with the order of the two lines not asked; code a type took that was cleared since is the clear's `conflict`,
+  red with the last line's own word alone; and a function made under another base keeps no code, red with its base not asked.
+  `PointedFunctionsIntegrationTests` clears code and decodes it again under the other instruction set, on the program that carries
+  it, and in the same set on a project built again, each with a type line in the journal and without: red with the look asked only
+  of a clear that took data, with it left out of a step's turn, and with it left out of the search for the lines the program
+  holds. `MarkupFoldTests` holds which lines of a place a clear's stands for.
 
 ## D287 — a function goes behind the type line above it that meets its bytes
 
@@ -8172,16 +8176,18 @@ made ahead of it.
   laid over such code before stays a `conflict` with its row, and takes it where the journal's value is kept. Where a save holds
   data there that a clear took since, the routine is not decoded again, with no row: a call whose code does not decode is no stop
   of the function's own.
-- **What holds it:** `ReplayIntegrationTests` saves data, clears it, defines a function there and loses the last two. With the data
-  at the function's entry or reaching into it, cleared by `clear_data` and by the type `undefined`, the first pass makes the function
-  whole in two plays and the next finds every line `existing`, red with the second play out; and so with the data in the body and
-  in a delay slot, red with refused functions alone put behind, and the slot with the data looked for at the stop alone. Four
-  controls stand in one play or keep their row: data no line above the function names, red with the place not asked; a type below
-  the function's line, red with the lines' order not asked; a type lost before the function was made, red with that not asked; and
-  functions and types that never meet, red with each function behind every type above it. A clear kept back for the program leaves
-  the function `failed`. `StructDefinitionIntegrationTests` lays a type ahead of the function, cleared since and not, with a type
-  line and without, on a project built again and after a loss: the code and the bodies are as they were live, red with the look at
-  the code under a type out, and with one function taken a play. `PointedFunctionsIntegrationTests` makes a function again under the
-  other instruction set over code a seed decodes at the import, red with that refusal passed over, and `StubFunctionsTests` a stub
-  whose target waits for a clear, red with the stub left in front. `MarkupFoldTests` holds what a function's line says of the types
-  the program lacked.
+- **What holds it:** `ReplayIntegrationTests` saves data, clears it, defines a function there and loses the last two. With the
+  data at the function's entry or reaching into it, cleared by `clear_data` and by the type `undefined`, the first pass makes the
+  function whole in two plays and the next finds every line `existing`, red with the second play out; and so with the data in the
+  body and in a delay slot, red with refused functions alone put behind, and the slot with the data looked for at the stop alone.
+  Four controls stand in one play or keep their row: data no line above the function names, red with the place not asked; a type
+  below the function's line, red with the lines' order not asked; a type lost before the function was made, red with that not
+  asked; and functions and types that never meet, red with each function behind every type above it. A clear kept back for the
+  program leaves the function `failed`. Data saved at the start of a routine the function calls, and with it a second item from a
+  delay slot on, puts the function behind the clears in two plays and leaves the routine whole, red with the clear's data not
+  looked at and with the first item alone. `StructDefinitionIntegrationTests` lays a type ahead of the function, cleared since and
+  not, with a type line and without, on a project built again and after a loss: the code and the bodies are as they were live, red
+  with the look at the code under a type out, and with one function taken a play. `PointedFunctionsIntegrationTests` makes a
+  function again under the other instruction set over code a seed decodes at the import, red with that refusal passed over, and
+  `StubFunctionsTests` a stub whose target waits for a clear, red with the stub left in front. `MarkupFoldTests` holds what a
+  function's line says of the types the program lacked.
