@@ -8108,7 +8108,7 @@ place read as its own past whoever had made it.
 
 ## D287 — a function goes behind the type line above it that meets its bytes
 
-**Proposed (amends D84's bullet "`define_function` goes first and highest first" and D214's words that the steps stand after
+**Accepted (amends D84's bullet "`define_function` goes first and highest first" and D214's words that the steps stand after
 `define_function`).** A replay makes the functions first, as data laid since must not cut a body. Where data stood, was cleared and
 a function was made in its room, that order is the wrong one. A save that held the data had the function refused for it, though the
 clear behind the function took it, and only the next pass made the function. Data in the function's body refused nothing:
@@ -8133,7 +8133,7 @@ made ahead of it.
 - **What must follow a function so moved moves with it:** a stub goes behind the line its target waits for (D283), and a target
   behind the one a function made before it waits for (D285). Where a line is left, to be asked again once the last has had its
   turn (D276), its functions wait with it.
-- **A journal where no function meets a type replays as it did,** in one play and with the same calls.
+- **A journal where no function meets a type replays as it did,** in one play.
 - Rejected: the refused lines asked again once the types are laid. It takes no second play, and leaves the function cut short, which
   nothing refused, and the type over the code.
 - Rejected: the clears ahead of the functions, in the fold. It moves every journal with a clear, takes a clear out of its place
@@ -8146,3 +8146,16 @@ made ahead of it.
   comes back whole where that data was cleared after the function was made.
 - **Known limit: code that a definition decoded and its function does not hold,** as a routine it calls, is no function's, so a type
   laid there before stays a `conflict` with its row, and takes that code where the journal's value is kept.
+- **What holds it:** `ReplayIntegrationTests` saves data, clears it, defines a function there and loses the last two. With the data
+  at the function's entry or reaching into it, cleared by `clear_data` and by the type `undefined`, the first pass makes the function
+  whole in two plays and the next finds every line `existing`, red with the second play out; and so with the data in the body and
+  in a delay slot, red with refused functions alone put behind, and the slot with the data looked for at the stop alone. Four
+  controls stand in one play or keep their row: data no line above the function names, red with the place not asked; a type below
+  the function's line, red with the lines' order not asked; a type lost before the function was made, red with that not asked; and
+  functions and types that never meet, red with each function behind every type above it. A clear kept back for the program leaves
+  the function `failed`. `StructDefinitionIntegrationTests` lays a type ahead of the function, cleared since and not, with a type
+  line and without, on a project built again and after a loss: the code and the bodies are as they were live, red with the look at
+  the code under a type out, and with one function taken a play. `PointedFunctionsIntegrationTests` makes a function again under the
+  other instruction set over code a seed decodes at the import, red with that refusal passed over, and `StubFunctionsTests` a stub
+  whose target waits for a clear, red with the stub left in front. `MarkupFoldTests` holds what a function's line says of the types
+  the program lacked.
