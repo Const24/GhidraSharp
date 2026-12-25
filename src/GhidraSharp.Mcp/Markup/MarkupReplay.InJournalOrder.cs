@@ -9,14 +9,14 @@ internal sealed partial class MarkupReplay
     /// <param name="Type">What a type line states, or null.</param>
     /// <param name="Edit">What a set_type line lays, or null.</param>
     /// <param name="Held">The program held it when the journal ends; a line it lacks is replayed whatever stands.</param>
-    /// <param name="Moved">Lines the journal wrote after this one, and the program took without it, stand ahead of it.</param>
-    /// <param name="StatedWithoutIt">The paths of the types those lines state.</param>
-    private sealed record TypeStep(int Line, FoldedType? Type, FoldedEdit? Edit, bool Held, bool Moved, IReadOnlySet<string> StatedWithoutIt);
+    private sealed record TypeStep(int Line, FoldedType? Type, FoldedEdit? Edit, bool Held);
 
-    // The moved lines laid though data stood in their way, each with the lines behind it that say they take that data, by item; and
-    // the set_type lines that did what they say, laid by this pass or found done.
+    // The lines laid though data stood in their way, each with the lines behind it that say they take that data, by item; and the
+    // set_type lines that did what they say, laid by this pass or found done.
     private readonly List<(int Line, List<List<FoldedEdit>> Takers)> _lookedAhead = [];
     private readonly HashSet<FoldedEdit> _did = new(ReferenceEqualityComparer.Instance);
+    // The set_type lines this play has left so far, with the row each has if it stays so.
+    private readonly List<(TypeStep Step, ReplayRow? Row)> _waiting = [];
 
     // A look ahead was wrong where every line that says it takes an item was left, refused or a conflict kept for the program.
     private List<int> LaidWrongly() =>
@@ -25,8 +25,8 @@ internal sealed partial class MarkupReplay
     /// <summary>
     /// The store is compared first with what the lines it held leave, each type as its last line states it and each place as its
     /// last line leaves it. The lines after the longest run from the first whose outcome it holds are replayed in order, each
-    /// asked at its turn what it would take: a value no line explains is a conflict, and a line that lines were moved ahead of
-    /// is left where it would take what is another line's word.
+    /// asked at its turn what it would take: a value no line explains is a conflict, and a set_type line is left where it would
+    /// take what is another line's word.
     /// </summary>
     private async Task ReplayInJournalOrderAsync(CancellationToken caller)
     {
@@ -40,6 +40,7 @@ internal sealed partial class MarkupReplay
                 // A line no write can land is counted now, and leaves nothing to compare.
                 if (await PlaceOfAsync(edit).ConfigureAwait(false) is not { } place)
                 {
+                    _left.Add(step.Line);
                     continue;
                 }
                 placeOf[edit] = place;
@@ -96,10 +97,40 @@ internal sealed partial class MarkupReplay
         var replacedLayouts = new Dictionary<string, string>(StringComparer.Ordinal);
         var made = new HashSet<string>(StringComparer.Ordinal);
         var statedBy = new Dictionary<string, FoldedType>(StringComparer.Ordinal);
+        // The types that stand otherwise than the last line of the pass to state each said, which was refused or kept back.
+        var notAsStated = new HashSet<string>(StringComparer.Ordinal);
+        var keptForTheProgram = KeptForTheProgram();
+        // The latest line of the journal ahead of the step whose turn it is, and each line that laid again what its place held.
+        var latest = steps.Take(held).Select(step => step.Line).DefaultIfEmpty(-1).Max();
+        var repeated = new List<(int Line, int Repeats)>();
+        var takenUnsaid = new List<(string At, string Name, int By)>();
         for (var i = 0; i < suffix.Count; i++)
         {
             caller.ThrowIfCancellationRequested();
             await (suffix[i].Type is { } type ? StateTypeAsync(type) : TypePlaceAsync(suffix[i], i)).ConfigureAwait(false);
+            latest = Math.Max(latest, suffix[i].Line);
+        }
+        await AskAgainAsync().ConfigureAwait(false);
+        foreach (var (step, row) in _waiting)
+        {
+            Count(Existing, step.Edit!, row);
+        }
+        // Data a step took though its line does not say so is gone with no word of it in the journal, so the lines that laid it are
+        // named as those the pass did not lay are: the program lacks them all.
+        foreach (var (at, name, by) in takenUnsaid)
+        {
+            if ((await DataAtAsync(at).ConfigureAwait(false))?.DataType != name)
+            {
+                _left.UnionWith(steps.Where(step => step.Line < by && step.Edit is { } edit && edit.Address == at && LeavesAtItsPlace(edit) == name)
+                    .Select(step => step.Line));
+            }
+        }
+        foreach (var (line, repeats) in repeated)
+        {
+            if (_left.Contains(repeats))
+            {
+                _left.Add(line);
+            }
         }
         _typesAsTheyStood &= made.Count == 0 && replacedLayouts.Keys.All(path => StoodAsStated(statedBy[path], path));
 
@@ -161,6 +192,30 @@ internal sealed partial class MarkupReplay
             return outcome;
         }
 
+        // What a play left is asked again behind its last step, as the next pass would ask it: a step behind may have taken the
+        // data in its way, or made it shorter. A round that lays none is the last.
+        async Task AskAgainAsync()
+        {
+            while (_waiting.Count > 0)
+            {
+                var again = _waiting.ConvertAll(left => left.Step);
+                _waiting.Clear();
+                _left.ExceptWith(again.Select(step => step.Line));
+                var from = suffix.Count;
+                suffix.AddRange(again);
+                steps.AddRange(again);
+                for (var i = from; i < suffix.Count; i++)
+                {
+                    caller.ThrowIfCancellationRequested();
+                    await TypePlaceAsync(suffix[i], i).ConfigureAwait(false);
+                }
+                if (_waiting.Count == again.Count)
+                {
+                    return;
+                }
+            }
+        }
+
         // Each type a replayed line states that stands with a layout no line of the journal states, by path, with that
         // layout. One that stands absent, empty as C's incomplete type, or as a line stated it, is the journal's own.
         async Task<Dictionary<string, string>> ForeignTypesAsync()
@@ -173,6 +228,12 @@ internal sealed partial class MarkupReplay
                 foreach (var type in fold.Types.Where(type => type.Types.Contains(path)))
                 {
                     await CheckAsync(type, []).ConfigureAwait(false);
+                    // Around those of its types another line states since, which stand as that one says.
+                    var others = type.Types.Where(other => type.StatedLater.Contains(other) || type.StatedWithoutIt?.Contains(other) == true).ToList();
+                    if (others.Count > 0 && others.Count < type.Types.Count)
+                    {
+                        await CheckAsync(type, others).ConfigureAwait(false);
+                    }
                     foreach (var ((_, kept), check) in checks.Where(entry => entry.Key.Line == type.Line))
                     {
                         if (check is not { Refusal: null or "differs" } || kept.Split('\n').Contains(path))
@@ -190,6 +251,17 @@ internal sealed partial class MarkupReplay
                 }
             }
             return foreign;
+        }
+
+        // Where the program's layout of a type is kept, the line that states it is kept back whole, and so no line ahead of it lays
+        // one that it would have replaced: each such type stands as it was saved.
+        HashSet<string> KeptForTheProgram()
+        {
+            var keptBack = keepJournal
+                ? []
+                : suffix.Where(step => step.Type is { } type && DecidedBy(type).Any(foreignTypes.ContainsKey)).ToList();
+            return keptBack.SelectMany(step => DecidedBy(step.Type!).Where(path => suffix.FindLast(other => Decides(other, path)) == step))
+                .ToHashSet(StringComparer.Ordinal);
         }
 
         // The layouts a line's types stood with that are gone at the pass's end, told on the last line of the pass that states each,
@@ -237,31 +309,51 @@ internal sealed partial class MarkupReplay
                 Wanted = wanted,
                 Detail = detail,
             };
+            // The program lacks what the line says, whatever kept it back.
+            void NotLaid()
+            {
+                _left.Add(type.Line);
+                notAsStated.UnionWith(DecidedBy(type));
+            }
             if (foreign.Count > 0 && !keepJournal)
             {
+                NotLaid();
                 Counted(Conflict, _ => ConflictRow([]));
+                return;
+            }
+            var asSaved = DecidedBy(type).Where(keptForTheProgram.Contains).ToList();
+            if (asSaved.Count > 0 && asSaved.Count == DecidedBy(type).Count())
+            {
+                NotLaid();
+                Counted(Existing, _ => null);
                 return;
             }
             DefineStructOutcome stated;
             try
             {
-                stated = await type.Definition.DefineAsync(_client, replace: true, checkOnly: false, ct, type.StatedWithoutIt).ConfigureAwait(false);
+                stated = await type.Definition
+                    .DefineAsync(_client, replace: true, checkOnly: false, ct, [.. type.StatedWithoutIt ?? [], .. asSaved]).ConfigureAwait(false);
             }
             catch (GhidraException e) when (e is not GhidraServerDiedException)
             {
+                NotLaid();
                 Counted(Failed, gone => FailedRow(ReplayReason.EngineRefused, e.Message, gone));
                 return;
             }
             if (stated.Refusal is not null)
             {
+                NotLaid();
                 Counted(Failed, gone => FailedRow(stated.Refusal, stated.Reason, gone));
                 return;
             }
+            notAsStated.ExceptWith(DecidedBy(type));
+            notAsStated.UnionWith(asSaved);
             if (stated.Changed)
             {
                 NoteTypeWrite();
             }
-            foreach (var row in stated.Types)
+            // A type kept as it stands is no statement of this line.
+            foreach (var row in stated.Types.Where(row => DecidedBy(type).Contains(row.Path) && !asSaved.Contains(row.Path)))
             {
                 statedBy[row.Path] = type;
                 if (row.Outcome is "created" or "completed")
@@ -292,14 +384,19 @@ internal sealed partial class MarkupReplay
         async Task TypePlaceAsync(TypeStep step, int turn)
         {
             var edit = step.Edit!;
-            // It laid again what its place held, and changed nothing to write. Where the pass left what it repeats, it is left too.
+            // It laid again what its place held, and changed nothing to write. Where the pass does not lay what it repeats, it is left too.
             if (edit.Repeated)
             {
-                if (steps.Take(held + turn).LastOrDefault(ahead => ahead.Edit?.Address == edit.Address) is { } repeated && _left.Contains(repeated.Line))
+                if (steps.Take(held + turn).LastOrDefault(ahead => ahead.Edit?.Address == edit.Address) is { } first)
                 {
-                    _left.Add(step.Line);
+                    repeated.Add((step.Line, first.Line));
                 }
                 Count(Existing, edit);
+                return;
+            }
+            if (IsOvertaken(step, turn))
+            {
+                Leave(step, null);
                 return;
             }
             var place = placeOf[edit];
@@ -324,14 +421,22 @@ internal sealed partial class MarkupReplay
                 Count(Existing, edit);
                 return;
             }
-            if (step.Moved && meets.Where(item => IsAnotherLinesWord(item, step, turn)).ToList() is { Count: > 0 } inTheWay)
+            var inTheWay = meets.Where(item => IsAnotherLinesWord(item, step, turn)).ToList();
+            // Where its value stands, at the length what is in its way leaves it, laid again it would only be the longer.
+            if ((inTheWay.Count > 0 || taking is null) && !Clears(edit)
+                && (await DataAtAsync(place).ConfigureAwait(false))?.DataType == LeavesAtItsPlace(edit))
+            {
+                _did.Add(edit);
+                Count(Existing, edit);
+                return;
+            }
+            if (inTheWay.Count > 0)
             {
                 var takers = inTheWay.ConvertAll(item => TakersBehind(AddressForm.Normalize(item.Address)!, turn));
                 var takenBehind = takers.TrueForAll(behind => behind.Count > 0);
                 if (!takenBehind || !looksAhead || judgedAlone.Contains(step.Line))
                 {
-                    _left.Add(step.Line);
-                    Count(Existing, edit, !takenBehind || looksAhead ? null : new ReplayRow
+                    Leave(step, !takenBehind || looksAhead ? null : new ReplayRow
                     {
                         Kind = edit.Kind,
                         Outcome = Existing,
@@ -347,6 +452,7 @@ internal sealed partial class MarkupReplay
             var met = taking is null ? null : MetNotTheJournals(taking, edit);
             if (met is not null && !keepJournal)
             {
+                _left.Add(step.Line);
                 Count(Conflict, edit, ConflictRow(edit, met));
                 return;
             }
@@ -357,6 +463,7 @@ internal sealed partial class MarkupReplay
             }
             catch (GhidraException e) when (e is not GhidraServerDiedException)
             {
+                _left.Add(step.Line);
                 Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = TypeRefusal(e), Wanted = spelled, Detail = e.Message });
                 return;
             }
@@ -367,15 +474,37 @@ internal sealed partial class MarkupReplay
                     edit, null, met.Reason == ReplayReason.InstructionInRange ? applied.Replaced ?? applied.Displaced : Worded(edit, met.Data), spelled));
             }
             CountLaid(edit, taking, met);
+            takenUnsaid.AddRange(meets.Select(item => (At: AddressForm.Normalize(item.Address)!, Name: item.DataType, By: step.Line))
+                .Where(item => !Names(edit, item.At) && Explains(item.At, item.Name)));
+        }
+
+        void Leave(TypeStep step, ReplayRow? row)
+        {
+            _left.Add(step.Line);
+            _waiting.Add((step, row));
+        }
+
+        // Whether a later line of the journal that stands ahead of the step was laid on its bytes: the program took that line
+        // without the step or over it, and it is the last word there, its data gone since or not.
+        bool IsOvertaken(TypeStep step, int turn)
+        {
+            if (latest < step.Line)
+            {
+                return false;
+            }
+            var bytes = Extent.Of(step.Edit!.Address, step.Edit.Last);
+            return steps.Take(held + turn).Where((ahead, i) => ahead.Line > step.Line && ahead.Edit is { Repeated: false } later
+                && (i < held || _did.Contains(later)) && Extent.Of(later.Address, later.Last).Meets(bytes)).Any();
         }
 
         // The steps behind this one whose own line says it takes what stands at the address.
         List<FoldedEdit> TakersBehind(string address, int turn) =>
             [.. suffix.Skip(turn + 1).Select(step => step.Edit).OfType<FoldedEdit>().Where(edit => !edit.Repeated && Names(edit, address))];
 
-        // Whether an item a moved step would take, or that holds it back, is another line's word than its own, which the pass
-        // leaves standing. What the step's line says it took is not, nor an earlier line's data that stood where the step's own
-        // reached then, unless a line taken without the step made it longer since. No line explains a foreign value: a conflict.
+        // Whether an item a step would take, or that holds it back, is another line's word than its own, which the pass leaves
+        // standing. What the step's line says it took is not, nor an earlier line's data that stood where the step's own reached
+        // then, unless it is longer now by a type that does not stand as the lines before the step stated it. No line explains a
+        // foreign value: a conflict.
         bool IsAnotherLinesWord(TakenData item, TypeStep step, int turn)
         {
             var edit = step.Edit!;
@@ -385,8 +514,10 @@ internal sealed partial class MarkupReplay
                 && !(LaidBy(at, item.DataType, turn) is { } by
                     && by.Line < step.Line
                     && AddressPosition.Of(at).IsUpTo(AddressPosition.Of(edit.Last ?? edit.Address))
-                    && (item.Length <= by.Length || !item.MadeOf.Any(step.StatedWithoutIt.Contains)));
+                    && (item.Length <= by.Length || !item.MadeOf.Any(path => notAsStated.Contains(path) || IsStatedAfter(path, step.Line))));
         }
+
+        bool IsStatedAfter(string path, int line) => fold.Types.Any(type => type.Line > line && type.Types.Contains(path));
 
         // The line that laid what stands at the address: of this pass, else the last ahead of the step to lay that type there, else
         // one behind it, as a pass whose line the journal refused had laid it.
@@ -426,19 +557,12 @@ internal sealed partial class MarkupReplay
     // Whether a set_type line's own word is that it takes what stands at the address.
     private static bool Names(FoldedEdit edit, string address) => edit.Address == address || edit.ClearedAt?.Contains(address) == true;
 
-    // Each step of the fold in its order, with whether lines the journal wrote after it stand ahead of it.
+    // Each step of the fold in its order.
     private IEnumerable<TypeStep> InTheOrderTaken()
     {
         var types = fold.Types.ToDictionary(type => type.Line);
         var edits = fold.Edits.Where(edit => edit.Kind == MarkupEntry.SetTypeKind).ToDictionary(edit => edit.Line);
-        var ahead = new List<int>();
-        foreach (var line in fold.Steps ?? [])
-        {
-            var since = ahead.Where(other => other > line).ToList();
-            var stated = since.Where(types.ContainsKey).SelectMany(other => types[other].Types).ToHashSet(StringComparer.Ordinal);
-            yield return new TypeStep(line, types.GetValueOrDefault(line), edits.GetValueOrDefault(line), ahead.Count < fold.HeldSteps, since.Count > 0, stated);
-            ahead.Add(line);
-        }
+        return (fold.Steps ?? []).Select((line, i) => new TypeStep(line, types.GetValueOrDefault(line), edits.GetValueOrDefault(line), i < fold.HeldSteps));
     }
 
     // A set_type line naming a type no line before it states, which a later line does, was taken on a type made outside

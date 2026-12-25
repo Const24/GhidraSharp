@@ -97,7 +97,7 @@ public sealed record MarkupEntry
     /// <summary>A kind-specific field as journal line numbers; empty when the line has none.</summary>
     internal HashSet<int> DetailLines(string name) =>
         Details is not null && Details.TryGetValue(name, out var value) && value.ValueKind == JsonValueKind.Array
-            ? [.. value.EnumerateArray().Where(line => line.TryGetInt32(out _)).Select(line => line.GetInt32())]
+            ? [.. value.EnumerateArray().Where(line => line.ValueKind == JsonValueKind.Number && line.TryGetInt32(out _)).Select(line => line.GetInt32())]
             : [];
 
     /// <summary>A kind-specific field as true or false, or <c>null</c> when the line has none.</summary>

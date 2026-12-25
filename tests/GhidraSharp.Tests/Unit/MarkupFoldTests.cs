@@ -382,6 +382,26 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal([0, 5, 3, 7], (await FoldAsync([.. lost, LeftTheFirst, SetType("20", "short", 2)])).Steps!);
     }
 
+    // What keeps a line back need not be data in its way: refused, or in conflict with a value the program keeps, it counted as held
+    // from then on, one a save had reached before the pass among them, and broke the run of held lines at every pass (D276).
+    [Fact]
+    public async Task A_line_a_completed_replay_did_not_lay_is_held_no_more_though_a_save_had_reached_it()
+    {
+        string[] saved = [Struct("Rec", "int"), SetType("20", "int", 4), SetType("40", "int", 4), SetType("60", "int", 4), Mark("save")];
+        static string Lacking(string left) => $$"""{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":{{left}}}""";
+
+        var fold = await FoldAsync([.. saved, Lacking("[1]")]);
+
+        Assert.Equal([0, 2, 3, 1], fold.Steps!);
+        Assert.Equal(3, fold.HeldSteps);
+        AssertAccountedFor(fold);
+        // A later line laid on its bytes stands without it, so it is the last word there, whether it was taken before the pass or since.
+        Assert.Equal([0, 2, 3, 4], (await FoldAsync([.. saved[..4], SetType("22", "short", 2), Mark("save"), Lacking("[1]")])).Steps!);
+        Assert.Equal([0, 2, 3, 6], (await FoldAsync([.. saved, Lacking("[1]"), SetType("22", "short", 2)])).Steps!);
+        // An element that is no line's number names none, and the journal still folds.
+        Assert.Equal([0, 2, 3, 1], (await FoldAsync([.. saved, Lacking("""["x",1,null,2.5,-7,99,{"line":2}]""")])).Steps!);
+    }
+
     // Data a type took that started elsewhere is gone, and the line says where: the places its old names, the first eight,
     // and the journal's places inside the bytes its length gives. With no type line, the journal's line at such a place is
     // no longer its word there: kept, it came back on a rebuild once a later line laid a type there that does not reach it.

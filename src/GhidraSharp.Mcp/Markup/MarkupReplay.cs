@@ -150,6 +150,7 @@ internal sealed partial class MarkupReplay(
     // Whether the types and the places the pass touched stand as they did before it, once every type is laid.
     private bool _typesAsTheyStood = true;
     private bool _tookCode;
+    private bool _endedAsItBegan;
     private int _writes;
     private int _typeWrites;
     // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
@@ -162,8 +163,7 @@ internal sealed partial class MarkupReplay(
     /// engine, as the session's JVM goes with it.
     /// </summary>
     public static async Task<MarkupReplay> RunAsync(
-        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller,
-        int playsLookingAhead = MostPlaysLookingAhead)
+        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
         // Each play is one more line judged alone, so the plays end by themselves, and the cap is for time (D276).
@@ -176,7 +176,7 @@ internal sealed partial class MarkupReplay(
             try
             {
                 replay = new MarkupReplay(
-                    session, pass.Client, journal, fold, dryRun, keepJournal, judgedAlone, looksAhead: play <= playsLookingAhead, closing)
+                    session, pass.Client, journal, fold, dryRun, keepJournal, judgedAlone, looksAhead: play <= MostPlaysLookingAhead, closing)
                 {
                     Plays = play,
                 };
@@ -188,6 +188,7 @@ internal sealed partial class MarkupReplay(
                 if (replay.EndsAsItBegan())
                 {
                     // Rolled back wet too: what it wrote is what stood, and a journal's every pass would write it again.
+                    replay._endedAsItBegan = true;
                     return replay;
                 }
                 if (!dryRun && await replay.RecordDisplacedAsync().ConfigureAwait(false))
@@ -329,7 +330,10 @@ internal sealed partial class MarkupReplay(
     /// <summary>How many times the pass was played: more than once where a line was laid by looking ahead to one that then laid nothing.</summary>
     public int Plays { get; private init; }
 
-    /// <summary>The lines the pass left, by their place in the journal counted from 0: each would have taken data that is another line's word.</summary>
+    /// <summary>
+    /// The type lines and set_type lines the pass did not lay, by their place in the journal counted from 0: those it left for data
+    /// that is another line's word, and those a refusal or a conflict kept for the program kept back. The program lacks each.
+    /// </summary>
     public IReadOnlyCollection<int> Left => _left;
 
     /// <summary>Why the pass was rolled back, where the journal refused the lines of what it displaced; else <c>null</c>.</summary>
@@ -396,11 +400,13 @@ internal sealed partial class MarkupReplay(
     {
         var note = new StringBuilder(dryRun || Unrecorded is not null
             ? "Nothing was written: the buckets say what writing would do."
-            : "Written to this JVM: save_program keeps it.");
+            : _endedAsItBegan
+                ? "Nothing was written: the pass ended with the program as it was."
+                : "Written to this JVM: save_program keeps it.");
         if (_rows.Count(row => row?.Reason == ReplayReason.OrderUnsettled) is > 0 and var unsettled)
         {
             note.Append(FormattableString.Invariant(
-                $" {unsettled} lines are left because each can be laid only if a line behind it is, which a pass asks {MostPlaysLookingAhead} times and no more: each has a row of reason order_unsettled, and a later pass may lay it."));
+                $" {unsettled} lines are left because each can be laid only if a line behind it is, which a pass asks {MostPlaysLookingAhead} times and no more: each has a row of reason order_unsettled. A replay of the same journal on the same program gives the same rows; one after the program or the journal has changed can lay such a line."));
         }
         if (_rows.Count(row => row?.Reason == ReplayReason.ValueReplaced) is > 0 and var replaced)
         {

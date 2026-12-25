@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Tools;
 using static Const24.GhidraSharp.Tests.Integration.StructBench;
@@ -16,7 +17,8 @@ public sealed class LostLineReplayTests(LostLineEngine engine) : IClassFixture<L
             .Where(line => line.Length > 0 && !line.StartsWith('#'))];
 
     // Dry says what wet does, row by row; a value a save held stands after the wet pass, or a row names it; data typed since the
-    // loss stands, a row or none, but where a lost line's own word is that it takes it; and a second dry pass finds nothing to apply.
+    // loss stands, a row or none, but where a lost line's own word is that it takes it; a lost line is back, or a later line or
+    // data its own word does not name is in its place; and a second dry pass finds nothing to apply.
     [Theory]
     [MemberData(nameof(Journals))]
     public async Task A_replay_of_a_journal_with_a_lost_line_says_dry_what_it_does_and_keeps_what_a_save_held(string sequence)
@@ -82,15 +84,16 @@ public sealed class LostLineEngine : IAsyncLifetime
 /// next session on the program without them, spelled in the replay sweep's letters with each lost call in brackets, those
 /// side by side lost together: <c>R8 [R12] T0 I8</c>. <c>20c0=int</c> is a set_type, and <c>replay</c> a wet pass. A loss told by
 /// its own word takes what no <c>save</c> reached: <c>R8 save T0 loss R12 loss I8</c>, where a bracket cannot say that two sessions
-/// were lost; <c>import</c> is the project built again. C source, a tilde for each blank, or <c>Hold{0=Rec}</c>, a struct by its
-/// fields, defines a type with <c>replace</c>. The sweep replays on a program that holds every line and on a store that holds none, so
+/// were lost; <c>import</c> is the project built again, and <c>kept</c> a wet pass that keeps the program's values. C source, a tilde
+/// for each blank, or <c>Hold{0=Rec}</c>, a struct by its fields, defines a type with <c>replace</c>. With a bang ahead of it a value
+/// or a type is made as a script makes one, by no line: <c>!20c0=short</c>, <c>!struct~Ghost{int~g;};</c>. The sweep replays on a program that holds every line and on a store that holds none, so
 /// no row of it is such a journal (D276).
 /// </summary>
 internal sealed record LostLineReplay(string Sequence)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] Places = [TableAt, "0x20a4", NextToTable, "0x20ac", PastTable, "0x20b4", "0x20c0", "0x20c4"];
+    private static readonly string[] Places = [TableAt, "0x20a4", NextToTable, "0x20ac", PastTable, "0x20b4", "0x20b8", "0x20c0", "0x20c4"];
 
     /// <summary>The data at each place as the last save left it, and after the wet pass: its type and length.</summary>
     public required Dictionary<string, string> Before { get; init; }
@@ -106,6 +109,9 @@ internal sealed record LostLineReplay(string Sequence)
     /// <summary>The places the calls typed that were taken since a loss, and since the last replay among the calls.</summary>
     public required IReadOnlySet<string> TypedSince { get; init; }
 
+    /// <summary>Those of the lost lines that are not back though the engine says that nothing but what they say they take is in their way.</summary>
+    public required IReadOnlyList<string> LeftForNothing { get; init; }
+
     public required object Dry { get; init; }
 
     public required object Wet { get; init; }
@@ -116,11 +122,12 @@ internal sealed record LostLineReplay(string Sequence)
     /// The journal taken on the bench and replayed there, dry, wet and dry again. A session that held lost calls is closed by
     /// force, or with its project gone; <paramref name="closed"/> then runs, before the next one opens.
     /// </summary>
-    public static async Task<LostLineReplay> TakeAsync(PlacedBench bench, string sequence, Func<Task>? closed = null) =>
-        (await TakeAsync(bench, sequence, replayed: true, closed))!;
+    public static async Task<LostLineReplay> TakeAsync(PlacedBench bench, string sequence, Func<Task>? closed = null, string onConflict = "keep_journal") =>
+        (await TakeAsync(bench, sequence, replayed: true, closed, onConflict))!;
 
     /// <summary>The same, or with <paramref name="replayed"/> false the journal alone, for a test that replays it itself.</summary>
-    public static async Task<LostLineReplay?> TakeAsync(PlacedBench bench, string sequence, bool replayed, Func<Task>? closed = null)
+    public static async Task<LostLineReplay?> TakeAsync(
+        PlacedBench bench, string sequence, bool replayed, Func<Task>? closed = null, string onConflict = "keep_journal")
     {
         await bench.OpenAsync();
         var take = ReplaySweepIntegrationTests.LettersOn(bench);
@@ -132,16 +139,17 @@ internal sealed record LostLineReplay(string Sequence)
         for (var i = 0; i < calls.Length; i++)
         {
             var call = IsLost(i) ? calls[i][1..^1] : calls[i];
-            if (call is "replay" or "save" or "loss" or "import")
+            if (call is "replay" or "kept" or "save" or "loss" or "import")
             {
                 await (call switch
                 {
                     "replay" => bench.ReplayAsync(),
+                    "kept" => ReplayAsync(false, "keep_program"),
                     "save" => SaveAsync(),
                     "loss" => LoseAsync(),
                     _ => bench.RebuildAsync(closed),
                 });
-                if (call == "replay")
+                if (call is "replay" or "kept")
                 {
                     typedSince.Clear();
                 }
@@ -151,10 +159,9 @@ internal sealed record LostLineReplay(string Sequence)
                 }
                 continue;
             }
-            if (call == "Ghost")
+            if (call.StartsWith('!'))
             {
-                // A type made with no line, as a script makes one.
-                await bench.WithClientAsync(client => client.DefineStructAsync("Ghost", [new StructField(0, "int")], ct: Ct));
+                await ByNoLineAsync(call[1..]);
                 continue;
             }
             var lines = (await bench.EditLinesAsync()).Count;
@@ -197,19 +204,62 @@ internal sealed record LostLineReplay(string Sequence)
         }
 
         var before = await StandingAsync(bench);
-        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
-        var wet = await bench.ReplayAsync();
+        var dry = await ReplayAsync(true, onConflict);
+        var wet = await ReplayAsync(false, onConflict);
         var after = await StandingAsync(bench);
+        var leftForNothing = new List<string>();
+        foreach (var line in lost)
+        {
+            if (await LeftForNothingAsync(line) is { } left)
+            {
+                leftForNothing.Add(left);
+            }
+        }
         return new LostLineReplay(sequence)
         {
             Before = before,
             After = after,
             Lost = lost,
             TypedSince = typedSince,
+            LeftForNothing = leftForNothing,
             Dry = dry,
             Wet = wet,
-            SecondDry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct),
+            SecondDry = await ReplayAsync(true, onConflict),
         };
+
+        Task<object> ReplayAsync(bool dryRun, string conflicts) =>
+            AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, conflicts, ct: Ct);
+
+        Task ByNoLineAsync(string made) => bench.WithClientAsync<object>(async client => made.EndsWith(';')
+            ? await client.DefineTypesFromSourceAsync(made.Replace('~', ' '), replace: true, checkOnly: false, [], Ct)
+            : await client.ApplyDataTypeAsync("0x" + made.Split('=')[0], made.Split('=')[1], Ct));
+
+        // A line a later one took, as one it says it takes or one typed on its bytes, is not asked of, nor is a clear, nor one with a
+        // row that says why it was not laid.
+        async Task<string?> LeftForNothingAsync(MarkupEntry line)
+        {
+            var type = TypeDefinition.NameOf(line.Detail("resolved") ?? line.New!);
+            if (type == "undefined" || !after.TryGetValue(line.Address!, out var stands) || TypeOf(stands) == type
+                || typed.SkipWhile(other => other != line).Skip(1).Any(later => SaysItTakes(later, line.Address!) || SaysItTakes(line, later.Address!))
+                || ToolReply.Rows(ToolReply.Field(wet, "rows")!).Cast<ReplayRow>().Any(row => row.Address == line.Address && row.Reason != ReplayReason.ValueReplaced))
+            {
+                return null;
+            }
+            var inItsWay = await bench.WithClientAsync(async client =>
+            {
+                try
+                {
+                    return (await client.PreviewDataTypeAsync("0x" + line.Address, line.New!, Ct)).Taken;
+                }
+                catch (DataHeldShortException held)
+                {
+                    return [held.Held];
+                }
+            });
+            return inItsWay.Any(item => !SaysItTakes(line, AddressForm.Normalize(item.Address)!))
+                ? null
+                : $"{type} at {line.Address}, with {(inItsWay.Count == 0 ? "nothing" : string.Join(", ", inItsWay.Select(item => $"{item.DataType} at {item.Address}")))} in its way";
+        }
 
         async Task SaveAsync()
         {
@@ -272,9 +322,13 @@ internal sealed record LostLineReplay(string Sequence)
         {
             yield return $"saved data gone with no row: {at} held {held} and holds {After[at]}";
         }
-        foreach (var at in TypedSince.Where(at => ClaimsAValue(Before[at]) && TypeOf(Before[at]) != TypeOf(After[at]) && !Lost.Any(line => SaysItTakes(line, at))))
+        foreach (var at in TypedSince.Where(at => Before.TryGetValue(at, out var held) && ClaimsAValue(held) && TypeOf(Before[at]) != TypeOf(After[at]) && !Lost.Any(line => SaysItTakes(line, at))))
         {
             yield return $"data typed since the loss gone, which no lost line says it takes: {at} held {Before[at]} and holds {After[at]}";
+        }
+        foreach (var left in LeftForNothing)
+        {
+            yield return $"a lost line is left for nothing: {left}";
         }
         if (((IReadOnlyDictionary<string, int>)ToolReply.Field(SecondDry, "applied")!).Count > 0)
         {

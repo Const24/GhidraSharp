@@ -522,16 +522,16 @@ internal static partial class MarkupFold
             }
             else if (entry.Kind == MarkupEntry.ReplayKind && entry.DetailFlag("completed") != false)
             {
-                // Brought back, unsaved as any edit is, but for the overtaken and for those the pass left, which the program
-                // still lacks: the later lines among the others were laid without them, and so is what is taken from here on. A
-                // line of an earlier version names none, and its pass left none.
+                // The program holds what the pass did not name: the lines it held, and those brought back, unsaved as any edit
+                // is. It lacks those the pass did not lay, one it had held before among them, and the later lines stand without
+                // them, as what is taken from here on does. A line of an earlier version names none.
                 var named = entry.DetailLines("left");
-                List<Step> left = [.. _missing.Where(step => !step.Overtaken && named.Contains(step.Line))];
-                foreach (var back in _missing.Where(step => !step.Overtaken && !named.Contains(step.Line)))
+                List<Step> left = [.. _held.Concat(_missing).Where(step => !step.Overtaken && named.Contains(step.Line))];
+                _missing.ForEach(step => step.Saved = false);
+                _held = [.. _held.Concat(_missing).Where(step => !step.Overtaken && !named.Contains(step.Line))];
+                foreach (var held in _held)
                 {
-                    back.Saved = false;
-                    TakenWithout([.. left.Where(step => step.Line < back.Line)], back);
-                    _held.Add(back);
+                    TakenWithout([.. left.Where(step => step.Line < held.Line)], held);
                 }
                 _missing = left;
             }
