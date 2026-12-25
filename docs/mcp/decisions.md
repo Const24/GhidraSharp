@@ -8144,8 +8144,9 @@ made ahead of it.
   defined there since is cut short at it with no row.
 - **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut short
   comes back whole where that data was cleared after the function was made.
-- **Known limit: code that a definition decoded and its function does not hold,** as a routine it calls, is no function's, so a type
-  laid there before stays a `conflict` with its row, and takes that code where the journal's value is kept.
+- **Known limit: code that a definition decoded and its function does not hold,** as a routine it calls. A type laid there before
+  stays a `conflict` with its row, and takes that code where the journal's value is kept. Where a save holds data there that a clear
+  took since, the routine is not decoded again, with no row: a call whose code does not decode is no stop of the function's own.
 - **What holds it:** `ReplayIntegrationTests` saves data, clears it, defines a function there and loses the last two. With the data
   at the function's entry or reaching into it, cleared by `clear_data` and by the type `undefined`, the first pass makes the function
   whole in two plays and the next finds every line `existing`, red with the second play out; and so with the data in the body and
