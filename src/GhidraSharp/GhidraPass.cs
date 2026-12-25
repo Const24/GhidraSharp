@@ -12,7 +12,8 @@ namespace Const24.GhidraSharp;
 /// While it is open every call made through another client, the one it was opened from among them, waits on the server until
 /// it ends, <see cref="GhidraClient.PingAsync"/> alone excepted. So a call awaited inside the pass goes through
 /// <see cref="Client"/>: through another client it waits for a pass that waits for it. The pass goes with its client: a
-/// process that ends, or a channel that closes, has the server roll it back.
+/// process that ends, or a channel that closes, has the server roll it back. Dispose it before a <see cref="GhidraServer"/> it
+/// is open on: that one's own dispose asks for a close, which waits for the pass, and kills the process after ten seconds.
 /// </remarks>
 public sealed class GhidraPass : IAsyncDisposable
 {

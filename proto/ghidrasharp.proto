@@ -149,7 +149,7 @@ service GhidraSharpService {
   // call canceled, rolls the pass back. A call that carries the id in the metadata key ghidrasharp-pass belongs to the
   // pass. Any other waits until the pass ends, but Ping, which never waits. Inside a pass SaveProgram, OpenProgram,
   // CreateProject, CloseProgram, Analyze, RunScript and a second BeginPass are refused with FAILED_PRECONDITION, and so is
-  // a call that carries the id of a pass that has ended.
+  // a call that carries the id of a pass that has ended. No pass opens on a program that holds a transaction nobody ended.
   rpc BeginPass(BeginPassRequest) returns (stream BeginPassReply);
 
   // Ends the open pass, once its calls on their way are through: keep leaves its writes in memory as any write is, until

@@ -33,6 +33,11 @@ final class PassTurn {
         return true;
     }
 
+    /** Whether {@code pass} is the open pass, and its end not asked for. */
+    synchronized boolean isOpen(String pass) {
+        return pass.equals(open);
+    }
+
     /** The call that entered is through. */
     synchronized void leave() {
         inside--;

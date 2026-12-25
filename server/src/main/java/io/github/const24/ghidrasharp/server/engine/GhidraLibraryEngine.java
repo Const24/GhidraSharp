@@ -74,6 +74,7 @@ import ghidra.framework.Application;
 import ghidra.framework.HeadlessGhidraApplicationConfiguration;
 import ghidra.framework.model.DomainFile;
 import ghidra.framework.model.DomainFolder;
+import ghidra.framework.model.TransactionInfo;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.FlowOverride;
 import ghidra.program.model.listing.Function;
@@ -204,6 +205,8 @@ public final class GhidraLibraryEngine implements GhidraEngine {
     private int importedFunctionsBeforeAnalysis;
     // An open pass's own transaction, on a program that stands in none of its project's.
     private int passTransaction = NO_TRANSACTION;
+    // How many the program stood in once it was open: its project's one where it was opened writable, and else none.
+    private int transactionsAtOpen;
 
     public GhidraLibraryEngine() {
         this.installDir = System.getenv("GHIDRA_INSTALL_DIR");
@@ -289,6 +292,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     }
 
                     bindDecompiler(program);
+                    transactionsAtOpen = openTransactions(program);
                     opened = true;
                     int count = definedFunctionCount(program);
                     return new OpenResult(
@@ -2380,6 +2384,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                     project = created;
                     program = openProgramFromProject(created, "", true /* writable */);
                     bindDecompiler(program);
+                    transactionsAtOpen = openTransactions(program);
                     opened = true;
                     return new OpenResult(
                             true,
@@ -3182,6 +3187,11 @@ public final class GhidraLibraryEngine implements GhidraEngine {
         }
     }
 
+    private static int openTransactions(Program program) {
+        TransactionInfo current = program.getCurrentTransactionInfo();
+        return current == null ? 0 : current.getOpenSubTransactions().size();
+    }
+
     @Override
     public AckResult beginPass() {
         try {
@@ -3189,9 +3199,15 @@ public final class GhidraLibraryEngine implements GhidraEngine {
                 if (program == null) {
                     return AckResult.failure("no program open; call OpenProgram first");
                 }
+                // One more than at the open is nobody's to end: with it neither a check point commits nor an abort takes back.
+                if (openTransactions(program) > transactionsAtOpen) {
+                    return AckResult.failure("the program holds a transaction that was started and never ended, as a script can leave"
+                            + " one, so what a pass writes could not be taken back. A save fails for it too: a new server, on the"
+                            + " program as it was saved last, is free of it");
+                }
                 // The one GhidraProject holds on a program it opened writable. The check point ends it as committed, so what
                 // stood unsaved before the pass is behind the point a roll back returns to (B78).
-                if (program.getCurrentTransactionInfo() != null) {
+                if (transactionsAtOpen > 0) {
                     project.checkPoint(program);
                 } else {
                     passTransaction = program.startTransaction("GhidraSharp pass");
@@ -4385,6 +4401,7 @@ public final class GhidraLibraryEngine implements GhidraEngine {
             project = null;
             program = null;
             passTransaction = NO_TRANSACTION;
+            transactionsAtOpen = 0;
         }
     }
 

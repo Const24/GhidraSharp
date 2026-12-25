@@ -194,7 +194,9 @@ public sealed partial class GhidraClient
     /// another pass to end.
     /// </summary>
     /// <param name="ct">Cancellation token for the wait; the pass, once open, does not end with it.</param>
-    /// <exception cref="GhidraException">No program is open, or this is a pass's own client.</exception>
+    /// <exception cref="GhidraException">
+    /// No program is open, this is a pass's own client, or the program holds a transaction a script started and never ended.
+    /// </exception>
     /// <returns>The pass, which a dispose without <see cref="GhidraPass.KeepAsync"/> rolls back.</returns>
     public async Task<GhidraPass> BeginPassAsync(CancellationToken ct = default)
     {

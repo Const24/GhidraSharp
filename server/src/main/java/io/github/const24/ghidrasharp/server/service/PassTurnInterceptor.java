@@ -26,6 +26,9 @@ final class PassTurnInterceptor implements ServerInterceptor {
     private static final Set<String> REFUSED_IN_A_PASS =
             Set.of("SaveProgram", "OpenProgram", "CreateProject", "CloseProgram", "Analyze", "RunScript", "BeginPass");
 
+    private static final Status NOT_IN_A_PASS = Status.FAILED_PRECONDITION.withDescription(
+            "a pass is open, and this call cannot be part of one: keep the pass or roll it back first");
+
     private final PassTurn turn;
 
     PassTurnInterceptor(PassTurn turn) {
@@ -43,8 +46,7 @@ final class PassTurnInterceptor implements ServerInterceptor {
         String pass = stated == null ? "" : stated;
         String method = call.getMethodDescriptor().getBareMethodName();
         if (!pass.isEmpty() && REFUSED_IN_A_PASS.contains(method)) {
-            call.close(Status.FAILED_PRECONDITION.withDescription(
-                    "a pass is open, and this call cannot be part of one: keep the pass or roll it back first"), new Metadata());
+            call.close(turn.isOpen(pass) ? NOT_IN_A_PASS : ended(), new Metadata());
             return new ServerCall.Listener<>() {
             };
         }

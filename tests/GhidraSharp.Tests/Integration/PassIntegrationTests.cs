@@ -19,8 +19,8 @@ public sealed class PassIntegrationTests : IEngineGated
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // A nested transaction ended as aborted reads the same at once, and loses the unsaved comment at the next save (B1): so
-    // the picture is taken again after a save, and after a new open.
+    // A nested transaction ended as aborted takes nothing back while the outer one goes on, and loses the unsaved comment at the
+    // next save (B1): so the picture is taken at once, again after a save, and after a new open.
     [Fact]
     public async Task A_pass_rolled_back_leaves_the_program_as_it_was()
     {
@@ -163,6 +163,7 @@ public sealed class PassIntegrationTests : IEngineGated
         Task<GhidraComments> read;
         var rest = new List<string>();
         Task swept;
+        (bool Read, bool Sweep) waited;
         await using (var pass = await client.BeginPassAsync(Ct).WaitAsync(Patience, Ct))
         {
             await pass.Client.RenameSymbolAtAsync("2030", "named_in_the_pass", Ct);
@@ -170,16 +171,18 @@ public sealed class PassIntegrationTests : IEngineGated
             read = other.GetCommentsAsync("2000", Ct);
             swept = ReadOnAsync();
             await Task.Delay(Settle, Ct);
-            Assert.False(read.IsCompleted);
-            Assert.False(swept.IsCompleted);
+            waited = (!read.IsCompleted, !swept.IsCompleted);
             // And one with the pass's id is answered, a sweep too.
             Assert.Equal("in the pass", (await pass.Client.GetCommentsAsync("2000", Ct)).Eol);
             Assert.Contains(await SignaturesAsync(pass.Client), signature => signature.Contains("named_in_the_pass", StringComparison.Ordinal));
             await other.PingAsync(Ct);
         }
 
-        Assert.Equal("", (await read.WaitAsync(Patience, Ct)).Eol);
+        // Asked once the sweep is through: it cannot be disposed under a read, whose own words then stood in this one's place.
+        var eol = (await read.WaitAsync(Patience, Ct)).Eol;
         await swept.WaitAsync(Patience, Ct);
+        Assert.Equal((true, true), waited);
+        Assert.Equal("", eol);
         Assert.Equal(addresses.Count - 1, rest.Count);
         Assert.DoesNotContain(rest, signature => signature.Contains("named_in_the_pass", StringComparison.Ordinal));
 
@@ -229,6 +232,73 @@ public sealed class PassIntegrationTests : IEngineGated
         // Not ended by the refusal: the pass still took its write back with it.
         var after = await client.GetCommentsAsync("2000", Ct);
         Assert.Equal((Unsaved, ""), (after.Plate, after.Eol));
+    }
+
+    // The refusal was asked of the call's name before the pass was: a save after a keep was told to keep the pass, or roll it back, first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_call_through_the_client_of_a_pass_that_has_ended_is_told_so_a_save_among_them(bool kept)
+    {
+        await using var bench = await Bench.StartAsync();
+        await bench.CreateAsync();
+        var pass = await bench.Client.BeginPassAsync(Ct);
+        if (kept)
+        {
+            await pass.KeepAsync(Ct);
+        }
+        await pass.DisposeAsync();
+
+        var save = await Assert.ThrowsAsync<GhidraException>(() => pass.Client.SaveProgramAsync(Ct));
+        var begin = await Assert.ThrowsAsync<GhidraException>(() => pass.Client.BeginPassAsync(Ct));
+        var read = await Assert.ThrowsAsync<GhidraException>(() => pass.Client.GetCommentsAsync("2000", Ct));
+
+        const string Ended = "the pass this call belongs to has ended, so it did not run";
+        Assert.Equal(
+            ($"SaveProgram failed: {Ended}", $"BeginPass failed: {Ended}", $"GetComments failed: {Ended}"), (save.Message, begin.Message, read.Message));
+    }
+
+    // A script's transaction, never ended, stands beside the project's: the check point then committed nothing and the abort took
+    // nothing back, and the pass said that it was rolled back (B78).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_pass_does_not_begin_on_a_program_with_a_transaction_left_open(bool writable)
+    {
+        await using var bench = await Bench.StartAsync();
+        var client = bench.Client;
+        await bench.CreateAsync();
+        if (!writable)
+        {
+            await bench.OpenAsync(writable: false);
+        }
+        var script = Path.Combine(bench.Work, "LeavesOneOpen.java");
+        await File.WriteAllTextAsync(
+            script,
+            """
+            import ghidra.app.script.GhidraScript;
+
+            public class LeavesOneOpen extends GhidraScript {
+                @Override protected void run() throws Exception {
+                    currentProgram.startTransaction("left open");
+                }
+            }
+            """,
+            Ct);
+        await client.RunScriptAsync(script, ct: Ct);
+
+        var said = await Assert.ThrowsAsync<GhidraException>(() => client.BeginPassAsync(Ct));
+
+        Assert.Equal(
+            "BeginPass failed: the program holds a transaction that was started and never ended, as a script can leave one, so what a pass writes "
+            + "could not be taken back. A save fails for it too: a new server, on the program as it was saved last, is free of it",
+            said.Message);
+        // No pass stands in anyone's way after it.
+        Assert.Equal("", (await client.GetCommentsAsync("2000", Ct).WaitAsync(Patience, Ct)).Eol);
+        if (writable)
+        {
+            await Assert.ThrowsAsync<GhidraException>(() => client.SaveProgramAsync(Ct));
+        }
     }
 
     private static readonly int Sh2Base = Convert.ToInt32(Sh2Image.Base, 16);
