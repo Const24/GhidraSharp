@@ -473,6 +473,51 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(("calc", "USER_DEFINED"), await PrimaryAsync(bench, Target));
     }
 
+    // A label of the given name becomes the stub's before the call compares, so nothing differed and no line said that a caller gave
+    // it: on a store built again without the label the stub had the name Ghidra computes. A label analysis put there becomes the
+    // caller's as well (D284).
+    [Theory]
+    [InlineData("USER_DEFINED")]
+    [InlineData("ANALYSIS")]
+    public async Task A_name_given_that_a_label_on_the_stub_has_already_comes_back_on_a_rebuilt_store(string source)
+    {
+        await using var bench = await OpenAsync();
+        await LabelAsync(bench, Stub, "own", source);
+
+        var reply = await DefineAsync(bench, Stub, "own");
+
+        Assert.Equal((true, "own", null), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "name"), ToolReply.Field(reply, "notice")));
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryAsync(bench, Stub));
+        Assert.Equal(
+            [("define_function", "2030", "own", null), ("define_function", "2040", TargetsName, "2030"), ("rename", "2030", "own", null)],
+            await LinesAsync(bench));
+        Assert.Equal("own", (await bench.EditLinesAsync())[2].Old);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        Assert.Equal("existing define_function 2, rename 1", ToolReply.Replayed(await ReplayAsync(bench, dryRun: false)));
+        Assert.Equal(false, ToolReply.Field(((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions)).Single(), "unsaved_changes"));
+
+        await bench.RebuildAsync();
+        var dry = await ReplayAsync(bench, dryRun: true);
+        var wet = await ReplayAsync(bench, dryRun: false);
+
+        const string All = "applied define_function 2, rename 1";
+        Assert.Equal((All, All), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(("own", "USER_DEFINED"), await PrimaryAsync(bench, Stub));
+        Assert.Equal("existing define_function 2, rename 1", ToolReply.Replayed(await ReplayAsync(bench, dryRun: false)));
+    }
+
+    // Its line holds the name, which a replay lays.
+    [Fact]
+    public async Task A_name_given_for_a_function_that_is_no_stub_has_its_one_line()
+    {
+        await using var bench = await OpenAsync();
+        await LabelAsync(bench, Routine, "own");
+
+        await DefineAsync(bench, Routine, "own");
+
+        Assert.Equal([("define_function", "2008", "own", null)], await LinesAsync(bench));
+    }
+
     // There is no name of its own to make the caller's, and Ghidra refuses the rename that would try.
     [Fact]
     public async Task A_name_given_that_the_stub_already_reads_is_no_refusal()

@@ -288,8 +288,10 @@ public sealed partial class AnnotationTools
                 var line = entry == outcome.Entry ? "its line" : $"the line of the function at {entry}";
                 notice = Joined(notice, await RecordAsync(append, EditUnrecorded, line).ConfigureAwait(false));
             }
-            // Ghidra makes a stub without the name it is given, and takes one once the stub stands (D280).
-            if (given?.Trim() is { Length: > 0 } wanted && wanted != name)
+            // Ghidra makes a stub without the name it is given, and takes one once the stub stands (D280). One a label on the stub
+            // had already is sent too, as no other line says that a caller gave it (D284).
+            if (given?.Trim() is { Length: > 0 } wanted
+                && (wanted != name || (stubs.ContainsKey(outcome.Entry!) && await HasItsOwnNameAsync(s.Client, outcome.Entry!, ct).ConfigureAwait(false))))
             {
                 (name, var unnamed) = await RenameMadeAsync(s, journal, outcome, wanted, ct).ConfigureAwait(false);
                 notice = Joined(notice, unnamed);
@@ -318,6 +320,10 @@ public sealed partial class AnnotationTools
             notice,
         };
     }
+
+    // Whether the name that stands there is one the program stores: Ghidra computes a stub's from its target, and has nothing to pin.
+    private static async Task<bool> HasItsOwnNameAsync(GhidraClient client, string entry, CancellationToken ct) =>
+        (await SymbolsAtAsync(client, entry, ct).ConfigureAwait(false)).Any(symbol => symbol.IsPrimary && symbol.Source != "DEFAULT");
 
     // What the function is called afterwards, and what the reply has to say of the name given for it.
     private static async Task<(string Name, string? Notice)> RenameMadeAsync(

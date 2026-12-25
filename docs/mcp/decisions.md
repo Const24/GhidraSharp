@@ -8019,7 +8019,7 @@ that has one.
 
 ## D284 — a name given for a stub has its line where a label had it already
 
-**Proposed (ends D280's known limit on such a name, and narrows D261's known limit "a name of the stub's own is not written where
+**Accepted (ends D280's known limit on such a name, and narrows D261's known limit "a name of the stub's own is not written where
 a stub nobody named stands" to a label's name nobody gave).** `define_function` compared the name given with the one the function
 has after the call, and renamed where they differ. Where a label of that name stood on the stub they are equal, so no `rename`
 line said that a caller gave it, and a replay passes over the name on a stub's `define_function` line. On a project built again
@@ -8035,6 +8035,12 @@ without the label the stub had the name Ghidra computes.
   tell the two apart takes a field more.
 - **Known limit: a name given that the stub reads as its target's, where the target's was a script's.** Both are gone on a project
   built again. A `rename` line there would pin the stub to a name it followed live.
+- **What holds it:** `StubFunctionsTests` puts a label on a stub, a caller's and one of analysis, and gives the stub its name: three
+  lines, the last a `rename` of the name to itself, and the name the caller's in the program; a replay there finds each line
+  `existing` and leaves nothing unsaved, and one on a store built again without the label brings the name back, red with the names
+  compared alone, and with the line written and no rename sent. A function that is no stub has its one line, red with the look at
+  the stub out, and a stub that reads the name from its target no `rename` line and no notice, red with the look at the name's
+  source out.
 
 ## D285 — a function made before what it jumps to was decoded is made before it again
 
