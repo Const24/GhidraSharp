@@ -197,6 +197,8 @@ internal sealed partial class MarkupReplay(
     private readonly Dictionary<int, List<Extent>> _bodies = [];
     // The places a function's definition decoded again from one it calls or jumps to on, each clear of which leaves its code (D286).
     private readonly List<(FoldedEdit Function, HashSet<string> Places)> _decodedAgain = [];
+    // Whether each clear has been asked for such a function since the pass last made one.
+    private bool _clearsAsked;
     // Where a function this pass made goes on into bytes a clear has opened, with the data at which that flow stops, null until asked (D287).
     private readonly List<(FoldedEdit Function, string Place, HashSet<string>? StopsAt)> _opened = [];
 
@@ -626,6 +628,7 @@ internal sealed partial class MarkupReplay(
         {
             NoteWrite();
             _bodies[edit.Line] = [.. outcome.Body.Select(range => Extent.Of(range.Start, range.End))];
+            _clearsAsked = false;
             _madeWithAStub.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
             if (looksAhead && await JumpsToOneMadeSinceAsync(edit, place, outcome.Name!).ConfigureAwait(false) is { } since)
             {
@@ -864,19 +867,30 @@ internal sealed partial class MarkupReplay(
     // order alone, since a clear lost before the function was made cuts nothing of it either.
     private async Task<bool> IsMadeSinceAsync(FoldedEdit clear, AddressDescription code)
     {
-        var place = AddressForm.Normalize(code.Address)!;
-        if (LineOf(code.FunctionEntry)?.Line > clear.Line || _decodedAgain.Exists(run => run.Function.Line > clear.Line && run.Places.Contains(place)))
+        if (LineOf(code.FunctionEntry)?.Line > clear.Line)
         {
             return true;
         }
-        // The first of them decoded it again, and any after that found it standing.
-        if ((await GoingToAsync(place).ConfigureAwait(false)).Where(function => function.Line > clear.Line).MinBy(function => function.Line) is not { } first)
+        // All of them ahead of the first answer: the clear of the place a function goes to can have its turn last.
+        if (!_clearsAsked)
         {
-            return false;
+            _clearsAsked = true;
+            foreach (var other in ClearsUnderThisBase().Where(step => !WasDecodedAgain(step)))
+            {
+                // The first function to go there decoded it again, and any after that found it standing.
+                if ((await GoingToAsync(other.Address).ConfigureAwait(false)).Where(function => function.Line > other.Line).MinBy(function => function.Line) is { } first)
+                {
+                    _decodedAgain.Add((first, await DecodedAgainFromAsync(other.Address, first).ConfigureAwait(false)));
+                }
+            }
         }
-        _decodedAgain.Add((first, await DecodedAgainFromAsync(place, first).ConfigureAwait(false)));
-        return true;
+        return WasDecodedAgain(clear);
     }
+
+    private bool WasDecodedAgain(FoldedEdit clear) =>
+        _decodedAgain.Exists(run => run.Function.Line > clear.Line && run.Places.Contains(clear.Address));
+
+    private IEnumerable<FoldedEdit> ClearsUnderThisBase() => _steps.Where(step => Clears(step) && UnderOtherBase(step) is null);
 
     private FoldedEdit? LineOf(string? entry) =>
         AddressForm.Normalize(entry) is { } at ? _functions.FirstOrDefault(made => made.Address == at && UnderOtherBase(made) is null) : null;
@@ -904,21 +918,20 @@ internal sealed partial class MarkupReplay(
         return going;
     }
 
-    // The instructions a definition decoded again from a place on. It stops at code that stands, and what stood when the function was
-    // made the journal says: all but what a clear above its line had taken. A delay slot has no line of its own and goes with its branch.
+    // The instructions a definition decoded again from the place of a clear on. It stops at code that stands, and what stood when the
+    // function was made the journal says: all but the bytes a clear above its line had opened. A delay slot goes with its branch.
     private async Task<HashSet<string>> DecodedAgainFromAsync(string place, FoldedEdit function)
     {
-        var places = new HashSet<string>(StringComparer.Ordinal) { place };
-        var cleared = _steps.Where(step => Clears(step) && (step.TookCode || step.EarlierTookCode) && step.Line < function.Line)
-            .Select(step => step.Address).ToHashSet(StringComparer.Ordinal);
+        var places = new HashSet<string>(StringComparer.Ordinal);
+        var opened = ClearsUnderThisBase().Where(step => step.Line < function.Line).Select(step => Extent.Of(step.Address, step.EarlierLast)).ToList();
         try
         {
             var flow = await _client.GetFlowBodyAsync(place, ct: ct).ConfigureAwait(false);
             var code = flow.HeldBy is null ? flow.Instructions : await _client.GetInstructionsAsync(place, 0, ct).ConfigureAwait(false);
-            foreach (var instruction in code.SkipWhile(instruction => AddressForm.Normalize(instruction.Address) != place).Skip(1)
-                .Where(instruction => !instruction.Representation.StartsWith('_')))
+            foreach (var instruction in code.SkipWhile(instruction => AddressForm.Normalize(instruction.Address) != place))
             {
-                if (AddressForm.Normalize(instruction.Address) is not { } next || !cleared.Contains(next))
+                var next = AddressForm.Normalize(instruction.Address)!;
+                if (!instruction.Representation.StartsWith('_') && !opened.Exists(bytes => bytes.Holds(next)))
                 {
                     break;
                 }
@@ -927,7 +940,7 @@ internal sealed partial class MarkupReplay(
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            // The place itself is known, and what follows it goes as it comes.
+            // Data stands there, or bytes that decode to nothing.
         }
         return places;
     }

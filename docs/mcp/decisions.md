@@ -8093,10 +8093,12 @@ jumped to by the one defined after.
   below the clear's says that the code was decoded since. A computed one does not count: its reference is analysis's, and a
   definition does not follow it.
 - **Past that place it leaves what the definition decoded, and no more.** `clear_data` over a range writes a line for each
-  instruction, and the reference names the first alone. A definition decodes on until it meets code that stands, and what stood then
-  the journal tells: every instruction but those a clear above the function's line had taken. So the engine gives the code that
-  flows on from the place, and the clears of the instructions that follow there one after another leave theirs, a delay slot going
-  with its branch, up to the first instruction that no such clear took. A clear behind that one takes its code again, as it did.
+  instruction and each item of data, and the reference names the first alone. A definition decodes on until it meets code that
+  stands, and what stood then the journal tells: all but the bytes that a clear above the function's line had opened, those of an
+  instruction or of data a line had laid there. So the engine gives the code that flows on from the place, and the clears of the
+  instructions that follow there one after another leave theirs, a delay slot going with its branch, up to the first that stood. A
+  clear behind that one takes its code again, as it did. A routine's clears stand in any order, so each clear is asked who goes to
+  its place ahead of the first answer.
 - **For code that stands the lines' order alone counts,** whether the clear was lost before the function was made or not. A lost clear
   brought back cuts nothing that a function made since holds or goes to. Where a function is moved behind a clear for the data it
   takes, what counts is the program the function was made on (D287).
@@ -8113,23 +8115,24 @@ jumped to by the one defined after.
   save whose end no line tells, a copy of the program, an import no line records, a `replay` line of an earlier candidate.
 - **Known limit: a clear that took code still takes what was decoded since in another way:** a routine two calls deep that no
   function holds, one reached by a computed call or jump, and code that analysis or a script decoded again. It reads as analysis's
-  own. So does a routine cleared from its end to its start by calls of their own: its last instructions have their turn before the
-  first, which alone is called.
+  own. So does code that the definition decoded along a branch past an instruction that stood: the engine's flow names the
+  instructions and not the paths. And so does code behind data that no line of the journal laid, past that data's first byte.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing unsaved
   that was not, red in every case with the look at whose code it is out. A routine a later definition calls stays, red with that
-  look asked of every clear; so does one cleared with its code, by its first instruction and over its range, on the same programs
-  and where the clear was lost, a function made before or not, called or jumped to: red with the references not asked, with nobody
-  asked where a function holds the code, with the lost clear passed over, and with the instructions behind the first left to go.
-  It is cut as the clear left it where the caller's line stands above, where the call is computed, where nobody calls it, and
-  behind an instruction that stood when the caller was made. An instruction taken out of a function whose line stands above is
-  taken again, red with the order of the two lines not asked; code a type took that was cleared since is the clear's `conflict`,
-  red with the last line's own word alone; and a function made under another base keeps no code, red with its base not asked.
-  `PointedFunctionsIntegrationTests` clears code and decodes it again under the other instruction set, on the program that carries
-  it, and in the same set on a project built again, each with a type line in the journal and without: red with the look asked only
-  of a clear that took data, with it left out of a step's turn, and with it left out of the search for the lines the program
-  holds. `MarkupFoldTests` holds which lines of a place a clear's stands for.
+  look asked of every clear; so does one cleared with its code, by its first instruction, over its range and from its end to its
+  start, with its start typed as data or not, on the same programs and where the clear was lost, a function made before or not,
+  called or jumped to: red with the references not asked, with nobody asked where a function holds the code, with the lost clear
+  passed over, and with the instructions behind the first left to go. It is cut as the clear left it where the caller's line
+  stands above, where the call is computed, where nobody calls it, and behind an instruction that stood when the caller was made.
+  An instruction taken out of a function whose line stands above is taken again, red with the order of the two lines not asked;
+  code a type took that was cleared since is the clear's `conflict`, red with the last line's own word alone; and a function made
+  under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests` clears code and decodes it
+  again under the other instruction set, on the program that carries it, and in the same set on a project built again, each with a
+  type line in the journal and without: red with the look asked only of a clear that took data, with it left out of a step's turn,
+  and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds which lines of a place a clear's
+  stands for.
 
 ## D287 — a function goes behind the type line above it that meets its bytes
 
@@ -8172,6 +8175,9 @@ made ahead of it.
   defined there since is cut short at it with no row.
 - **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut short
   comes back whole where that data was cleared after the function was made.
+- **Known limit: a second item of data in a routine whose instruction set a low bit names,** ARM's Thumb for one, where no code was
+  decoded before. The flow from the routine's start is asked without the bit, which no reference tells, so it shows no data further on:
+  the function goes behind the first clear alone, and the routine comes back up to the second item, with no row.
 - **Known limit: what a function reaches past one direct call or jump,** or behind the first byte of the data in its way. A type
   laid over such code before stays a `conflict` with its row, and takes it where the journal's value is kept. Where a save holds
   data there that a clear took since, the routine is not decoded again, with no row: a call whose code does not decode is no stop

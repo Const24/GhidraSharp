@@ -24,6 +24,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
 /// <param name="Last">On a set_type: where the last of the bytes its data took lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
+/// <param name="EarlierLast">On a set_type: <paramref name="Last"/> of the line of its place before it, whose bytes a clear opens.</param>
 /// <param name="StubOf">On a define_function of a stub: the entry of the function it jumps to.</param>
 /// <param name="MadeWithStub">On a define_function: the stub Ghidra made the function with, where nobody asked for it by its address.</param>
 /// <param name="TakenWithout">On a define_function: the set_type lines the program lacked when the function was made, lost with their JVM or gone with a rebuilt project.</param>
@@ -48,6 +49,7 @@ internal sealed record FoldedEdit(
     int Length = 0,
     string? Last = null,
     bool Overwritten = false,
+    string? EarlierLast = null,
     string? StubOf = null,
     string? MadeWithStub = null,
     bool ReadsAsAStub = false,
@@ -364,6 +366,7 @@ internal static partial class MarkupFold
                     EarlierTookCode: !stepped && earlier is { TookCode: true } or { EarlierTookCode: true },
                     Length: stepped ? entry.DetailCount("length") : 0,
                     Last: entry.Kind == MarkupEntry.SetTypeKind ? entry.LastAddress : null,
+                    EarlierLast: earlier?.Last,
                     StubOf: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("stub_of") : null,
                     MadeWithStub: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("made_with_stub") : null,
                     ReadsAsAStub: entry.Kind == MarkupEntry.DefineFunctionKind && DefaultThunkName().IsMatch(entry.New ?? ""),

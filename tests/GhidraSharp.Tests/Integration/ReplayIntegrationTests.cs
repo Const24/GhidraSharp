@@ -1063,7 +1063,8 @@ public sealed class ReplayIntegrationTests : IEngineGated
     // clear whose data stood where it calls, which left the routine undecoded with no row. A clear over a range has a line for each
     // instruction, and data in two items one for each, the second from a delay slot on, and the call names the first alone. A routine
     // that was a function before the clear is decoded again as well, by a jump as by a call; and a clear lost before the function was
-    // made says nothing of what that decoded (D286, D287).
+    // made says nothing of what that decoded. The clears stand in any order, and one of them may take data the routine starts in
+    // (D286, D287).
     [Theory]
     [InlineData("carried", "existing define_function 1, set_type 1", 1)]
     [InlineData("carried, saved", "existing define_function 1, set_type 1", 1)]
@@ -1091,6 +1092,11 @@ public sealed class ReplayIntegrationTests : IEngineGated
     [InlineData("a function, whole, carried, saved, a type line", "existing define_function 2, define_struct 1, set_type 4", 1)]
     [InlineData("a function, by a jump, carried, saved", "existing define_function 2, set_type 1", 1)]
     [InlineData("a function, by a jump, whole, rebuilt", "applied define_function 2; existing set_type 4", 1)]
+    [InlineData("from its end, carried, saved", "existing define_function 1, set_type 4", 1)]
+    [InlineData("from its end, rebuilt, the routine decoded, a type line", "applied define_function 1, define_struct 1; existing set_type 4", 1)]
+    [InlineData("typed at its start, whole, carried, saved", "existing define_function 1, set_type 4", 1)]
+    [InlineData("typed at its start, whole, rebuilt, a type line", "applied define_function 1, define_struct 1, set_type 2; existing set_type 3", 2)]
+    [InlineData("typed at its start, whole, rebuilt, the routine decoded, a type line", "applied define_function 1, define_struct 1, set_type 1; existing set_type 3; conflict set_type 1; row conflict set_type at 2040: instruction_in_range", 2)]
     [InlineData("the clear lost, carried, saved", "existing define_function 1, set_type 1", 1)]
     [InlineData("the clear lost, rebuilt, the routine decoded", "applied define_function 1; existing set_type 1", 1)]
     public async Task A_routine_a_clear_had_opened_is_decoded_again_by_the_function_that_calls_it(string shape, string expected, int plays)
@@ -1107,6 +1113,11 @@ public sealed class ReplayIntegrationTests : IEngineGated
                 await AnnotationTools.SetType(sessions, journal, id, "2044", "int", Ct);
             }
         }
+        else if (Is("typed at its start"))
+        {
+            await AnnotationTools.SetType(sessions, journal, id, Routine, "int", Ct);
+            await bench.RunScriptDirectlyAsync("DecodeTheRest", "disassemble(toAddr(0x2044));");
+        }
         else if (Is("a function"))
         {
             await AnnotationTools.DefineFunction(sessions, journal, id, Routine, ct: Ct);
@@ -1118,6 +1129,10 @@ public sealed class ReplayIntegrationTests : IEngineGated
         if (Is("the caller and its clear lost") || Is("the clear lost"))
         {
             await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        }
+        foreach (var place in Is("from its end") ? new[] { "2048", "2046", "2042" } : [])
+        {
+            await AnnotationTools.ClearData(sessions, journal, id, place, includeInstructions: true, ct: Ct);
         }
         await (Is("whole")
             ? AnnotationTools.ClearData(sessions, journal, id, start: Routine, end: "204b", includeInstructions: !Is("data"), ct: Ct)
