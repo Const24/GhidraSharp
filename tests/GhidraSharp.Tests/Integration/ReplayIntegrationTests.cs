@@ -1030,6 +1030,159 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(("instruction", null), await CalleeAsync());
     }
 
+    // A routine at 0x2040 that one function calls directly and one through a register.
+    private static byte[] ARoutineAndItsCallers() => FlowImage.Of(
+        0x80,
+        (0x00, [0x000B, 0x0009]),                                           // rts; nop
+        (0x20, [0xB00E, 0x0009, 0x000B, 0x0009]),                           // bsr 0x2040; nop; rts; nop
+        (0x40, [0xE003, 0x000B, 0x0009]),                                   // mov #3,r0; rts; nop
+        (0x60, [0xD102, 0x410B, 0x0009, 0x000B, 0x0009, 0x0009, 0x0000, 0x2040]));  // mov.l @(0x206c),r1; jsr @r1; nop; rts; nop
+
+    private const string Routine = "00002040";
+    private const string Caller = "00002020";
+    private const string CallerThroughARegister = "00002060";
+    private const string Whole = "2040 instruction, 2042 instruction, 2044 instruction";
+    private const string Cut = "2040 undefined, 2042 instruction, 2044 instruction";
+
+    private static async Task<string> RoutineAsync(Bench bench)
+    {
+        var units = new List<string>();
+        foreach (var at in new[] { "2040", "2042", "2044" })
+        {
+            units.Add($"{at} {await UnitAtAsync(bench, at)}");
+        }
+        return string.Join(", ", units);
+    }
+
+    // As an import decodes code, with no line.
+    private static Task<string> DecodeTheRoutineAsync(Bench bench) => bench.RunScriptDirectlyAsync("DecodeRoutine", "disassemble(toAddr(0x2040));");
+
+    // The definition of a function decodes what it calls and makes no function of it. A replay took the routine for the clear's own
+    // past and cut its first instruction with no row, on the program that had lost nothing too; and made the function ahead of a
+    // clear whose data stood where it calls, which left the routine undecoded with no row (D286, D287).
+    [Theory]
+    [InlineData("carried", "existing define_function 1, set_type 1", 1)]
+    [InlineData("carried, saved", "existing define_function 1, set_type 1", 1)]
+    [InlineData("rebuilt", "applied define_function 1; existing set_type 1", 1)]
+    [InlineData("rebuilt, the routine decoded", "applied define_function 1; existing set_type 1", 1)]
+    [InlineData("the caller lost", "applied define_function 1; existing set_type 1", 1)]
+    [InlineData("data, the caller and its clear lost", "applied define_function 1, set_type 1; row applied set_type at 2040: value_replaced", 2)]
+    [InlineData("data, rebuilt", "applied define_function 1; existing set_type 1", 1)]
+    [InlineData("carried, a type line", "existing define_function 1, define_struct 1, set_type 1", 1)]
+    [InlineData("carried, saved, a type line", "existing define_function 1, define_struct 1, set_type 1", 1)]
+    [InlineData("rebuilt, a type line", "applied define_function 1, define_struct 1; existing set_type 1", 1)]
+    [InlineData("rebuilt, the routine decoded, a type line", "applied define_function 1, define_struct 1; existing set_type 1", 1)]
+    [InlineData("the caller lost, a type line", "applied define_function 1, define_struct 1; existing set_type 1", 1)]
+    [InlineData("data, the caller and its clear lost, a type line", "applied define_function 1, define_struct 1, set_type 1; existing set_type 1; row applied set_type at 2040: value_replaced", 2)]
+    [InlineData("data, rebuilt, a type line", "applied define_function 1, define_struct 1, set_type 2", 2)]
+    public async Task A_routine_a_clear_had_opened_is_decoded_again_by_the_function_that_calls_it(string shape, string expected, int plays)
+    {
+        bool Is(string part) => shape.Split(", ").Contains(part);
+        await using var bench = new Bench(ARoutineAndItsCallers());
+        await bench.OpenAsync();
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        if (Is("data"))
+        {
+            await AnnotationTools.SetType(sessions, journal, id, Routine, "int", Ct);
+        }
+        else
+        {
+            await DecodeTheRoutineAsync(bench);
+        }
+        if (Is("the caller and its clear lost"))
+        {
+            await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        }
+        await AnnotationTools.ClearData(sessions, journal, id, Routine, includeInstructions: !Is("data"), ct: Ct);
+        if (Is("the caller lost"))
+        {
+            await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        }
+        await AnnotationTools.DefineFunction(sessions, journal, id, Caller, ct: Ct);
+        if (Is("a type line"))
+        {
+            await AnnotationTools.DefineStruct(sessions, journal, id, "Rec", [new(0, "int", "a")], ct: Ct);
+        }
+        Assert.Equal(Whole, await RoutineAsync(bench));
+        if (Is("saved") || Is("rebuilt"))
+        {
+            await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        }
+        if (Is("the caller lost") || Is("the caller and its clear lost"))
+        {
+            await sessions.CloseAsync(id, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        if (Is("rebuilt"))
+        {
+            await bench.RebuildAsync();
+        }
+        if (Is("the routine decoded"))
+        {
+            await DecodeTheRoutineAsync(bench);
+        }
+
+        var played = await PlaysAsync(bench);
+        var dry = await bench.ReplayAsync(dryRun: true);
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(Whole, await RoutineAsync(bench));
+        Assert.Equal((expected, expected), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.DoesNotContain("applied", ToolReply.Replayed(await bench.ReplayAsync(dryRun: false)), StringComparison.Ordinal);
+        Assert.Equal(plays, played);
+        if (Is("saved"))
+        {
+            using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+            Assert.False(lease.Session.IsDirty);
+        }
+    }
+
+    // The controls: a caller defined before the clear, which decoded nothing since; a function that calls it through a register, by a
+    // reference analysis makes, where a definition decodes nothing; and code that no function of the journal calls. Each is cut as
+    // the clear left it.
+    [Theory]
+    [InlineData("the caller above")]
+    [InlineData("a computed call")]
+    [InlineData("nobody calls")]
+    public async Task A_routine_no_later_line_calls_by_itself_is_cleared_again(string control)
+    {
+        await using var bench = new Bench(ARoutineAndItsCallers());
+        await bench.OpenAsync();
+        await DecodeTheRoutineAsync(bench);
+        if (control == "the caller above")
+        {
+            await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Caller, ct: Ct);
+        }
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Routine, includeInstructions: true, ct: Ct);
+        if (control != "the caller above")
+        {
+            await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, CallerThroughARegister, ct: Ct);
+        }
+        Assert.Equal(Cut, await RoutineAsync(bench));
+        if (control == "a computed call")
+        {
+            // What analysis finds of the call, and the code it decodes there.
+            await bench.RunScriptDirectlyAsync("ReferToRoutine", """
+                currentProgram.getReferenceManager().addMemoryReference(
+                    toAddr(0x2062), toAddr(0x2040), ghidra.program.model.symbol.RefType.COMPUTED_CALL, SourceType.ANALYSIS, 0);
+                disassemble(toAddr(0x2040));
+                """);
+        }
+        else
+        {
+            await bench.RebuildAsync();
+            await DecodeTheRoutineAsync(bench);
+        }
+        Assert.Equal(Whole, await RoutineAsync(bench));
+
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal(Cut, await RoutineAsync(bench));
+        Assert.Equal(
+            control == "a computed call" ? "applied set_type 1; existing define_function 1" : "applied define_function 1, set_type 1",
+            ToolReply.Replayed(wet));
+    }
+
     // The control: a function's own first instruction, taken after its line, is taken again once the replay has made the function.
     [Fact]
     public async Task An_instruction_cleared_out_of_a_function_made_before_is_cleared_again()

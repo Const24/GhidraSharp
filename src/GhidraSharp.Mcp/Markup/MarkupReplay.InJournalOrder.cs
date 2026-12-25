@@ -64,7 +64,8 @@ internal sealed partial class MarkupReplay
         // a later line made it (D286).
         foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && holds[edit.Address] is null))
         {
-            holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) is { } code && !IsMadeSince(edit, code) ? CodeAt : null;
+            holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) is { } code
+                && !await IsMadeSinceAsync(edit, code).ConfigureAwait(false) ? CodeAt : null;
         }
         foreach (var cleared in placeOf.Keys.SelectMany(edit => edit.ClearedAt ?? []).Where(at => !holds.ContainsKey(at)).ToList())
         {

@@ -729,18 +729,22 @@ internal sealed partial class MarkupReplay(
         return stands;
     }
 
-    // A type laid over the code of functions whose lines stand below its own: they go behind the last step above them that says what
-    // its place holds. The engine names the first instruction the type would take, and the bodies this pass made say whose others it meets.
+    // The functions this pass made that a step stands above and meets go behind the last step above them that says what its place
+    // holds. A type meets the code it would take: the engine names the first instruction, and the bodies this pass made say whose
+    // others there are; what no line's function holds is of those that call it. A clear meets a function that calls the data it takes,
+    // which the definition passed over (D287).
     private async Task NoteFunctionsMadeSinceAsync(FoldedEdit step, DataTypePreview taking)
     {
-        if (!looksAhead || Clears(step) || taking.FirstInstruction is not { } code)
+        var called = Clears(step) ? taking.Taken.Count > 0 ? step.Address : null : taking.FirstInstruction;
+        if (!looksAhead || called is null || !_functions.Any(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
         {
             return;
         }
-        var holder = AddressForm.Normalize((await DescribedAsync(code).ConfigureAwait(false))?.FunctionEntry);
+        var holder = LineOf((await DescribedAsync(called).ConfigureAwait(false))?.FunctionEntry);
+        var callers = holder is null ? await CallersMadeSinceAsync(step, called).ConfigureAwait(false) : [];
         var bytes = Extent.Of(step.Address, step.Last);
-        foreach (var function in _functions.Where(function => IsAbove(step, function)
-            && _bodies.TryGetValue(function.Line, out var body) && (function.Address == holder || body.Exists(bytes.Meets))))
+        foreach (var function in _functions.Where(function => IsAbove(step, function) && _bodies.TryGetValue(function.Line, out var body)
+            && (function == holder || callers.Contains(function) || (!Clears(step) && body.Exists(bytes.Meets)))))
         {
             var last = _steps.FindLast(other => IsAbove(other, function) && Names(other, step.Address))!;
             if (IsLater(last, function))
@@ -831,13 +835,42 @@ internal sealed partial class MarkupReplay(
         CountLaid(edit, taking, met);
     }
 
-    // Whether a clear leaves the code at its place (D286): no call there took any, or a function that a later line made holds it.
+    // Whether a clear leaves the code at its place (D286): no call there took any, or a later line made it.
     private async Task<bool> LeavesTheCodeAsync(FoldedEdit clear, string place) =>
-        !(clear.TookCode || clear.EarlierTookCode) || (await DescribedAsync(place).ConfigureAwait(false) is { } code && IsMadeSince(clear, code));
+        !(clear.TookCode || clear.EarlierTookCode)
+        || (await DescribedAsync(place).ConfigureAwait(false) is { } code && await IsMadeSinceAsync(clear, code).ConfigureAwait(false));
 
-    private bool IsMadeSince(FoldedEdit clear, AddressDescription code) =>
-        AddressForm.Normalize(code.FunctionEntry) is { } entry
-        && fold.Edits.Any(made => made.Kind == MarkupEntry.DefineFunctionKind && made.Address == entry && made.Line > clear.Line && UnderOtherBase(made) is null);
+    // A line that made the function which holds the code; or, where no line's function does, one that made a function which calls it.
+    private async Task<bool> IsMadeSinceAsync(FoldedEdit clear, AddressDescription code) =>
+        LineOf(code.FunctionEntry) is { } holder
+            ? holder.Line > clear.Line
+            : (await CallersMadeSinceAsync(clear, code.Address).ConfigureAwait(false)).Count > 0;
+
+    private FoldedEdit? LineOf(string? entry) =>
+        AddressForm.Normalize(entry) is { } at ? _functions.FirstOrDefault(made => made.Address == at && UnderOtherBase(made) is null) : null;
+
+    // The functions whose lines stand below a step and which call a place directly: the definition of each decoded what stands there,
+    // or would have. Not through a register or a table, whose reference is analysis's and which a definition does not follow.
+    private async Task<IReadOnlyCollection<FoldedEdit>> CallersMadeSinceAsync(FoldedEdit step, string place)
+    {
+        var callers = new HashSet<FoldedEdit>(ReferenceEqualityComparer.Instance);
+        try
+        {
+            foreach (var call in await _client.GetReferencesToAsync(place, ct).ConfigureAwait(false))
+            {
+                if (call.ReferenceType is "UNCONDITIONAL_CALL" or "CONDITIONAL_CALL"
+                    && LineOf((await DescribedAsync(call.FromAddress).ConfigureAwait(false))?.FunctionEntry) is { } caller && IsAbove(step, caller))
+                {
+                    callers.Add(caller);
+                }
+            }
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // Nothing is known of who calls it: the line goes as it comes.
+        }
+        return callers;
+    }
 
     // What a set_type line met that is not the journal's to take: why it is a conflict, the data, and the code in words.
     private sealed record MetByAType(string Reason, IReadOnlyList<(string Address, string Type)> Data, string? Detail);
