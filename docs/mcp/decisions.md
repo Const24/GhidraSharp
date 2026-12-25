@@ -8044,7 +8044,7 @@ without the label the stub had the name Ghidra computes.
 
 ## D285 — a function made before what it jumps to was decoded is made before it again
 
-**Proposed (ends the half of D261's known limit where "a line whose function was no thunk when it was made holds the caller's
+**Accepted (ends the half of D261's known limit where "a line whose function was no thunk when it was made holds the caller's
 name").** The converse of D283. Code that jumps through a constant, defined before anything was decoded where the constant leads,
 is an ordinary function with the name the caller gave. On a project built again its target, which lies higher, was made first, the
 function came back a stub, and Ghidra makes a stub without the name it is given. Both lines were counted `applied`, the next pass
@@ -8059,8 +8059,14 @@ found both `existing`, and the name was gone. It takes no script and no label, a
 - **A line whose name is one Ghidra computes for a stub says that its function was one,** and it stays one. So does a stub whose
   target has no line below it.
 - Rejected: the order read from the journal alone. The line knows nothing of the target, and only the engine says where it jumps.
-- **Known limit: an earlier candidate's line of a stub whose target had a name,** where the target's line was lost and written again
-  below it, reads as a function made before its target.
+- **Known limit: an earlier candidate's line of a stub whose target had a name,** where the target's line was lost and written
+  again below it, reads as a function made before its target.
+- **What holds it:** `StubFunctionsTests` defines a function with a name and without, then what it jumps to, by its own call and by
+  that of a stub that brings it: on a rebuilt store the function, its name and its body are as they were live, dry and wet alike, in
+  two plays, two such functions of one target in two plays too. Red before this, by the lost name; and red with the second play
+  out, with one line taken a play, and with a target made by another stub's call passed over. A stub stays one, in one play, where
+  its line has `stub_of`, where its target's line stands above it, where its name is one Ghidra computes for a stub, and where one
+  call made both, red with each look out. `MarkupFoldTests` holds where such a line goes.
 
 ## D286 — a replayed clear takes no code that its call could not take, nor code a later line made
 

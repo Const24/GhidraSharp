@@ -466,7 +466,7 @@ internal sealed partial class MarkupReplay
             if (takers.Count > 0)
             {
                 var takenBehind = takers.TrueForAll(behind => behind.Count > 0);
-                if (!takenBehind || !looksAhead || judgedAlone.Contains(step.Line))
+                if (!takenBehind || !looksAhead || known.JudgedAlone.Contains(step.Line))
                 {
                     Leave(step, !takenBehind || looksAhead || inTheWay.Count == 0 ? null : new ReplayRow
                     {

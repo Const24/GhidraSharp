@@ -24,6 +24,8 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
 /// <param name="StubOf">On a define_function of a stub: the entry of the function it jumps to.</param>
+/// <param name="MadeWithStub">On a define_function: the stub Ghidra made the function with, where nobody asked for it by its address.</param>
+/// <param name="ReadsAsAStub">On a define_function: its name is one Ghidra computes for a stub alone, so it was one when the line was written.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -43,7 +45,9 @@ internal sealed record FoldedEdit(
     int Length = 0,
     string? Last = null,
     bool Overwritten = false,
-    string? StubOf = null);
+    string? StubOf = null,
+    string? MadeWithStub = null,
+    bool ReadsAsAStub = false);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -355,7 +359,9 @@ internal static partial class MarkupFold
                     TookCode: entry.Kind == MarkupEntry.SetTypeKind && (entry.Detail("displaced") == "instruction" || (!stepped && earlier?.TookCode == true)),
                     Length: stepped ? entry.DetailCount("length") : 0,
                     Last: stepped ? entry.LastAddress : null,
-                    StubOf: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("stub_of") : null);
+                    StubOf: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("stub_of") : null,
+                    MadeWithStub: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("made_with_stub") : null,
+                    ReadsAsAStub: entry.Kind == MarkupEntry.DefineFunctionKind && DefaultThunkName().IsMatch(entry.New ?? ""));
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
@@ -433,8 +439,10 @@ internal static partial class MarkupFold
     /// entry has to be there by then. But what a stub jumps to goes just before the stub, which Ghidra makes one only where that is
     /// decoded, and so on along a chain. A body is what Ghidra made of the functions that stood when its line was taken, so of those
     /// between a line moved so and the one it goes before, each the journal has above it goes ahead of both (D283).
+    /// <paramref name="madeBefore"/> gives the lines a pass found made before what they jump to was decoded, each with the line of
+    /// what it jumps to, which it goes just before (D285).
     /// </summary>
-    internal static IReadOnlyList<FoldedEdit> InTheOrderMade(IEnumerable<FoldedEdit> functions)
+    internal static IReadOnlyList<FoldedEdit> InTheOrderMade(IEnumerable<FoldedEdit> functions, IReadOnlyDictionary<int, int>? madeBefore = null)
     {
         var highestFirst = functions.OrderByDescending(function => Offset(function.Address)).ToList();
         var turnOf = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -442,6 +450,8 @@ internal static partial class MarkupFold
         {
             turnOf[highestFirst[i].Address] = i;
         }
+        var ahead = Enumerable.Range(0, madeBefore is null ? 0 : highestFirst.Count)
+            .Where(turn => madeBefore!.ContainsKey(highestFirst[turn].Line)).ToLookup(turn => madeBefore![highestFirst[turn].Line]);
         var made = new List<FoldedEdit>(highestFirst.Count);
         // One met again is on its way already, as where two lines name each other.
         var met = new bool[highestFirst.Count];
@@ -463,6 +473,10 @@ internal static partial class MarkupFold
                     if (function.StubOf is { } target && turnOf.TryGetValue(target, out var first) && !met[first])
                     {
                         GoesBefore(step.Turn, first);
+                    }
+                    foreach (var before in ahead[function.Line].Where(turn => !met[turn]).Reverse())
+                    {
+                        GoesBefore(step.Turn, before);
                     }
                 }
             }

@@ -511,6 +511,23 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(made, string.Join(' ', fold.Edits.Select(edit => edit.Address)));
     }
 
+    // A pass finds the first line made before what it jumps to was decoded, whose own line is the second: it goes just before that
+    // one, wherever that goes, and what the journal has above it among those between goes first (D285).
+    [Theory]
+    [InlineData("10 30", 0, 1, "10 30")]
+    [InlineData("10 30 20", 0, 1, "10 30 20")]
+    [InlineData("20 10 30", 1, 2, "20 10 30")]
+    [InlineData("10 30 40>30", 0, 1, "10 30 40")]
+    public async Task A_function_made_before_what_it_jumps_to_goes_just_before_it(string journal, int line, int target, string made)
+    {
+        var fold = await FoldAsync([.. journal.Split(' ').Select(function =>
+            function.Split('>') is [var stub, var jumpsTo] ? DefineStub(stub, jumpsTo) : Define(function, "n"))]);
+
+        var order = MarkupFold.InTheOrderMade(fold.Edits, new Dictionary<int, int> { [line] = target });
+
+        Assert.Equal(made, string.Join(' ', order.Select(edit => edit.Address)));
+    }
+
     [Fact]
     public async Task Functions_come_first_highest_first_and_then_types_names_comments_and_bookmarks()
     {

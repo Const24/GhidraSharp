@@ -90,10 +90,31 @@ internal sealed partial class MarkupReplay(
     JournalFold fold,
     bool dryRun,
     bool keepJournal,
-    IReadOnlySet<int> judgedAlone,
+    MarkupReplay.Shown known,
     bool looksAhead,
     CancellationToken ct)
 {
+    /// <summary>What the plays of a pass showed of the order it has to take: each play that shows more is rolled back, and the pass played again with it.</summary>
+    internal sealed class Shown
+    {
+        /// <summary>The set_type lines laid by looking ahead to one behind them that then laid nothing (D276).</summary>
+        public HashSet<int> JudgedAlone { get; } = [];
+
+        /// <summary>The lines of functions made before what they jump to was decoded, each with the line of what it jumps to (D285).</summary>
+        public Dictionary<int, int> MadeBefore { get; } = [];
+
+        public bool Any => JudgedAlone.Count + MadeBefore.Count > 0;
+
+        public void Add(Shown more)
+        {
+            JudgedAlone.UnionWith(more.JudgedAlone);
+            foreach (var (made, target) in more.MadeBefore)
+            {
+                MadeBefore[made] = target;
+            }
+        }
+    }
+
     public const string Applied = "applied";
     public const string Existing = "existing";
     public const string Conflict = "conflict";
@@ -103,13 +124,17 @@ internal sealed partial class MarkupReplay(
     public const string InOtherForm = "other_form";
 
     /// <summary>
-    /// How many plays a pass takes with its look ahead: a moved line laid because a line behind it takes what stands in its way
-    /// was laid wrongly where that line then lays nothing, and the pass is played again. The play after the last looks ahead no more.
+    /// How many plays a pass takes that can show more of its order: a moved line laid because a line behind it takes what stands in
+    /// its way was laid wrongly where that line then lays nothing, a function can come back a stub that was none, and the pass is
+    /// played again. The play after the last looks ahead no more, and each line goes as it comes.
     /// </summary>
     private const int MostPlaysLookingAhead = 8;
 
     private const string Source = "USER_DEFINED";
     private const string Placeholder = "DEFAULT";
+
+    private readonly IReadOnlyList<FoldedEdit> _functions = MarkupFold.InTheOrderMade(
+        fold.Edits.TakeWhile(edit => edit.Kind == MarkupEntry.DefineFunctionKind), known.MadeBefore);
 
     // The pass's own: a call through the session's client would wait for this pass, which waits for it.
     private readonly GhidraClient _client = client;
@@ -153,6 +178,8 @@ internal sealed partial class MarkupReplay(
     private bool _endedAsItBegan;
     private int _writes;
     private int _typeWrites;
+    // What this play shows that those before it did not.
+    private readonly Shown _shows = new();
     // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
     private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
 
@@ -166,8 +193,8 @@ internal sealed partial class MarkupReplay(
         ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
-        // Each play is one more line judged alone, so the plays end by themselves, and the cap is for time (D276).
-        var judgedAlone = new HashSet<int>();
+        // Each play shows one line more, so the plays end by themselves, and the cap is for time (D276).
+        var known = new Shown();
         for (var play = 1; ; play++)
         {
             caller.ThrowIfCancellationRequested();
@@ -176,13 +203,14 @@ internal sealed partial class MarkupReplay(
             try
             {
                 replay = new MarkupReplay(
-                    session, pass.Client, journal, fold, dryRun, keepJournal, judgedAlone, looksAhead: play <= MostPlaysLookingAhead, closing)
+                    session, pass.Client, journal, fold, dryRun, keepJournal, known, looksAhead: play <= MostPlaysLookingAhead, closing)
                 {
                     Plays = play,
                 };
-                if (await replay.PlayAsync(caller).ConfigureAwait(false) is { Count: > 0 } laidWrongly)
+                await replay.PlayAsync(caller).ConfigureAwait(false);
+                if (replay._shows.Any)
                 {
-                    judgedAlone.UnionWith(laidWrongly);
+                    known.Add(replay._shows);
                     continue;
                 }
                 if (replay.EndsAsItBegan())
@@ -220,9 +248,9 @@ internal sealed partial class MarkupReplay(
         }
     }
 
-    // Every type definition, every edit and then every script, stopping between them if the caller leaves. Ends once the types
-    // are laid with the lines laid wrongly, where a line laid by looking ahead has nothing behind it that did what it looked to.
-    private async Task<IReadOnlyCollection<int>> PlayAsync(CancellationToken caller)
+    // Every function, every type definition, every other edit and then every script, stopping between them if the caller leaves.
+    // Ends once the functions are made, or the types laid, where that showed more of the order the pass has to take.
+    private async Task PlayAsync(CancellationToken caller)
     {
         foreach (var other in fold.InOtherForm ?? [])
         {
@@ -238,17 +266,26 @@ internal sealed partial class MarkupReplay(
         }
         // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
         // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
-        var typesReplayed = false;
-        foreach (var edit in fold.Edits)
+        foreach (var function in _functions)
         {
             caller.ThrowIfCancellationRequested();
-            if (!typesReplayed && edit.Kind != MarkupEntry.DefineFunctionKind && (fold.InJournalOrder || edit.Kind != MarkupEntry.SetTypeKind))
+            await PlaceAsync(function).ConfigureAwait(false);
+        }
+        if (_shows.Any)
+        {
+            return;
+        }
+        var typesReplayed = false;
+        foreach (var edit in fold.Edits.Skip(_functions.Count))
+        {
+            caller.ThrowIfCancellationRequested();
+            if (!typesReplayed && (fold.InJournalOrder || edit.Kind != MarkupEntry.SetTypeKind))
             {
                 typesReplayed = true;
                 await EndTypesAsync().ConfigureAwait(false);
-                if (LaidWrongly() is { Count: > 0 } wrongly)
+                if (_shows.Any)
                 {
-                    return wrongly;
+                    return;
                 }
             }
             if (fold.InJournalOrder && edit.Kind == MarkupEntry.SetTypeKind)
@@ -265,7 +302,6 @@ internal sealed partial class MarkupReplay(
         {
             await RefuseAsync(script).ConfigureAwait(false);
         }
-        return LaidWrongly();
 
         async Task EndTypesAsync()
         {
@@ -274,6 +310,7 @@ internal sealed partial class MarkupReplay(
                 await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
             }
             await TellWhatTheTypesReplacedAsync().ConfigureAwait(false);
+            _shows.JudgedAlone.UnionWith(LaidWrongly());
         }
     }
 
@@ -327,7 +364,7 @@ internal sealed partial class MarkupReplay(
         return true;
     }
 
-    /// <summary>How many times the pass was played: more than once where a line was laid by looking ahead to one that then laid nothing.</summary>
+    /// <summary>How many times the pass was played: more than once where a play showed more of the order the pass has to take.</summary>
     public int Plays { get; private init; }
 
     /// <summary>
@@ -515,6 +552,10 @@ internal sealed partial class MarkupReplay(
         {
             NoteWrite();
             _madeWithAStub.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
+            if (looksAhead && await JumpsToOneMadeSinceAsync(edit, place, outcome.Name!).ConfigureAwait(false) is { } since)
+            {
+                _shows.MadeBefore[edit.Line] = since.Line;
+            }
             if (outcome.CarvedFrom is { } holder)
             {
                 _displaced.Add(new DisplacedValue(edit, null, holder, outcome.Name));
@@ -528,6 +569,29 @@ internal sealed partial class MarkupReplay(
         }
         var bucket = outcome.Refusal == "not_in_memory" ? Unmapped : Failed;
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
+    }
+
+    // The line of what a function just made jumps to, where that line says the function was made before it: the function came back
+    // a stub, its line says of no stub, and its target's stands below it and was not written by the call that made it (D285).
+    private async Task<FoldedEdit?> JumpsToOneMadeSinceAsync(FoldedEdit edit, string place, string name)
+    {
+        if (edit.StubOf is not null || edit.ReadsAsAStub || known.MadeBefore.ContainsKey(edit.Line) || MarkupFold.IsGhidrasNameFor(name, edit.Address))
+        {
+            return null;
+        }
+        string? target;
+        try
+        {
+            target = AddressForm.Normalize((await _client.GetFunctionAtAsync(place, includeCallers: false, ct).ConfigureAwait(false)).ThunkTargetEntry);
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            return null;
+        }
+        return _functions.FirstOrDefault(made => made.Address == target) is { } since && since.Line > edit.Line
+            && since.MadeWithStub != edit.Address && (since.MadeWithStub is null || since.MadeWithStub != edit.MadeWithStub)
+            ? since
+            : null;
     }
 
     // What a define_function line counts where its function stands.

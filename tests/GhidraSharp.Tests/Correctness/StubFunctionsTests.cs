@@ -302,6 +302,72 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(["2088 -> "], await NamedAsync(outside));
     }
 
+    // Defined before anything was decoded where its constant leads, it is an ordinary function with the name the caller gave. Its
+    // target lies higher and was made first, so it came back a stub, which Ghidra makes without the name, and both lines were
+    // counted applied (D285). Two of one target are found by one play, and one is made again before a target that a stub above
+    // brings forward, or made with it.
+    [Theory]
+    [InlineData("2020=own 2040", 2)]
+    [InlineData("2020 2040", 2)]
+    [InlineData("2010=low 2020=own 2040", 3)]
+    [InlineData("2020=own 2040 2060", 3)]
+    [InlineData("2020=own 2050", 3)]
+    public async Task A_function_made_before_what_it_jumps_to_was_decoded_comes_back_as_it_was(string calls, int made)
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        await DefineEachAsync(bench, calls);
+        var live = await FunctionsAsync(bench);
+        Assert.Contains($"00002020 {(calls.Contains("=own", StringComparison.Ordinal) ? "own USER_DEFINED" : "FUN_00002020 DEFAULT")} -> : 00002020-00002025", live);
+
+        await AssertComesBackAsync(bench, live, made);
+
+        await bench.RebuildAsync();
+        Assert.Equal(2, await PlaysAsync(bench));
+    }
+
+    // The control: each of these is a stub live and stays one, in one play. The first has the field; the lines of the others are of a
+    // build before it, and tell that it was a stub by its target's line above its own, by the name Ghidra computed for it, or, where
+    // that is its target's, by the call that made both, the stub's own or that of a stub before it.
+    [Theory]
+    [InlineData("2040=calc 2020", null, false, true)]
+    [InlineData("2040=calc 2020", null, true, false)]
+    [InlineData("2040 2020", null, true, true)]
+    [InlineData("2160", "00002180", true, false)]
+    [InlineData("2150", "00002180", true, false)]
+    public async Task A_stub_whose_line_says_that_it_was_one_stays_one(string calls, string? labeled, bool beforeTheField, bool targetDefinedAgain)
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        if (labeled is not null)
+        {
+            await LabelAsync(bench, labeled, Label);
+        }
+        await DefineEachAsync(bench, calls);
+        var live = await FunctionsAsync(bench);
+        if (beforeTheField)
+        {
+            await TakeTheFieldOutAsync(bench);
+        }
+        if (targetDefinedAgain)
+        {
+            // As the line of a target lost and defined again is written, below its stub's.
+            await bench.Journal.AppendDefineFunctionAsync(bench.Sha, Target, null, calls.Contains("=calc", StringComparison.Ordinal) ? "calc" : TargetsName);
+        }
+
+        await bench.RebuildAsync();
+
+        Assert.Equal(1, await PlaysAsync(bench));
+        await bench.ReplayAsync();
+        Assert.Equal(live, await FunctionsAsync(bench));
+    }
+
+    // How many plays a dry pass takes.
+    private static async Task<int> PlaysAsync(PlacedBench bench)
+    {
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var entries = await MarkupReplay.ResolvedAsync(lease.Session, await bench.Journal.ReadAsync(bench.Sha, Ct), Ct);
+        return (await MarkupReplay.RunAsync(lease.Session, bench.Journal, MarkupFold.Of(entries), dryRun: true, keepJournal: true, Ct, Ct)).Plays;
+    }
+
     private static Task<object> PointedAsync(PlacedBench bench) =>
         AnnotationTools.DefinePointedFunctions(bench.Sessions, bench.Journal, bench.ProgramId, "0x20a0", 3, Ct);
 
