@@ -8084,9 +8084,10 @@ place read as its own past whoever had made it.
 - **A clear that took code leaves the code of a function whose `define_function` line stands below its own.** The engine says which
   function holds the code, and the journal where that function's line stands. Code that analysis decoded again, and that of a
   function whose line stands above, it takes as it did (D187).
-- **In a journal with no type line a clear's line stands for the earlier lines of its place,** so it took code where one of them
-  did. A type laid over an instruction and cleared leaves the place bare, and read by the last line alone the code analysis decodes
-  there again would stay with no word of it. The clear takes it as its own past, where it had a `conflict` row.
+- **In a journal with no type line a clear's line stands for the earlier lines of its place.** A type laid over an instruction and
+  cleared leaves the place bare, and read by the last line alone the code analysis decodes there again would stand with no word of
+  it. Where an earlier line of the place says that it took code, the clear meets that code as the `conflict` it was, with its row,
+  and takes it where the journal's value is kept; never code a later line made.
 - **Where each line is a step, such code reads as the clear done,** as bare bytes do, in the search for the run of lines the
   program holds too (D214).
 - Rejected: a clear that took data leaving only the code of a function a later line made. It would still take a routine that a
@@ -8098,12 +8099,12 @@ place read as its own past whoever had made it.
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing
   unsaved that was not, red in every case with the look at whose code it is out. A routine a later definition calls stays, red with
   that look asked of every clear; an instruction taken out of a function whose line stands above is taken again, red with the order
-  of the two lines not asked; code a type took that was cleared since is taken with no row, red with the last line's own word alone;
-  and a function made under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests` clears code
-  and decodes it again under the other instruction set, on the program that carries it, and in the same set on a project built
-  again, each with a type line in the journal and without: red with the look asked only of a clear that took data, with it left out
-  of a step's turn, and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds which lines of a
-  place a clear's stands for.
+  of the two lines not asked; code a type took that was cleared since is the clear's `conflict`, red with the last line's own word
+  alone; and a function made under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests`
+  clears code and decodes it again under the other instruction set, on the program that carries it, and in the same set on a
+  project built again, each with a type line in the journal and without: red with the look asked only of a clear that took data,
+  with it left out of a step's turn, and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds
+  which lines of a place a clear's stands for.
 
 ## D287 — a function goes behind the type line above it that meets its bytes
 

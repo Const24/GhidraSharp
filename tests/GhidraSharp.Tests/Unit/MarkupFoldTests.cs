@@ -591,18 +591,19 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal([true, false], fold.Edits.Select(e => e.TookCode));
     }
 
-    // One line stands for its place's earlier ones, unless each line is a step and replays itself.
+    // One line stands for its place's earlier ones, however many, unless each line is a step and replays itself.
     [Theory]
-    [InlineData(false, new[] { true })]
-    [InlineData(true, new[] { true, false })]
-    public async Task A_type_line_took_code_where_an_earlier_line_of_its_place_did(bool typeLine, bool[] expected)
+    [InlineData(false, "False True")]
+    [InlineData(true, "True False, False False, False False")]
+    public async Task A_type_line_says_whether_an_earlier_line_of_its_place_took_code(bool typeLine, string expected)
     {
         var fold = await FoldAsync(
             [.. typeLine ? [Struct("Rec", "int")] : Array.Empty<string>(),
             SetTypeOver("10", "int", "instruction", null, 4),
-            SetTypeOver("10", "undefined", "data", "int", 1)]);
+            SetTypeOver("10", "short", "data", "int", 2),
+            SetTypeOver("10", "undefined", "data", "short", 1)]);
 
-        Assert.Equal(expected, fold.Edits.Select(e => e.TookCode));
+        Assert.Equal(expected, string.Join(", ", fold.Edits.Select(e => $"{e.TookCode} {e.EarlierTookCode}")));
     }
 
     // What a loss took is what no save reached, an import takes all, and a replay that completed brings back what it does not name.

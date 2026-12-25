@@ -1072,11 +1072,12 @@ public sealed class ReplayIntegrationTests : IEngineGated
     }
 
     // The type took the code and the clear the type, so with no type line in the journal the one line left of the two stands for
-    // both, and the code analysis decodes there again is its own past.
+    // both. The code analysis decodes there again is the conflict it is for the type alone, and goes where the journal's value is
+    // kept: left as code the clear's own call did not take, it stood again with no row.
     [Theory]
-    [InlineData("keep_journal")]
-    [InlineData("keep_program")]
-    public async Task Code_a_type_took_that_was_cleared_since_is_cleared_again_with_no_conflict(string onConflict)
+    [InlineData("keep_journal", "undefined")]
+    [InlineData("keep_program", "instruction")]
+    public async Task Code_a_type_took_that_was_cleared_since_is_a_conflict_of_the_clear(string onConflict, string leaves)
     {
         await using var bench = new Bench();
         await bench.OpenAsync();
@@ -1089,9 +1090,10 @@ public sealed class ReplayIntegrationTests : IEngineGated
         var dry = await bench.ReplayAsync(dryRun: true, onConflict);
         var wet = await bench.ReplayAsync(dryRun: false, onConflict);
 
-        Assert.Equal(("applied set_type 1", "applied set_type 1"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
-        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.LeafOne));
-        Assert.Equal("existing set_type 1", ToolReply.Replayed(await bench.ReplayAsync(dryRun: true, onConflict)));
+        const string Met = "conflict set_type 1; row conflict set_type at 2020: instruction_in_range";
+        Assert.Equal((Met, Met), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(leaves, await UnitAtAsync(bench, Sh2Image.LeafOne));
+        Assert.Equal(leaves == "undefined" ? "existing set_type 1" : Met, ToolReply.Replayed(await bench.ReplayAsync(dryRun: true, onConflict)));
     }
 
     private static Task<string?> UnitAtAsync(Bench bench, string address) =>

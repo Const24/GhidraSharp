@@ -832,9 +832,9 @@ internal sealed partial class MarkupReplay(
         CountLaid(edit, taking, met);
     }
 
-    // Whether a clear leaves the code at its place (D286): its call took none, or a function that a later line made holds it.
+    // Whether a clear leaves the code at its place (D286): no call there took any, or a function that a later line made holds it.
     private async Task<bool> LeavesTheCodeAsync(FoldedEdit clear, string place) =>
-        !clear.TookCode || (await DescribedAsync(place).ConfigureAwait(false) is { } code && IsMadeSince(clear, code));
+        !(clear.TookCode || clear.EarlierTookCode) || (await DescribedAsync(place).ConfigureAwait(false) is { } code && IsMadeSince(clear, code));
 
     private bool IsMadeSince(FoldedEdit clear, AddressDescription code) =>
         AddressForm.Normalize(code.FunctionEntry) is { } entry
