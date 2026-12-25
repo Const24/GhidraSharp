@@ -561,9 +561,9 @@ internal sealed partial class MarkupReplay(
             return;
         }
         // The type that defines nothing is a clear (D181), and bytes that hold nothing already are what it wants: without
-        // this every pass would count the line applied and write it again.
+        // this every pass would count the line applied and write it again. So is code the clear leaves.
         var clears = wanted == Undefined;
-        if (clears && taking.Displaced == "none")
+        if (clears && (taking.Displaced == "none" || (taking.FirstInstruction is not null && await LeavesTheCodeAsync(edit, place).ConfigureAwait(false))))
         {
             Count(Existing, edit);
             return;
@@ -609,6 +609,14 @@ internal sealed partial class MarkupReplay(
         }
         CountLaid(edit, taking, met);
     }
+
+    // Whether a clear leaves the code at its place (D286): its call took none, or a function that a later line made holds it.
+    private async Task<bool> LeavesTheCodeAsync(FoldedEdit clear, string place) =>
+        !clear.TookCode || (await DescribedAsync(place).ConfigureAwait(false) is { } code && IsMadeSince(clear, code));
+
+    private bool IsMadeSince(FoldedEdit clear, AddressDescription code) =>
+        AddressForm.Normalize(code.FunctionEntry) is { } entry
+        && fold.Edits.Any(made => made.Kind == MarkupEntry.DefineFunctionKind && made.Address == entry && made.Line > clear.Line && UnderOtherBase(made) is null);
 
     // What a set_type line met that is not the journal's to take: why it is a conflict, the data, and the code in words.
     private sealed record MetByAType(string Reason, IReadOnlyList<(string Address, string Type)> Data, string? Detail);

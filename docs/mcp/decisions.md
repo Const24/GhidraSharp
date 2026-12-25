@@ -7967,7 +7967,7 @@ record in the reply alone, and the pass stopped there with what it had written s
 
 ## D286 — a replayed clear takes no code that its call could not take, nor code a later line made
 
-**Proposed (amends D187's bullets "The instruction a clear took is the journal's own past" and "Only that").** To clear data and
+**Accepted (amends D187's bullets "The instruction a clear took is the journal's own past" and "Only that").** To clear data and
 define a function in its room is what `define_function` tells a caller to do. A replay met the function's code at the clear's
 place, read it as code the journal never recorded, and under `keep_journal` cleared the function's first instruction. It took no
 loss: a pass over the very program the session had left did it, and so did a pass on a project only built again. The `conflict`
@@ -7990,3 +7990,14 @@ place read as its own past whoever had made it.
   later definition decoded and made no function of, which no line names.
 - **Known limit: a clear that took code still takes what a later definition decoded and no line's function holds,** as a routine the
   new function calls. The journal does not say who decoded it, and it reads as analysis's own.
+- **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
+  session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
+  and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing
+  unsaved that was not, red in every case with the look at whose code it is out. A routine a later definition calls stays, red with
+  that look asked of every clear; an instruction taken out of a function whose line stands above is taken again, red with the order
+  of the two lines not asked; code a type took that was cleared since is taken with no row, red with the last line's own word alone;
+  and a function made under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests` clears code
+  and decodes it again under the other instruction set, on the program that carries it, and in the same set on a project built
+  again, each with a type line in the journal and without: red with the look asked only of a clear that took data, with it left out
+  of a step's turn, and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds which lines of a
+  place a clear's stands for.

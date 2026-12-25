@@ -790,6 +790,156 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal((0, 1), (Total(second, "applied"), Count(second, "existing", "set_type")));
     }
 
+    // To clear data and define a function in its room is what define_function tells a caller to do. The replay made the function
+    // and then cleared its first instruction for the clear above it, on the program the session had left as on one built again.
+    [Theory]
+    [InlineData("carried", false, "keep_journal")]
+    [InlineData("carried", false, "keep_program")]
+    [InlineData("carried", true, "keep_journal")]
+    [InlineData("rebuilt", false, "keep_journal")]
+    [InlineData("rebuilt", true, "keep_program")]
+    [InlineData("the function lost", false, "keep_journal")]
+    public async Task A_clear_is_done_where_a_function_made_since_has_its_code(string program, bool byAType, string onConflict)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, "int", Ct);
+        await (byAType
+            ? AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, "undefined", Ct)
+            : (Task)AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct));
+        var lost = program == "the function lost";
+        if (lost)
+        {
+            await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        }
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        var live = await CodeOfAsync(bench, Sh2Image.Island);
+        Assert.Equal("00002040-00002045: 00002040 mov; 00002042 rts; 00002044 _nop", live);
+        if (lost)
+        {
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        else
+        {
+            await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        }
+        if (program == "rebuilt")
+        {
+            await bench.RebuildAsync();
+        }
+
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var wet = await bench.ReplayAsync(dryRun: false, onConflict);
+        var second = await bench.ReplayAsync(dryRun: true, onConflict);
+
+        var stands = program == "carried";
+        var expected = stands ? "existing define_function 1, set_type 1" : "applied define_function 1; existing set_type 1";
+        Assert.Equal((expected, expected), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(live, await CodeOfAsync(bench, Sh2Image.Island));
+        Assert.Equal("existing define_function 1, set_type 1", ToolReply.Replayed(second));
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        Assert.Equal(!stands, lease.Session.IsDirty);
+    }
+
+    // The routine a later definition calls is decoded and made no function, so no line of the journal names its code.
+    [Fact]
+    public async Task A_clear_of_data_leaves_code_no_function_holds()
+    {
+        await using var bench = new Bench(FlowImage.Of(
+            0x60,
+            (0x00, [0x000B, 0x0009]),                       // rts; nop
+            (0x20, [0xB00E, 0x0009, 0x000B, 0x0009]),       // bsr 0x2040; nop; rts; nop
+            (0x40, [0xE003, 0x000B, 0x0009])));             // mov #3,r0; rts; nop
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x2040", "int", Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x2040", ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x2020", ct: Ct);
+        Task<(string? Unit, string? Function)> CalleeAsync() => bench.WithClientAsync(async c =>
+            await c.DescribeAddressAsync("0x2040", Ct) is var callee ? (callee.CodeUnit, callee.FunctionEntry) : default);
+        Assert.Equal(("instruction", null), await CalleeAsync());
+
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("existing define_function 1, set_type 1", ToolReply.Replayed(wet));
+        Assert.Equal(("instruction", null), await CalleeAsync());
+    }
+
+    // The control: a function's own first instruction, taken after its line, is taken again once the replay has made the function.
+    [Fact]
+    public async Task An_instruction_cleared_out_of_a_function_made_before_is_cleared_again()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, includeInstructions: true, ct: Ct);
+        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.Island));
+
+        await bench.RebuildAsync();
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("applied define_function 1, set_type 1", ToolReply.Replayed(wet));
+        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.Island));
+    }
+
+    // One address under two bases is two places of the image: a function made there under another base is not the one that stands.
+    [Fact]
+    public async Task A_function_made_since_under_another_base_keeps_no_code_from_a_clear()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, includeInstructions: true, ct: Ct);
+        await bench.RebuildAsync();
+        static string Import(string at) => $$"""{"v":2,"ts":"2026-12-20T00:00:00.0000000Z","kind":"import","actor":"agent","base":"{{at}}","source_revision":null}""";
+        await File.AppendAllLinesAsync(
+            bench.Journal.PathFor(bench.Sha),
+            [
+                Import("00001000"),
+                """{"v":2,"ts":"2026-12-20T00:00:00.0000000Z","kind":"define_function","actor":"agent","address":"2020","old":null,"new":"FUN_00002020","source_revision":null}""",
+                Import("00002000"),
+            ],
+            Ct);
+
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("applied set_type 1; failed define_function 1; row failed define_function at 2020: other_base", ToolReply.Replayed(wet));
+        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.LeafOne));
+    }
+
+    // The type took the code and the clear the type, so with no type line in the journal the one line left of the two stands for
+    // both, and the code analysis decodes there again is its own past.
+    [Theory]
+    [InlineData("keep_journal")]
+    [InlineData("keep_program")]
+    public async Task Code_a_type_took_that_was_cleared_since_is_cleared_again_with_no_conflict(string onConflict)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, "int", Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.LeafOne, ct: Ct);
+        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.LeafOne));
+
+        await bench.RebuildAsync();
+        Assert.Equal("instruction", await UnitAtAsync(bench, Sh2Image.LeafOne));
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var wet = await bench.ReplayAsync(dryRun: false, onConflict);
+
+        Assert.Equal(("applied set_type 1", "applied set_type 1"), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal("undefined", await UnitAtAsync(bench, Sh2Image.LeafOne));
+        Assert.Equal("existing set_type 1", ToolReply.Replayed(await bench.ReplayAsync(dryRun: true, onConflict)));
+    }
+
+    private static Task<string?> UnitAtAsync(Bench bench, string address) =>
+        bench.WithClientAsync(async c => (await c.DescribeAddressAsync(address, Ct)).CodeUnit);
+
+    // A function's body and each instruction in it: one whose code was cleared keeps its body.
+    private static Task<string> CodeOfAsync(Bench bench, string entry) => bench.WithClientAsync(async c =>
+    {
+        var function = (await c.ListFunctionsAsync(false, Ct)).Single(f => f.EntryPoint == entry);
+        var code = await c.GetInstructionsAsync(entry, 0, Ct);
+        return $"{string.Join(' ', function.Body.Select(range => $"{range.Start}-{range.End}"))}: {string.Join("; ", code.Select(i => $"{i.Address} {i.Mnemonic}"))}";
+    });
+
     // A type that took an earlier type of the journal, and was cleared: the earlier type's line must not bring it back.
     [Fact]
     public async Task A_cleared_type_that_had_taken_the_journals_earlier_type_brings_neither_back_on_a_rebuilt_project()

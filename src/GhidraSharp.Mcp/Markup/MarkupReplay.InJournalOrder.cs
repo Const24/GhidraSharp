@@ -60,10 +60,11 @@ internal sealed partial class MarkupReplay
         {
             await ReadAsync(edit.Address, placeOf[edit]).ConfigureAwait(false);
         }
-        // Code a clear took, which analysis decodes again on every import: it stands where the clear left nothing (D187).
+        // Code a clear took, which analysis decodes again on every import: it stands where the clear left nothing (D187), unless
+        // a later line made it (D286).
         foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && holds[edit.Address] is null))
         {
-            holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) ? CodeAt : null;
+            holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) is { } code && !IsMadeSince(edit, code) ? CodeAt : null;
         }
         foreach (var cleared in placeOf.Keys.SelectMany(edit => edit.ClearedAt ?? []).Where(at => !holds.ContainsKey(at)).ToList())
         {
@@ -438,6 +439,12 @@ internal sealed partial class MarkupReplay
                 Count(Existing, edit);
                 return;
             }
+            if (Clears(edit) && taking?.FirstInstruction is not null && await LeavesTheCodeAsync(edit, place).ConfigureAwait(false))
+            {
+                _did.Add(edit);
+                Count(Existing, edit);
+                return;
+            }
             var inTheWay = meets.Where(item => IsAnotherLinesWord(item, step, turn)).ToList();
             // Where its value stands, at the length what is in its way leaves it, laid again it would only be the longer. One the
             // program lacked that stands all the same is lacked no more.
@@ -673,16 +680,20 @@ internal sealed partial class MarkupReplay
         }
     }
 
-    private async Task<bool> CodeStartsAtAsync(string address)
+    // What the engine says of the address where an instruction starts there, or null.
+    private async Task<AddressDescription?> CodeStartsAtAsync(string address) =>
+        await DescribedAsync(address).ConfigureAwait(false) is { CodeUnit: "instruction" } where
+        && AddressForm.Normalize(where.CodeUnitStart ?? where.Address) == AddressForm.Normalize(address) ? where : null;
+
+    private async Task<AddressDescription?> DescribedAsync(string address)
     {
         try
         {
-            var where = await _client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
-            return where.CodeUnit == "instruction" && AddressForm.Normalize(where.CodeUnitStart ?? where.Address) == AddressForm.Normalize(address);
+            return await _client.DescribeAddressAsync(address, ct).ConfigureAwait(false);
         }
         catch (GhidraException e) when (e is not GhidraServerDiedException)
         {
-            return false;
+            return null;
         }
     }
 

@@ -541,6 +541,20 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal([true, false], fold.Edits.Select(e => e.TookCode));
     }
 
+    // One line stands for its place's earlier ones, unless each line is a step and replays itself.
+    [Theory]
+    [InlineData(false, new[] { true })]
+    [InlineData(true, new[] { true, false })]
+    public async Task A_type_line_took_code_where_an_earlier_line_of_its_place_did(bool typeLine, bool[] expected)
+    {
+        var fold = await FoldAsync(
+            [.. typeLine ? [Struct("Rec", "int")] : Array.Empty<string>(),
+            SetTypeOver("10", "int", "instruction", null, 4),
+            SetTypeOver("10", "undefined", "data", "int", 1)]);
+
+        Assert.Equal(expected, fold.Edits.Select(e => e.TookCode));
+    }
+
     [Fact]
     public async Task An_edit_remembers_the_base_of_the_import_it_was_written_under()
     {

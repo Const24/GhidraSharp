@@ -306,6 +306,60 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
         Assert.Equal(live, await FunctionsAsync(bench, made));
     }
 
+    // The way past other_instruction_set is to clear the code and decode it again, and the clear's line took code. So a replay took
+    // the function's code for the clear's own past, with no row, on the program that had lost nothing. With a type line in the journal
+    // the clear is a step, which reads as done: the replay goes on from the first line the program lacks.
+    [Theory]
+    [InlineData(false, "existing define_function 1, set_type 1")]
+    [InlineData(true, "applied comment 1; existing define_function 1, define_struct 1, set_type 1")]
+    public async Task Code_cleared_and_decoded_again_under_the_other_set_stays_as_it_was_made(bool typeLineAndALoss, string expected)
+    {
+        await using var bench = Arm();
+        await bench.OpenAsync(seeds: "0x60\tcode\n");
+        Assert.Equal(4, (await InstructionAsync(bench, "00000060")).Length);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x60", includeInstructions: true, ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x61", ct: Ct);
+        Assert.Equal(("movs", 2), await InstructionAsync(bench, "00000060"));
+        if (typeLineAndALoss)
+        {
+            await StructBench.DefineAsync(bench, "Rec", [new(0, "int", "a")]);
+            await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+            await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x70", "lost", ct: Ct);
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync();
+        }
+
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        Assert.Equal((expected, expected), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(("movs", 2), await InstructionAsync(bench, "00000060"));
+    }
+
+    // A seed decodes the code again at the import and the replay makes the function of it first, so its clear finds a later line's
+    // code, with a type line in the journal at the step's own turn.
+    [Theory]
+    [InlineData(false, "applied define_function 1; existing set_type 1")]
+    [InlineData(true, "applied define_function 1, define_struct 1; existing set_type 1")]
+    public async Task Code_cleared_and_decoded_again_comes_back_whole_on_a_rebuilt_store(bool typeLine, string expected)
+    {
+        await using var bench = Sh2();
+        await bench.OpenAsync(seeds: "0x2070\tcode\n");
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x2070", includeInstructions: true, ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x2070", ct: Ct);
+        if (typeLine)
+        {
+            await StructBench.DefineAsync(bench, "Rec", [new(0, "int", "a")]);
+        }
+
+        await bench.RebuildAsync();
+        var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);
+        var wet = await bench.ReplayAsync();
+
+        Assert.Equal((expected, expected), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(("mov", 2), await InstructionAsync(bench, "00002070"));
+    }
+
     private static async Task<List<string>> FunctionsAsync(PlacedBench bench, IReadOnlyList<string> entries)
     {
         var functions = await bench.WithClientAsync(c => c.ListFunctionsAsync(false, Ct));

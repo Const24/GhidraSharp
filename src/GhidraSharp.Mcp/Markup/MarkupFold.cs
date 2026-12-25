@@ -19,7 +19,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Line">Where the last line stands in the journal, counted from 0.</param>
 /// <param name="ClearedAt">On a set_type that is a step: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers, but those a line taken without this one typed since.</param>
 /// <param name="Repeated">On a set_type that is a step: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
-/// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
+/// <param name="TookCode">On a type: a line it stands for, the last or an earlier one of its place, says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
 /// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
@@ -350,7 +350,7 @@ internal static partial class MarkupFold
                     entry.Kind!, address, slot, type, category, wanted, entry.Detail("resolved"), held, importBase, entry.Timestamp,
                     InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
                     Line: line,
-                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction",
+                    TookCode: entry.Kind == MarkupEntry.SetTypeKind && (entry.Detail("displaced") == "instruction" || (!stepped && earlier?.TookCode == true)),
                     Length: stepped ? entry.DetailCount("length") : 0,
                     Last: stepped ? entry.LastAddress : null);
                 if (stepped)
