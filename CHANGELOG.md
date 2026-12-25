@@ -435,8 +435,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
 - **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
   `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
   [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
-  `instruction_set_bit` when the address's low bit named the instruction set, and `made_with_stub`, a stub's address, when
-  Ghidra made the function with that stub; an `import` line's `placement` carries
+  `instruction_set_bit` when the address's low bit named the instruction set, `made_with_stub`, a stub's address, when
+  Ghidra made the function with that stub, and `stub_of` when the function is a stub, the entry of the function it jumps to,
+  which `replay_markup` makes before it; an `import` line's `placement` carries
   `context` when the import stated context register values, and a `set_type` line carries `length`, the bytes of the data
   it laid.
 - **A script's source is not in its line.** It sits under `scripts/<sha256>.<ext>` beside the journal, and `markup_history` with
@@ -779,8 +780,9 @@ below says what an older server answers, it is one that reports this client's wi
 - **`define_function` at a stub, and an import's seed at one, tell every function they made.** `also_made` gives the entry and
   name of each function Ghidra made of what the stub jumps to, `import.seeded` counts them, `import.seeds.also_made` lists
   them, with `also_made_total` when it lists fewer, and each function a call made has a `define_function` line. A name given
-  for the stub is its own: `define_function` renames it in the same call, with a `rename` line after the others, and an import
-  gives a seed's stub the name its row states. ([D279, D280](docs/mcp/decisions.md), [B76](docs/bridge/decisions.md))
+  for the stub is its own, but where the stub reads that name from its target: `define_function` renames it in the same call,
+  with a `rename` line after the others, and an import gives a seed's stub the name its row states.
+  ([D279, D280, D283, D284](docs/mcp/decisions.md), [B76](docs/bridge/decisions.md))
 - **`define_function` takes an odd address as Thumb on ARM,** and journals it so: the line of a function whose code is
   Thumb carries `instruction_set_bit`, and `replay_markup` decodes it as Thumb again, where a line holding only the even
   entry made ARM code of it on a rebuilt store. `other_instruction_set` is a new refusal. ([D210](docs/mcp/decisions.md))

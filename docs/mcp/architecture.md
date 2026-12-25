@@ -130,7 +130,7 @@ commit the server that wrote it was built from (D164):
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`, `length` (the bytes of the data laid)         |
-| `define_function` | `address`, `old` (the function carved), `new`, `instruction_set_bit` if true, `made_with_stub`  |
+| `define_function` | `address`, `old` (a function carved), `new`, `instruction_set_bit`, `made_with_stub`, `stub_of` |
 | `define_struct`   | `name`, `fields` and `size`, or `source`; `types`, `old` (a replaced layout), `new`             |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
@@ -163,9 +163,11 @@ What the lines say beyond their fields:
 - `replay`: a `replay_markup` that was no dry run. `left` is the `define_struct` and `set_type` lines the program lacks when the
   pass ends, counted from 0 as `markup_history` read unfiltered counts them, whatever kept them back (D276). A line whose pass
   laid them all has no `left`.
-- `define_function`: `old` is the function it took its body from. `made_with_stub` is on the line of a function nobody
-  asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what the stub
-  jumps to (D279).
+- `define_function`: `old` is the function it took its body from. The other three stand only on a line they say something of.
+  `instruction_set_bit`: its code stands under the instruction set an address's low bit names. `made_with_stub` is on the line of
+  a function nobody asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what
+  the stub jumps to (D279). `stub_of` is on a stub's own line: the entry of the function it jumps to, one link on, whoever made
+  that; a stub of an import has none (D283).
 - `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
   with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D194).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and
@@ -186,7 +188,10 @@ out of line under `scripts/<sha256>.<ext>` beside the journal.
 
 `MarkupFold` turns the lines into intent, one last word per place, and `MarkupReplay` compares each with the program and
 writes what differs (D84). It does so in a pass on the program (B78), so that each line meets what the lines ahead of it
-left: a wet pass is kept at its end and a dry one rolled back, and the two say the same (D281). In a journal with a
+left: a wet pass is kept at its end and a dry one rolled back, and the two say the same (D281). The functions come first,
+highest first, but that what a stub's line names is made just before the stub, and ahead of both those between the two whose lines
+stand above the target's (D283). One made before what it jumps to was decoded is made before it again: the pass finds that out as
+it goes, and is played again (D285). In a journal with a
 `define_struct` line, each `set_type` line is a step of its own instead, which `MarkupReplay` replays with the type lines in
 the order the program took them (D214, D276). The fold reads that order from the `save`, `save_attempt`, `writable_open`,
 `import` and `replay` lines: the journal's own, but that a line no save reached comes behind the lines taken without it, or

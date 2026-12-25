@@ -7965,6 +7965,85 @@ record in the reply alone, and the pass stopped there with what it had written s
   `StandInEngineTests` ends the server under the last line of a pass and under the pass's own end: no `replay` line in either,
   red with the death taken for a refusal, and with the line written though the end failed.
 
+## D283 — a stub's line names what it jumps to, and a replay makes that function first
+
+**Proposed (ends D279's known limit on a stub that jumps through a constant and lies above its target; amends D84's bullet
+"`define_function` goes first and highest first" and D279's bullet "A name that stood at such a place is still a `conflict` with
+its row", both for a line that has the field).** Ghidra takes code that jumps through a constant for a stub only where what the
+constant names is decoded. A replay makes the highest function first, so a stub above its target went ahead of it, nothing was
+decoded at the target, and the stub came back an ordinary function, counted `applied` with no row. It takes no script: a function
+defined by its own call and a stub above it by the next are enough. Nothing in the journal tied the two lines. `made_with_stub`
+is on the target's line alone, and only where the stub's own call made it, and the name on the stub's line is its target's once
+that has one.
+
+- **The `define_function` line of a stub has `stub_of`,** the entry of the function it jumps to, one link on, in the form of every
+  address there. A function that is no stub has no such field, and neither has a stub of an import, whose function no address of
+  the program holds and no line makes. `markup_history` gives it as it gives every field.
+- **The tool asks the engine for it after the call,** in the same write turn, for each function the call made. It does not ask of a
+  function that has Ghidra's own name for its very entry, as no stub is called so, which spares a table of ordinary functions a read
+  each. Where the read is refused the line has no such field and is written all the same, since the function stands.
+- **A replay makes the function a stub's line names just before the stub's,** and so on along a chain, each line once; a line met
+  again ends the walk. A value that agrees with no line changes nothing.
+- **Within the reach of a line so moved the journal's order decides.** A body is what Ghidra made of the functions that stood when
+  its line was taken. A target that jumps on to a function between it and the stub ends there where that one stood; else it takes
+  that one in, and the definition that carves it out again takes with it whatever of the target lies between its first and last
+  byte. So each function between the two whose line stands above the target's is made before the target, highest first, and every
+  other keeps its place, after the stub. The target alone made early lost such a block, with no row, in a session whose journal
+  replayed right before.
+- **A label's name in the way at a target such a line names is no `conflict`.** The target is made by its own line, which lays its
+  name and leaves the label beside the function, as every other function's line does. Where the stub's line has no such field D279's
+  bullet holds.
+- **Every other journal replays in the order it did:** one with no stub, one of an earlier candidate, one written since D279.
+- Rejected: an order by `made_with_stub`, which D279 named as the mend. It ties the lines one call wrote, and misses a target
+  defined first, two stubs of one target, and a chain whose links were defined by calls of their own.
+- Rejected: the journal's order for every function. It moves journals with no stub, and writes a line for each carving of the
+  session again at every rebuild.
+- Rejected: the target in the reply of the call. It is a field in three messages of the wire for a fact that is still there to be
+  read after it.
+- Rejected: the server decoding what the constant names. Code that is an ordinary function today would be a stub, and journals in
+  use would come back otherwise than they do.
+- **Known limit: a stub whose target no line makes comes back an ordinary function, counted `applied`,** as where a script or an
+  analysis made the target, or where the target's own line fails, which has its row.
+
+## D284 — a name given for a stub has its line where a label had it already
+
+**Proposed (ends D280's known limit on such a name, and narrows D261's known limit "a name of the stub's own is not written where
+a stub nobody named stands" to a label's name nobody gave).** `define_function` compared the name given with the one the function
+has after the call, and renamed where they differ. Where a label of that name stood on the stub they are equal, so no `rename`
+line said that a caller gave it, and a replay passes over the name on a stub's `define_function` line. On a project built again
+without the label the stub had the name Ghidra computes.
+
+- **Where the function is a stub and the name it reads is its own, the call renames it all the same,** and its `rename` line has the
+  name as both `old` and `new`, which is the line `rename` writes for a name that stands. The rename is sent, and not its line
+  alone, so that the name is the caller's where a loader or analysis gave the label (D84).
+- **Its own is a name the program stores:** the source of its symbol is not Ghidra's `DEFAULT`. A stub that reads the name as its
+  target's has nothing of its own to pin and goes on following its target (D280, B76).
+- **A function that is no stub has its one line,** which holds the name.
+- Rejected: the name on the `define_function` line taken for a caller's. The same line holds names Ghidra computed (D261), and to
+  tell the two apart takes a field more.
+- **Known limit: a name given that the stub reads as its target's, where the target's was a script's.** Both are gone on a project
+  built again. A `rename` line there would pin the stub to a name it followed live.
+
+## D285 — a function made before what it jumps to was decoded is made before it again
+
+**Proposed (ends the half of D261's known limit where "a line whose function was no thunk when it was made holds the caller's
+name").** The converse of D283. Code that jumps through a constant, defined before anything was decoded where the constant leads,
+is an ordinary function with the name the caller gave. On a project built again its target, which lies higher, was made first, the
+function came back a stub, and Ghidra makes a stub without the name it is given. Both lines were counted `applied`, the next pass
+found both `existing`, and the name was gone. It takes no script and no label, and which of the two a caller meets first is chance.
+
+- **At such a line's turn the replay can tell.** The line has no `stub_of`, the function just made is a stub, and its target's own
+  line stands below it in the journal and was not made with it. So the function was made before its target.
+- **The pass is rolled back and played again with that line just before its target's,** in the one loop of a pass's plays and inside
+  its bound (D276), every such line of one play together. Of the functions between the two the journal's order decides, as D283 has
+  it.
+- **It holds for the journals of earlier candidates,** whose lines have the same form: a name they lost comes back.
+- **A line whose name is one Ghidra computes for a stub says that its function was one,** and it stays one. So does a stub whose
+  target has no line below it.
+- Rejected: the order read from the journal alone. The line knows nothing of the target, and only the engine says where it jumps.
+- **Known limit: an earlier candidate's line of a stub whose target had a name,** where the target's line was lost and written again
+  below it, reads as a function made before its target.
+
 ## D286 — a replayed clear takes no code that its call could not take, nor code a later line made
 
 **Accepted (amends D187's bullets "The instruction a clear took is the journal's own past" and "Only that").** To clear data and
