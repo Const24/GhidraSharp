@@ -308,11 +308,14 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
 
     // The way past other_instruction_set is to clear the code and decode it again, and the clear's line took code. So a replay took
     // the function's code for the clear's own past, with no row, on the program that had lost nothing. With a type line in the journal
-    // the clear is a step, which reads as done: the replay goes on from the first line the program lacks.
+    // the clear is a step, which reads as done: the replay goes on from the first line the program lacks. On a store built again the
+    // seed's code refuses the function until the clear has taken it, and a pass made the function only after one that had (D287).
     [Theory]
-    [InlineData(false, "existing define_function 1, set_type 1")]
-    [InlineData(true, "applied comment 1; existing define_function 1, define_struct 1, set_type 1")]
-    public async Task Code_cleared_and_decoded_again_under_the_other_set_stays_as_it_was_made(bool typeLineAndALoss, string expected)
+    [InlineData(false, false, "existing define_function 1, set_type 1")]
+    [InlineData(true, false, "applied comment 1; existing define_function 1, define_struct 1, set_type 1")]
+    [InlineData(false, true, "applied define_function 1, set_type 1")]
+    [InlineData(true, true, "applied comment 1, define_function 1, define_struct 1, set_type 1")]
+    public async Task Code_cleared_and_decoded_again_under_the_other_set_stays_as_it_was_made(bool typeLineAndALoss, bool rebuilt, string expected)
     {
         await using var bench = Arm();
         await bench.OpenAsync(seeds: "0x60\tcode\n");
@@ -327,6 +330,11 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
             await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, "0x70", "lost", ct: Ct);
             await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
             await bench.OpenAsync();
+        }
+        if (rebuilt)
+        {
+            await bench.RebuildAsync();
+            Assert.Equal(4, (await InstructionAsync(bench, "00000060")).Length);
         }
 
         var dry = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun: true, ct: Ct);

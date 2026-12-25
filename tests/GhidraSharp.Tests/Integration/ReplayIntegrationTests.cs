@@ -842,6 +842,171 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(!stands, lease.Session.IsDirty);
     }
 
+    // A save held the data, so the function was refused for what the clear behind it took, and the pass after that one made it. By a
+    // clear and by the type undefined, and where the data starts ahead of the function and reaches into it (D287).
+    [Theory]
+    [InlineData("2040", false, "keep_journal")]
+    [InlineData("2040", true, "keep_program")]
+    [InlineData("203e", false, "keep_journal")]
+    public async Task A_function_made_where_a_clear_had_made_room_comes_back_in_one_pass(string typed, bool byAType, string onConflict)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var live = await TypeSaveClearDefineAndLoseAsync(bench, typed, "int", byAType);
+
+        await AssertComesBackBehindTheClearAsync(bench, typed, live, onConflict);
+    }
+
+    // Nothing refused this one: decoding stopped at the data, or at the branch whose slot holds it, and the function was made of
+    // what came before, applied with no row. Every later pass found both lines existing (D287).
+    [Theory]
+    [InlineData("2042")]
+    [InlineData("2044")]
+    public async Task A_function_whose_body_a_clear_had_opened_comes_back_whole(string typed)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var live = await TypeSaveClearDefineAndLoseAsync(bench, typed, "short", byAType: false);
+
+        await AssertComesBackBehindTheClearAsync(bench, typed, live, "keep_journal");
+    }
+
+    private static async Task<string> TypeSaveClearDefineAndLoseAsync(Bench bench, string typed, string type, bool byAType)
+    {
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        await AnnotationTools.SetType(sessions, journal, id, typed, type, Ct);
+        await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+        await (byAType ? AnnotationTools.SetType(sessions, journal, id, typed, "undefined", Ct) : (Task)AnnotationTools.ClearData(sessions, journal, id, typed, ct: Ct));
+        await AnnotationTools.DefineFunction(sessions, journal, id, Sh2Image.Island, ct: Ct);
+        var live = await CodeOfAsync(bench, Sh2Image.Island);
+        Assert.Equal("00002040-00002045: 00002040 mov; 00002042 rts; 00002044 _nop", live);
+        await sessions.CloseAsync(id, force: true, Ct);
+        await bench.OpenAsync();
+        return live;
+    }
+
+    private static async Task AssertComesBackBehindTheClearAsync(Bench bench, string typed, string live, string onConflict)
+    {
+        var plays = await PlaysAsync(bench);
+        var dry = await bench.ReplayAsync(dryRun: true, onConflict);
+        var wet = await bench.ReplayAsync(dryRun: false, onConflict);
+
+        var expected = $"applied define_function 1, set_type 1; row applied set_type at {typed}: value_replaced";
+        Assert.Equal((expected, expected), (ToolReply.Replayed(dry), ToolReply.Replayed(wet)));
+        Assert.Equal(live, await CodeOfAsync(bench, Sh2Image.Island));
+        Assert.Equal("existing define_function 1, set_type 1", ToolReply.Replayed(await bench.ReplayAsync(dryRun: false, onConflict)));
+        Assert.Equal(2, plays);
+    }
+
+    // How many plays a dry pass takes.
+    private static async Task<int> PlaysAsync(Bench bench, bool keepJournal = true)
+    {
+        using var lease = await bench.Sessions.LeaseAsync(bench.ProgramId, Ct);
+        var entries = await MarkupReplay.ResolvedAsync(lease.Session, await bench.Journal.ReadAsync(bench.Sha, Ct), Ct);
+        return (await MarkupReplay.RunAsync(lease.Session, bench.Journal, MarkupFold.Of(entries), dryRun: true, keepJournal, Ct, Ct)).Plays;
+    }
+
+    // The control: a script's data in a function's way, which the one type above the function's line does not name. The line is asked
+    // for once and refused as before.
+    [Fact]
+    public async Task A_function_refused_for_data_no_line_above_it_takes_stays_failed_with_its_row()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.MarkerOne, "dword", Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.ApplyDataTypeAsync(Sh2Image.Island, "int", Ct));
+
+        Assert.Equal(1, await PlaysAsync(bench));
+        Assert.Equal(
+            "applied set_type 1; failed define_function 1; row failed define_function at 2040: defined_data",
+            ToolReply.Replayed(await bench.ReplayAsync(dryRun: false)));
+    }
+
+    // The clear that would make room is a conflict kept for the program, as the data is no line's, so the function stays refused.
+    [Fact]
+    public async Task A_function_behind_a_clear_kept_back_for_the_program_stays_failed_with_its_row()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, "short", Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await bench.RebuildAsync();
+        await bench.WithClientAsync(c => c.ApplyDataTypeAsync(Sh2Image.Island, "int", Ct));
+
+        var wet = await bench.ReplayAsync(dryRun: false, "keep_program");
+
+        Assert.Equal(
+            "conflict set_type 1; failed define_function 1; row conflict set_type at 2040: value_differs; row failed define_function at 2040: defined_data",
+            ToolReply.Replayed(wet));
+        Assert.Equal("int", (await bench.WithClientAsync(c => c.GetDataAtAsync(Sh2Image.Island, Ct))).DataType);
+    }
+
+    // The control: the type was laid over the function's code live, and is laid so again.
+    [Fact]
+    public async Task A_function_made_before_a_type_is_still_made_before_it()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "2042", "short", Ct);
+        var live = await CodeOfAsync(bench, Sh2Image.Island);
+        await bench.RebuildAsync();
+
+        Assert.Equal(1, await PlaysAsync(bench));
+        var wet = await bench.ReplayAsync(dryRun: false);
+
+        Assert.Equal("applied define_function 1; conflict set_type 1; row conflict set_type at 2042: instruction_in_range", ToolReply.Replayed(wet));
+        Assert.Equal(live, await CodeOfAsync(bench, Sh2Image.Island));
+    }
+
+    // The type's line stands above the function's and was lost before the function was made, whole, on a program without it. Counted as
+    // laid before it, the type cut the function short with no row, where it is a conflict that names the code (D287).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_type_lost_before_the_function_was_made_does_not_go_ahead_of_it(bool typeLine)
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "2042", "short", Ct);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+        await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, Sh2Image.Island, ct: Ct);
+        if (typeLine)
+        {
+            await AnnotationTools.DefineStruct(bench.Sessions, bench.Journal, bench.ProgramId, "Rec", [new(0, "int", "a")], ct: Ct);
+        }
+        await bench.RebuildAsync();
+
+        Assert.Equal(1, await PlaysAsync(bench));
+        Assert.Equal(
+            $"applied define_function 1{(typeLine ? ", define_struct 1" : "")}; conflict set_type 1; row conflict set_type at 2042: instruction_in_range",
+            ToolReply.Replayed(await bench.ReplayAsync(dryRun: false, "keep_program")));
+        Assert.Equal("00002040-00002045: 00002040 mov; 00002042 rts; 00002044 _nop", await CodeOfAsync(bench, Sh2Image.Island));
+    }
+
+    // The control: a type and a clear above the function's line and a type below it, none in its way.
+    [Fact]
+    public async Task A_replay_where_no_function_meets_a_type_plays_once()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        var (sessions, journal, id) = (bench.Sessions, bench.Journal, bench.ProgramId);
+        await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerOne, "dword", Ct);
+        await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerThree, "dword", Ct);
+        await AnnotationTools.ClearData(sessions, journal, id, Sh2Image.MarkerThree, ct: Ct);
+        await AnnotationTools.DefineFunction(sessions, journal, id, Sh2Image.Island, "island", Ct);
+        await AnnotationTools.SetType(sessions, journal, id, Sh2Image.MarkerTwo, "dword", Ct);
+        await AnnotationTools.Rename(sessions, journal, id, "0x" + Sh2Image.LeafOne, "leaf_one", Ct);
+        await bench.RebuildAsync();
+
+        Assert.Equal(1, await PlaysAsync(bench));
+        Assert.Equal("applied define_function 1, rename 1, set_type 2; existing set_type 1", ToolReply.Replayed(await bench.ReplayAsync(dryRun: false)));
+    }
+
     // The routine a later definition calls is decoded and made no function, so no line of the journal names its code.
     [Fact]
     public async Task A_clear_of_data_leaves_code_no_function_holds()

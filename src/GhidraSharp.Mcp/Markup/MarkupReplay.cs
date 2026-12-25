@@ -103,7 +103,10 @@ internal sealed partial class MarkupReplay(
         /// <summary>The lines of functions made before what they jump to was decoded, each with the line of what it jumps to (D285).</summary>
         public Dictionary<int, int> MadeBefore { get; } = [];
 
-        public bool Any => JudgedAlone.Count + MadeBefore.Count > 0;
+        /// <summary>The lines of functions that meet the bytes of a set_type line above them, each with the last such line, which it goes just behind (D287).</summary>
+        public Dictionary<int, int> Behind { get; } = [];
+
+        public bool Any => JudgedAlone.Count + MadeBefore.Count + Behind.Count > 0;
 
         public void Add(Shown more)
         {
@@ -111,6 +114,10 @@ internal sealed partial class MarkupReplay(
             foreach (var (made, target) in more.MadeBefore)
             {
                 MadeBefore[made] = target;
+            }
+            foreach (var (made, step) in more.Behind)
+            {
+                Behind[made] = step;
             }
         }
     }
@@ -125,8 +132,8 @@ internal sealed partial class MarkupReplay(
 
     /// <summary>
     /// How many plays a pass takes that can show more of its order: a moved line laid because a line behind it takes what stands in
-    /// its way was laid wrongly where that line then lays nothing, a function can come back a stub that was none, and the pass is
-    /// played again. The play after the last looks ahead no more, and each line goes as it comes.
+    /// its way was laid wrongly where that line then lays nothing, a function can come back a stub that was none or meet a type laid
+    /// before it was made, and the pass is played again. The play after the last looks ahead no more, and each line goes as it comes.
     /// </summary>
     private const int MostPlaysLookingAhead = 8;
 
@@ -182,6 +189,8 @@ internal sealed partial class MarkupReplay(
     private readonly Shown _shows = new();
     // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
     private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
+    // By its line, the ranges of the body of each function this pass made.
+    private readonly Dictionary<int, List<Extent>> _bodies = [];
 
     /// <summary>
     /// Plays the fold over the program in a pass and keeps it, or in a dry run rolls it back. The caller holds the program's write
@@ -266,7 +275,8 @@ internal sealed partial class MarkupReplay(
         }
         // Where the journal holds a type line, its type lines and set_type lines replay as a journal of their own where the
         // set_type pass stands: after the functions, whose bodies data must not cut, and before the names, which label it.
-        foreach (var function in _functions)
+        var (inFront, behind) = InTheirPlaces();
+        foreach (var function in inFront)
         {
             caller.ThrowIfCancellationRequested();
             await PlaceAsync(function).ConfigureAwait(false);
@@ -293,6 +303,10 @@ internal sealed partial class MarkupReplay(
                 continue;
             }
             await PlaceAsync(edit).ConfigureAwait(false);
+            if (edit.Kind == MarkupEntry.SetTypeKind)
+            {
+                await MakeBehindAsync(edit.Line).ConfigureAwait(false);
+            }
         }
         if (!typesReplayed)
         {
@@ -307,11 +321,59 @@ internal sealed partial class MarkupReplay(
         {
             if (fold.InJournalOrder)
             {
-                await ReplayInJournalOrderAsync(caller).ConfigureAwait(false);
+                await ReplayInJournalOrderAsync(MakeBehindAsync, caller).ConfigureAwait(false);
+            }
+            // Those whose step had no turn, or waits still.
+            foreach (var step in behind.Keys.OrderBy(TurnOf).ToList())
+            {
+                await MakeBehindAsync(step).ConfigureAwait(false);
             }
             await TellWhatTheTypesReplacedAsync().ConfigureAwait(false);
-            _shows.JudgedAlone.UnionWith(LaidWrongly());
+            // What a line laid by looking ahead came to says nothing where a function stood in the wrong place.
+            _shows.JudgedAlone.UnionWith(_shows.Behind.Count > 0 ? [] : LaidWrongly());
         }
+
+        async Task MakeBehindAsync(int step)
+        {
+            if (behind.Remove(step, out var functions))
+            {
+                foreach (var function in functions)
+                {
+                    caller.ThrowIfCancellationRequested();
+                    await PlaceAsync(function).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    // The functions made ahead of the types, and by the line of a set_type step those that go just behind it: behind the one known
+    // of the function's own line, or a later one that what goes before the function waits for, as a stub follows its target.
+    private (List<FoldedEdit> InFront, Dictionary<int, List<FoldedEdit>> Behind) InTheirPlaces()
+    {
+        var inFront = new List<FoldedEdit>();
+        var behind = new Dictionary<int, List<FoldedEdit>>();
+        var stepOf = new Dictionary<int, int>(known.Behind);
+        var lineAt = new Dictionary<string, int>(StringComparer.Ordinal);
+        var ahead = known.MadeBefore.ToLookup(before => before.Value, before => before.Key);
+        foreach (var function in _functions)
+        {
+            lineAt[function.Address] = function.Line;
+            List<int> steps = [.. ahead[function.Line].Append(function.Line).Append(function.StubOf is { } target ? lineAt.GetValueOrDefault(target, -1) : -1)
+                .Where(stepOf.ContainsKey).Select(line => stepOf[line])];
+            if (steps.Count == 0)
+            {
+                inFront.Add(function);
+                continue;
+            }
+            var step = steps.MaxBy(TurnOf);
+            stepOf[function.Line] = step;
+            if (!behind.TryGetValue(step, out var functions))
+            {
+                behind[step] = functions = [];
+            }
+            functions.Add(function);
+        }
+        return (inFront, behind);
     }
 
     // Asked once every type is laid: a pass takes data and lays the same again on its way, which replaces nothing (D277).
@@ -548,9 +610,14 @@ internal sealed partial class MarkupReplay(
             NoteWrite();
             throw;
         }
+        if (looksAhead && await StepInTheWayAsync(edit, place, outcome).ConfigureAwait(false) is { } step)
+        {
+            _shows.Behind[edit.Line] = step;
+        }
         if (outcome.Refusal is null)
         {
             NoteWrite();
+            _bodies[edit.Line] = [.. outcome.Body.Select(range => Extent.Of(range.Start, range.End))];
             _madeWithAStub.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
             if (looksAhead && await JumpsToOneMadeSinceAsync(edit, place, outcome.Name!).ConfigureAwait(false) is { } since)
             {
@@ -592,6 +659,96 @@ internal sealed partial class MarkupReplay(
             && since.MadeWithStub != edit.Address && (since.MadeWithStub is null || since.MadeWithStub != edit.MadeWithStub)
             ? since
             : null;
+    }
+
+    // The last set_type step above a function's line whose word is another than what stands in the function's way: the engine refused
+    // the function for it, or cut it short there. Null where there is none, or none later than the step the function goes behind.
+    private async Task<int?> StepInTheWayAsync(FoldedEdit function, string place, DefineFunctionOutcome outcome)
+    {
+        IReadOnlyList<string> stops = outcome.Refusal switch
+        {
+            null => [.. outcome.DecodingStopped.Select(stop => stop.Address)],
+            "defined_data" or "conflict" or "inside_instruction" or "other_instruction_set" => [place],
+            _ => [],
+        };
+        if (stops.Count == 0 || !_steps.Exists(step => IsAbove(step, function)))
+        {
+            return null;
+        }
+        var inTheWay = new List<int>();
+        foreach (var stop in stops)
+        {
+            foreach (var (address, holds) in await WhatStandsInTheWayAsync(stop, function.InstructionSetBit).ConfigureAwait(false))
+            {
+                if (_steps.FindLast(step => IsAbove(step, function) && Names(step, address)) is { } last
+                    && (last.Address == address ? LeavesAtItsPlace(last) : null) != holds && IsLater(last, function))
+                {
+                    inTheWay.Add(last.Line);
+                }
+            }
+        }
+        return inTheWay.Count == 0 ? null : inTheWay.MaxBy(TurnOf);
+    }
+
+    // The set_type lines of the journal in the order a replay takes them.
+    private readonly List<FoldedEdit> _steps = fold.InJournalOrder
+        ? [.. AfterTheLineThatMakesItsType([.. InTheOrderTaken(fold)]).Select(step => step.Edit).OfType<FoldedEdit>().Where(edit => !edit.Repeated)]
+        : [.. fold.Edits.Where(edit => edit.Kind == MarkupEntry.SetTypeKind)];
+
+    private int TurnOf(int line) => _steps.FindIndex(step => step.Line == line);
+
+    // Whether the function was made on a program that had the step: its line stands below, under the same base, and was not taken
+    // with the step lost.
+    private static bool IsAbove(FoldedEdit step, FoldedEdit function) =>
+        step.Line < function.Line && step.ImportBase == function.ImportBase && function.TakenWithout?.Contains(step.Line) != true;
+
+    private bool IsLater(FoldedEdit step, FoldedEdit function) =>
+        !known.Behind.TryGetValue(function.Line, out var its) || TurnOf(step.Line) > TurnOf(its);
+
+    // What stands where a function's flow goes on, by address, in the words LeavesAtItsPlace has: in the bytes of the next instruction
+    // and of its delay slot, whose data stops the decoding at the branch. A decode and a preview, which write nothing.
+    private async Task<IReadOnlyList<(string Address, string Holds)>> WhatStandsInTheWayAsync(string at, bool instructionSetBit)
+    {
+        var stands = new List<(string, string)>();
+        try
+        {
+            var next = (await _client.DecodeInstructionsAsync(instructionSetBit ? AddressForm.WithLowBit(at) : at, 2, ct: ct).ConfigureAwait(false)).Instructions;
+            foreach (var instruction in next.Where((instruction, i) => i == 0 || instruction.Representation.StartsWith('_')))
+            {
+                var taking = await _client.PreviewDataTypeAsync(instruction.Address, $"byte[{instruction.Bytes.Length}]", ct).ConfigureAwait(false);
+                stands.AddRange(taking.Taken.Select(item => (AddressForm.Normalize(item.Address)!, TypeName(item.DataType))));
+                if (AddressForm.Normalize(taking.FirstInstruction) is { } code)
+                {
+                    stands.Add((code, CodeAt));
+                }
+            }
+        }
+        catch (GhidraException e) when (e is not GhidraServerDiedException)
+        {
+            // Nothing decodes there, or data held short stands before it: the line goes as it comes.
+        }
+        return stands;
+    }
+
+    // A type laid over the code of functions whose lines stand below its own: they go behind the last step above them that says what
+    // its place holds. The engine names the first instruction the type would take, and the bodies this pass made say whose others it meets.
+    private async Task NoteFunctionsMadeSinceAsync(FoldedEdit step, DataTypePreview taking)
+    {
+        if (!looksAhead || Clears(step) || taking.FirstInstruction is not { } code)
+        {
+            return;
+        }
+        var holder = AddressForm.Normalize((await DescribedAsync(code).ConfigureAwait(false))?.FunctionEntry);
+        var bytes = Extent.Of(step.Address, step.Last);
+        foreach (var function in _functions.Where(function => IsAbove(step, function)
+            && _bodies.TryGetValue(function.Line, out var body) && (function.Address == holder || body.Exists(bytes.Meets))))
+        {
+            var last = _steps.FindLast(other => IsAbove(other, function) && Names(other, step.Address))!;
+            if (IsLater(last, function))
+            {
+                _shows.Behind[function.Line] = last.Line;
+            }
+        }
     }
 
     // What a define_function line counts where its function stands.
@@ -637,6 +794,7 @@ internal sealed partial class MarkupReplay(
         // import, so finding it is the journal's own past, as finding the type a clear took is.
         var ownCode = clears && edit.TookCode && AddressForm.Normalize(taking.FirstInstruction) == edit.Address;
         var onCode = taking.FirstInstruction is not null && !ownCode;
+        await NoteFunctionsMadeSinceAsync(edit, taking).ConfigureAwait(false);
         // Unless it is the journal's own other line, as of two types that overlap the later line is the one that stood.
         var turnOfTaken = TakenTypeAt(taking.Replaced, edit.Address) is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])

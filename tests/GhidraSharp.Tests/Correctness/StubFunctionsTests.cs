@@ -360,6 +360,28 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(live, await FunctionsAsync(bench));
     }
 
+    // The target waits for the clear that made its room, and the stub, which nothing refuses, for the target: made ahead of both, with
+    // nothing decoded where its constant leads, it was no stub (D287).
+    [Fact]
+    public async Task A_stub_goes_behind_the_step_its_target_waits_for()
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        await AnnotationTools.SetType(bench.Sessions, bench.Journal, bench.ProgramId, "0x2040", "int", Ct);
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x2040", ct: Ct);
+        await DefineEachAsync(bench, "2040 2060");
+        var live = await FunctionsAsync(bench);
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+
+        var plays = await PlaysAsync(bench);
+        var wet = await ReplayAsync(bench, dryRun: false);
+
+        Assert.Equal(live, await FunctionsAsync(bench));
+        Assert.Equal("applied define_function 2, set_type 1; row applied set_type at 2040: value_replaced", ToolReply.Replayed(wet));
+        Assert.Equal(2, plays);
+    }
+
     // How many plays a dry pass takes.
     private static async Task<int> PlaysAsync(PlacedBench bench)
     {

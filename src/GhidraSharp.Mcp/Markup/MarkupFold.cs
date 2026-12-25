@@ -21,10 +21,11 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="Repeated">On a set_type that is a step: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
 /// <param name="TookCode">On a type: a line it stands for, the last or an earlier one of its place, says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
-/// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
+/// <param name="Last">On a set_type: where the last of the bytes its data took lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
 /// <param name="StubOf">On a define_function of a stub: the entry of the function it jumps to.</param>
 /// <param name="MadeWithStub">On a define_function: the stub Ghidra made the function with, where nobody asked for it by its address.</param>
+/// <param name="TakenWithout">On a define_function: the set_type lines the program lacked when the function was made, lost with their JVM or gone with a rebuilt project.</param>
 /// <param name="ReadsAsAStub">On a define_function: its name is one Ghidra computes for a stub alone, so it was one when the line was written.</param>
 internal sealed record FoldedEdit(
     string Kind,
@@ -47,7 +48,8 @@ internal sealed record FoldedEdit(
     bool Overwritten = false,
     string? StubOf = null,
     string? MadeWithStub = null,
-    bool ReadsAsAStub = false);
+    bool ReadsAsAStub = false,
+    IReadOnlySet<int>? TakenWithout = null);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -358,14 +360,18 @@ internal static partial class MarkupFold
                     Line: line,
                     TookCode: entry.Kind == MarkupEntry.SetTypeKind && (entry.Detail("displaced") == "instruction" || (!stepped && earlier?.TookCode == true)),
                     Length: stepped ? entry.DetailCount("length") : 0,
-                    Last: stepped ? entry.LastAddress : null,
+                    Last: entry.Kind == MarkupEntry.SetTypeKind ? entry.LastAddress : null,
                     StubOf: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("stub_of") : null,
                     MadeWithStub: entry.Kind == MarkupEntry.DefineFunctionKind ? entry.Detail("made_with_stub") : null,
-                    ReadsAsAStub: entry.Kind == MarkupEntry.DefineFunctionKind && DefaultThunkName().IsMatch(entry.New ?? ""));
+                    ReadsAsAStub: entry.Kind == MarkupEntry.DefineFunctionKind && DefaultThunkName().IsMatch(entry.New ?? ""),
+                    TakenWithout: entry.Kind == MarkupEntry.DefineFunctionKind ? order.Lacking : null);
                 if (stepped)
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
                     steps.Add((places[key]!, entry.Old));
+                }
+                if (entry.Kind == MarkupEntry.SetTypeKind)
+                {
                     order.Take(new Step(line, [], Extent.Of(address, entry.LastAddress), address, importBase)
                     {
                         TookAt = RepeatedAt(places[key]!, entry.Old, entry.Detail("displaced")) ? null : [.. TakenAt(entry.Old, address).Select(taken => taken.Address ?? address)],
@@ -423,7 +429,7 @@ internal static partial class MarkupFold
         var overtaken = steps.Where(step => order.At(step.Edit.Line).Overtaken).Select(step => step.Edit).ToList();
         return new JournalFold(
             edits, definitions, scripts, entries.Count, records, damaged, superseded + overtaken.Count, analyses, inJournalOrder, otherForm,
-            inJournalOrder ? order.Lines : null, order.Held, overtaken);
+            inJournalOrder ? order.Lines : null, inJournalOrder ? order.Held : 0, overtaken);
 
         static void Keep(List<string> held, string? value)
         {
@@ -544,7 +550,8 @@ internal static partial class MarkupFold
 
     /// <summary>
     /// The steps in the order the program took them: those it holds and, behind them, those it does not. A line no save
-    /// reached went with its JVM, and what was taken after it was taken on a program without it (D276).
+    /// reached went with its JVM, and what was taken after it was taken on a program without it (D276). Read of the set_type lines of
+    /// a journal with no type line too, where no line is a step, for what a function was made without (D287).
     /// </summary>
     private sealed class StepOrder
     {
@@ -557,6 +564,11 @@ internal static partial class MarkupFold
         public IReadOnlyList<int> Lines => [.. _held.Concat(_missing).Where(step => !step.Overtaken).Select(step => step.Line)];
 
         public int Held => _held.Count(step => !step.Overtaken);
+
+        /// <summary>The lines the program does not hold as the journal stands, one set for every line that asks until that changes.</summary>
+        public IReadOnlySet<int> Lacking => _lacking ??= [.. _missing.Select(step => step.Line)];
+
+        private HashSet<int>? _lacking;
 
         public void Take(Step taken)
         {
@@ -604,6 +616,7 @@ internal static partial class MarkupFold
         /// <summary>Reads what a line that is no edit says of the steps before it.</summary>
         public void Read(MarkupEntry entry)
         {
+            _lacking = null;
             if (entry.Kind is MarkupEntry.SaveKind or MarkupEntry.SaveAttemptKind)
             {
                 // A save sent with no line of its end may have landed, and nobody knows: its steps count as held.

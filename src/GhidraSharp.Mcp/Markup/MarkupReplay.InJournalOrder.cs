@@ -28,11 +28,11 @@ internal sealed partial class MarkupReplay
     /// asked at its turn what it would take: a value no line explains is a conflict, and a set_type line is left where it would
     /// take what is another line's word.
     /// </summary>
-    private async Task ReplayInJournalOrderAsync(CancellationToken caller)
+    private async Task ReplayInJournalOrderAsync(Func<int, Task> makeBehindAsync, CancellationToken caller)
     {
         var steps = new List<TypeStep>();
         var placeOf = new Dictionary<FoldedEdit, string>(ReferenceEqualityComparer.Instance);
-        foreach (var step in InTheOrderTaken())
+        foreach (var step in InTheOrderTaken(fold))
         {
             caller.ThrowIfCancellationRequested();
             if (step.Edit is { } edit)
@@ -88,6 +88,7 @@ internal sealed partial class MarkupReplay
             {
                 Count(Existing, MarkupEntry.DefineStructKind);
             }
+            await makeBehindAsync(step.Line).ConfigureAwait(false);
         }
 
         var suffix = steps.Skip(held).ToList();
@@ -109,7 +110,7 @@ internal sealed partial class MarkupReplay
         for (var i = 0; i < suffix.Count; i++)
         {
             caller.ThrowIfCancellationRequested();
-            await (suffix[i].Type is { } type ? StateTypeAsync(type) : TypePlaceAsync(suffix[i], i)).ConfigureAwait(false);
+            await (suffix[i].Type is { } type ? StateTypeAsync(type) : TakeTurnAsync(i)).ConfigureAwait(false);
             latest = Math.Max(latest, suffix[i].Line);
         }
         await AskAgainAsync().ConfigureAwait(false);
@@ -225,7 +226,7 @@ internal sealed partial class MarkupReplay
                 for (var i = from; i < suffix.Count; i++)
                 {
                     caller.ThrowIfCancellationRequested();
-                    await TypePlaceAsync(suffix[i], i).ConfigureAwait(false);
+                    await TakeTurnAsync(i).ConfigureAwait(false);
                 }
                 if (_waiting.Count == again.Count)
                 {
@@ -399,6 +400,16 @@ internal sealed partial class MarkupReplay
                     : new ReplayRow { Kind = Kind, Outcome = Applied, Reason = ReplayReason.ValueReplaced, Current = string.Join("; ", gone), Wanted = wanted });
         }
 
+        // The functions that go behind a step wait with it where it is left to be asked again.
+        async Task TakeTurnAsync(int i)
+        {
+            await TypePlaceAsync(suffix[i], i).ConfigureAwait(false);
+            if (!_waiting.Exists(left => left.Step.Line == suffix[i].Line))
+            {
+                await makeBehindAsync(suffix[i].Line).ConfigureAwait(false);
+            }
+        }
+
         async Task TypePlaceAsync(TypeStep step, int turn)
         {
             var edit = step.Edit!;
@@ -480,6 +491,10 @@ internal sealed partial class MarkupReplay
                     return;
                 }
                 _lookedAhead.Add((step.Line, takers));
+            }
+            if (taking is not null)
+            {
+                await NoteFunctionsMadeSinceAsync(edit, taking).ConfigureAwait(false);
             }
             if (met is not null && !keepJournal)
             {
@@ -589,7 +604,7 @@ internal sealed partial class MarkupReplay
     private static bool Names(FoldedEdit edit, string address) => edit.Address == address || edit.ClearedAt?.Contains(address) == true;
 
     // Each step of the fold in its order.
-    private IEnumerable<TypeStep> InTheOrderTaken()
+    private static IEnumerable<TypeStep> InTheOrderTaken(JournalFold fold)
     {
         var types = fold.Types.ToDictionary(type => type.Line);
         var edits = fold.Edits.Where(edit => edit.Kind == MarkupEntry.SetTypeKind).ToDictionary(edit => edit.Line);

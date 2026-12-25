@@ -843,6 +843,66 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Equal(stands, Standing(await LostLineReplay.StandingAsync(bench)));
     }
 
+    // The type and its clear stood ahead of the function live, and behind it in a replay, which made it first: where each line is a
+    // step, the type was laid again over the function's code. One that was never cleared cuts the function short, as it did live,
+    // with a type line in the journal and without; data another type took on its way is out of the function's way too; and a type
+    // over two functions has both behind it by one play (D287).
+    [Theory]
+    [InlineData("2040=int clear:2040 2040 Rec", false, 2, "applied define_function 1, define_struct 1, set_type 2")]
+    [InlineData("2040=int save clear:2040 2040 Rec", true, 2, "applied define_function 1, define_struct 1, set_type 1; existing set_type 1; row applied set_type at 2040: value_replaced")]
+    [InlineData("2042=short 2040 Rec", false, 2, "applied define_function 1, define_struct 1, set_type 1")]
+    [InlineData("2042=short 2040", false, 2, "applied define_function 1, set_type 1")]
+    [InlineData("2042=short save 2040=int clear:2040 2040 Rec", true, 3, "applied define_function 1, define_struct 1, set_type 2; existing set_type 1; row applied set_type at 2040: value_replaced")]
+    [InlineData("2040=short[25] clear:2040 2040 2070 Rec", false, 2, "applied define_function 2, define_struct 1, set_type 2")]
+    public async Task A_type_laid_and_cleared_before_a_function_takes_none_of_its_code(string calls, bool loss, int plays, string pass)
+    {
+        await using var bench = Bench();
+        await bench.OpenAsync();
+        foreach (var call in calls.Split(' '))
+        {
+            await (call.Split('=', ':') switch
+            {
+                ["save"] => AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct),
+                ["Rec"] => (Task)DefineAsync(bench, "Rec", [new(0, "int", "a")]),
+                ["clear", var at] => AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + at, ct: Ct),
+                [var at, var type] => SetTypeAsync(bench, "0x" + at, type),
+                [var at] => AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x" + at, ct: Ct),
+                _ => throw new ArgumentException(call, nameof(calls)),
+            });
+        }
+        var live = await CodeAsync(bench);
+        if (loss)
+        {
+            await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+            await bench.OpenAsync();
+        }
+        else
+        {
+            await bench.RebuildAsync();
+        }
+
+        var dry = await PlayedAsync(bench, dryRun: true);
+        var wet = await PlayedAsync(bench, dryRun: false);
+
+        Assert.Equal(live, await CodeAsync(bench));
+        Assert.Equal((pass, pass), (ToolReply.Replayed(ReportOf(dry)), ToolReply.Replayed(ReportOf(wet))));
+        Assert.DoesNotContain("applied", ToolReply.Replayed(await bench.ReplayAsync()), StringComparison.Ordinal);
+        Assert.Equal((plays, plays), (dry.Plays, wet.Plays));
+    }
+
+    // The functions from the island's on, each with its body, and what stands at each place around them.
+    private static Task<string> CodeAsync(PlacedBench bench) => bench.WithClientAsync(async client =>
+    {
+        var functions = (await client.ListFunctionsAsync(false, Ct)).Where(f => string.CompareOrdinal(f.EntryPoint, "00002040") >= 0)
+            .Select(f => $"{f.EntryPoint}: {string.Join(' ', f.Body.Select(range => $"{range.Start}-{range.End}"))}").ToList();
+        for (var at = 0x2040; at < 0x2050; at += 2)
+        {
+            var unit = await client.DescribeAddressAsync(at.ToString("x", System.Globalization.CultureInfo.InvariantCulture), Ct);
+            functions.Add($"{unit.Address} {unit.CodeUnit} from {unit.CodeUnitStart}");
+        }
+        return string.Join("; ", functions);
+    });
+
     // A pass that comes to lines again that the program holds lays again what stands: behind a value the program keeps in place of
     // the first line's, or, the first time here, behind a longer length Ghidra refuses, as a struct made since holds the type. The
     // lines were counted applied at each pass, on a program that then said it had unsaved changes (D276).

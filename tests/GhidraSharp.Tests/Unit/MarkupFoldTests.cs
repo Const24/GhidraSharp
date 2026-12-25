@@ -605,6 +605,25 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(expected, fold.Edits.Select(e => e.TookCode));
     }
 
+    // What a loss took is what no save reached, an import takes all, and a replay that completed brings back what it does not name.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_functions_line_says_which_types_the_program_lacked_when_it_was_made(bool typeLine)
+    {
+        string[] journal =
+        [
+            SetType("20", "word"), Mark("save"), SetType("30", "word"), Mark("writable_open"), Define("1", "after_a_loss"),
+            Mark("import"), Define("2", "after_an_import"), Replayed(completed: true), Define("3", "after_a_replay"),
+        ];
+
+        var fold = await FoldAsync([.. journal, .. typeLine ? [Struct("Rec", "int")] : Array.Empty<string>()]);
+
+        Assert.Equal(
+            ["after_a_replay: ", "after_an_import: 0 2", "after_a_loss: 2"],
+            fold.Edits.Where(edit => edit.Kind == "define_function").Select(edit => $"{edit.Wanted}: {string.Join(' ', edit.TakenWithout!.Order())}"));
+    }
+
     [Fact]
     public async Task An_edit_remembers_the_base_of_the_import_it_was_written_under()
     {
