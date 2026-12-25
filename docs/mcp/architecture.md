@@ -190,8 +190,9 @@ out of line under `scripts/<sha256>.<ext>` beside the journal.
 writes what differs (D84). It does so in a pass on the program (B78), so that each line meets what the lines ahead of it
 left: a wet pass is kept at its end and a dry one rolled back, and the two say the same (D281). The functions come first,
 highest first, but that what a stub's line names is made just before the stub, and ahead of both those between the two whose lines
-stand above the target's (D283). One made before what it jumps to was decoded is made before it again: the pass finds that out as
-it goes, and is played again (D285). In a journal with a
+stand above the target's (D283). One made before what it jumps to was decoded is made before it again, and one that meets the bytes
+of a `set_type` line above it goes just behind that line: the pass finds that out as it goes, and is played again (D285, D287). In
+a journal with a
 `define_struct` line, each `set_type` line is a step of its own instead, which `MarkupReplay` replays with the type lines in
 the order the program took them (D214, D276). The fold reads that order from the `save`, `save_attempt`, `writable_open`,
 `import` and `replay` lines: the journal's own, but that a line no save reached comes behind the lines taken without it, or

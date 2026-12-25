@@ -8104,3 +8104,44 @@ place read as its own past whoever had made it.
   again, each with a type line in the journal and without: red with the look asked only of a clear that took data, with it left out
   of a step's turn, and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds which lines of a
   place a clear's stands for.
+
+## D287 — a function goes behind the type line above it that meets its bytes
+
+**Proposed (amends D84's bullet "`define_function` goes first and highest first" and D214's words that the steps stand after
+`define_function`).** A replay makes the functions first, as data laid since must not cut a body. Where data stood, was cleared and
+a function was made in its room, that order is the wrong one. A save that held the data had the function refused for it, though the
+clear behind the function took it, and only the next pass made the function. Data in the function's body refused nothing:
+decoding stopped there, and the function came back short, `applied` with no row, and stayed short. And on a project built again,
+in a journal where each line is a step, the type that was laid and cleared before the function took the code of the function
+made ahead of it.
+
+- **A function's line goes just behind the last `set_type` line above it whose place they meet at.** The rest go first, as before.
+- **The engine shows such a meeting, and the pass is rolled back and played again** with the function there. It is shown where the
+  engine refuses the function for data or code in its way, where it cuts the function short there, and where a type would take the
+  code of a function this pass made whose line stands below the type's. All that one play shows is taken together, in the loop and
+  inside the bound the pass has for its other plays (D276, D285); past it a line goes as it did, with its outcome and its row.
+- **What stands in a function's way is asked of the engine,** by a decode of the next instruction and of its delay slot and a
+  preview of a type over the bytes of each, which write nothing. Data in a slot stops the decoding at the branch, where no data
+  stands, and nothing is added to a printed address (B16, B17).
+- **A line counts where it stands above the function's, under the same image base, names the place in the way and leaves there
+  something else than what stands.** With no such line the function's keeps its outcome and its row, in the one play.
+- **A line lost before the function was made does not count.** The function was made on a program without it, so a type of such a
+  line that meets the function's code is the `conflict` it was. The fold reads from the `save`, `writable_open`, `import` and
+  `replay` lines what the program lacked at each function's line, as it reads the order of the steps (D276). Counted, the type
+  would cut the function short with no row, where the session had it whole.
+- **What must follow a function so moved moves with it:** a stub goes behind the line its target waits for (D283), and a target
+  behind the one a function made before it waits for (D285). Where a line is left, to be asked again once the last has had its
+  turn (D276), its functions wait with it.
+- **A journal where no function meets a type replays as it did,** in one play and with the same calls.
+- Rejected: the refused lines asked again once the types are laid. It takes no second play, and leaves the function cut short, which
+  nothing refused, and the type over the code.
+- Rejected: the clears ahead of the functions, in the fold. It moves every journal with a clear, takes a clear out of its place
+  among the steps, and is wrong for a function made above it.
+- Rejected: the journal's order for functions and types alike, which moves journals where the two never meet.
+- **Known limit: a place the fold drops while the store still has its data.** With no type line in the journal, the line of data
+  that a later type took is superseded (D186). Where a save held that data and the type was lost, no line takes it, and a function
+  defined there since is cut short at it with no row.
+- **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut short
+  comes back whole where that data was cleared after the function was made.
+- **Known limit: code that a definition decoded and its function does not hold,** as a routine it calls, is no function's, so a type
+  laid there before stays a `conflict` with its row, and takes that code where the journal's value is kept.
