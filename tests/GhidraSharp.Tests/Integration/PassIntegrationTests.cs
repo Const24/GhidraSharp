@@ -154,8 +154,10 @@ public sealed class PassIntegrationTests : IEngineGated
         await bench.CreateAsync();
         await using var other = GhidraClient.Connect(bench.Url);
         await other.PingAsync(Ct);
-        // A sweep that has handed its first function over stands at the reader, out of its turn, when the pass opens.
-        await using var sweep = other.DecompileManyAsync(["2000", "2020", "2030"], ct: Ct).GetAsyncEnumerator(Ct);
+        // A sweep of more than a stream holds unread stands at the reader, out of its turn, when the pass opens. One of three
+        // functions can be through before that.
+        List<string> addresses = [.. Enumerable.Repeat<string[]>(["2000", "2020", "2030"], 400).SelectMany(three => three)];
+        await using var sweep = other.DecompileManyAsync(addresses, ct: Ct).GetAsyncEnumerator(Ct);
         Assert.True(await sweep.MoveNextAsync());
 
         Task<GhidraComments> read;
@@ -178,7 +180,7 @@ public sealed class PassIntegrationTests : IEngineGated
 
         Assert.Equal("", (await read.WaitAsync(Patience, Ct)).Eol);
         await swept.WaitAsync(Patience, Ct);
-        Assert.Equal(2, rest.Count);
+        Assert.Equal(addresses.Count - 1, rest.Count);
         Assert.DoesNotContain(rest, signature => signature.Contains("named_in_the_pass", StringComparison.Ordinal));
 
         async Task ReadOnAsync()
