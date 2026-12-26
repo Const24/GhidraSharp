@@ -7566,11 +7566,16 @@ What a replay does now:
 - **The run of lines the program holds is looked for in the first list alone.** The journal says that it lacks the others. So on
   a project imported again every line is replayed, those too that come to nothing together, as data laid and cleared before the
   first type line, which counted `existing` where the bare program was taken to hold them. What stands at the end is the same.
-- **A step of the second list is superseded where a line taken without it was laid on its bytes, or states its type
-  again.** That line is the journal's last word there. The step is counted under `journal.superseded` and not replayed. A
-  lost line of C source, some of whose types such a line states again, is stated with those kept as they stand. A line
-  says nothing of another image base's: one address under two bases is two places, and a line of another base keeps its
-  `other_base` row.
+- **A step of the second list is superseded where a line taken without it was laid on its bytes, or states its type again.**
+  That line is the journal's last word there. The step is counted under `journal.superseded` and not replayed. A lost line of
+  C source, some of whose types such a line states again, is stated with those kept as they stand. A line says nothing of
+  another image base's: one address under two bases is two places, and a line of another base keeps its `other_base` row.
+- **A superseded step still says what its word took, and that goes with it.** A lost line whose data it had taken, at its own
+  place, at one its `old` names or in the bytes its `length` covers, is superseded too, and so on from that one. The program
+  lacks that data as it lacks the line that took it, and once that line was no step nothing said why: the older one read as a
+  line to lay, and a pass brought back what the journal had overwritten, which D186 and D214 do not let happen in a journal
+  whose lines are no steps. Data the program holds is no lost line's, and stays. A line that only repeated another had taken
+  nothing.
 - **A step is left where data in its way is another line's word, whatever brought it to its turn.** The engine is asked at the
   step's turn, on the program as the steps ahead of it left it, what the step would take and what holds it back (B79). An item
   is in its way unless one of these holds:
@@ -7590,11 +7595,13 @@ What a replay does now:
   another line's word. It is asked again once the last step has had its turn, since a type line behind it can make that data
   shorter and another step can take it, and is laid in this pass where its bytes are bare; not where a later line was laid on
   them meanwhile, which is the last word there. A line that only repeats one the pass did not lay is left with it.
-- **The `replay` line names in `left` each type line and `set_type` line the program lacks when the pass ends, whatever kept it
-  back:** the rule above, a refusal, a conflict kept for the program, a place with no memory; and a line whose data a step of the
-  pass took with no word of it in its own line. The fold keeps them in the second list, behind what is taken from then on. Named
+- **The `replay` line names in `left` each type line and `set_type` line the program lacks when the pass ends, whatever kept
+  it back:** the rule above, a refusal, a conflict kept for the program, a place with no memory; a line whose data a step of
+  the pass took with no word of it in its own line; and each line whose data the word of such a one had taken in its turn, as
+  nothing that stays says why that is gone. The fold keeps them in the second list, behind what is taken from then on. Named
   only where the rule left them, the others counted as held, broke the run of held lines at every pass, and had each line
-  behind them laid again.
+  behind them laid again. Where it names two lines and the later's word had taken the data of the earlier, that one is not
+  laid again, whatever becomes of the later: it keeps its turn and its row, and is left where it would be laid.
 - **The client keeps the journal's word and none of the engine's:** a line's place, its type's name, its `length` and what its
   `old` names. The lengths that data and types have, and what a type is made of, are answers of the engine at that moment. So is
   where a line's bytes end: `DescribeAddress` takes a length and answers `last_address`, in the call that already gives a line's
