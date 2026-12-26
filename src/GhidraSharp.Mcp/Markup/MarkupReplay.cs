@@ -860,8 +860,8 @@ internal sealed partial class MarkupReplay(
     }
 
     // Whether the program holds a set_type line, so that code at the place of a clear came since (D286). The journal's account is of
-    // the session's own program: a separate copy, or one opened to read, can stand elsewhere.
-    private bool IsHeld(FoldedEdit step) => step.HeldByProgram && session.Writable && !session.IsSeparateCopy;
+    // the program a writable session holds: one opened to read, a separate copy among them, can stand elsewhere.
+    private bool IsHeld(FoldedEdit step) => step.HeldByProgram && session.Writable;
 
     // Whether the program holds a type line and a clear of its place behind it, so that code there came since both.
     private bool IsClearedSince(FoldedEdit type) =>
