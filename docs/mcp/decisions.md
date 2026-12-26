@@ -7601,8 +7601,8 @@ What a replay does now:
   nothing that stays says why that is gone. The fold keeps them in the second list, behind what is taken from then on. Named
   only where the rule left them, the others counted as held, broke the run of held lines at every pass, and had each line
   behind them laid again. One it names whose data a later line's word had taken does not come back, whatever becomes of the
-  later: it keeps its turn and its row, and is laid on trust alone, as told below, for a line behind it to take that data
-  again.
+  later: it keeps its turn, gives way to a value no line explains, whose row is that of the line that speaks for the place,
+  and is laid on trust alone, as told below, for a line behind it to take that data again.
 - **The client keeps the journal's word and none of the engine's:** a line's place, its type's name, its `length` and what its
   `old` names. The lengths that data and types have, and what a type is made of, are answers of the engine at that moment. So is
   where a line's bytes end: `DescribeAddress` takes a length and answers `last_address`, in the call that already gives a line's
@@ -7661,6 +7661,13 @@ What a replay does now:
   - What a pass left is asked again: four journals whose data in the way goes in the same pass, red with the second asking out;
     and `left` names a line of each kind the pass did not lay, red with each kind's own naming out. A layout the replay laid is no
     foreign one to the next pass, red with a source checked alone and not around the types stated since.
+  - What the journal overwrote stays gone: fifteen journals, three of them under both policies, whose program each later pass
+    leaves as the first did, with nothing `applied`, dry as wet. In eleven of them a value that a later line's word had taken
+    came back once that line was superseded, or named in `left`, and in one both of two lines kept back at one place had a
+    row at every pass. Red with a superseded line taken out alone, with `left` naming a line whose data a step took unsaid
+    and none whose data that one had taken, with such a one laid though no line behind it takes its data again, and with one
+    set against a value no line explains. `MarkupFoldTests` holds which lines go with a superseded one, red by the first of
+    these, and with a repeat read as having taken what it repeats.
   - The plays: a pass is played twice where the line behind a moved one is left or refused, and once where that line's word was
     done; red with the second play out, and with the clear whose data was gone taken for a line that laid nothing. A chain of
     eight lost structs, each laid on trust for the next, is settled by the eighth play and has no row, and one of nine has its
