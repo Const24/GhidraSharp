@@ -729,7 +729,8 @@ public sealed partial class AnnotationTools
     [Description(
         "Compare the journal's last word on each place with what this program holds and, with dryRun false, write " +
         "the difference, in the order define_function, then define_struct and set_type as the journal wrote them, then " +
-        "rename, comment, bookmark. In a journal with a define_struct line, each define_struct and set_type line is a " +
+        "rename, comment, bookmark; a function that meets a set_type line above it goes just behind that line. " +
+        "In a journal with a define_struct line, each define_struct and set_type line is a " +
         "step of its own in that order, so data stands as it stood when each type changed, but a line no save reached comes " +
         "after the lines later sessions took without it, and is superseded where one of those was laid on its bytes or states " +
         "its type again, and a line that would take data that is another's word is left, counted existing; in one without, a set_type " +

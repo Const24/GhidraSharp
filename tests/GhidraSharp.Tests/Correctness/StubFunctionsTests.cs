@@ -30,7 +30,8 @@ public sealed class StubFunctionsTests : IEngineGated
     // target at 0x2040, two above it, and a stub of the second. A routine that jumps back to the stub that jumps to it. A table of
     // a stub and its target, an unused slot between, without which analysis reads the table and decodes both. And two targets that
     // jump on to a function between themselves and their stubs: one in one range at 0x2120, one in two at 0x2320 with a block of
-    // the target's own between them. Beside them a stub that jumps to 0x2040 by itself, and a chain of two such stubs below its end.
+    // the target's own between them. Beside them a stub that jumps to 0x2040 by itself, and a chain of two such stubs below its end. And a
+    // stub that jumps by itself to the one at 0x2060, in a table with 0x2040.
     private static byte[] StubsThroughAConstant() => FlowImage.Of(
         0x400,
         (0x000, [0x000B, 0x0009]),                                  // rts; nop
@@ -55,7 +56,9 @@ public sealed class StubFunctionsTests : IEngineGated
         (0x330, [0xE00D, 0x000B, 0x0009]),
         (0x340, [0xE00B, 0x000B, 0x0009]),
         (0x360, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2300]),
-        (0x380, [0xAFBE, 0x0009]));                                 // bra 0x2300; nop
+        (0x380, [0xAFBE, 0x0009]),                                  // bra 0x2300; nop
+        (0x3A0, [0xAE5E, 0x0009]),                                  // bra 0x2060; nop
+        (0x3B0, [0x0000, 0x23A0, 0x0000, 0x0000, 0x0000, 0x2040]));
 
     // Each call of a session, in its order: an address, with a name given after =, or the table.
     private static async Task DefineEachAsync(PlacedBench bench, string calls)
@@ -267,6 +270,20 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(
             carved,
             string.Join(", ", (await bench.EditLinesAsync()).Where(line => line.Actor == "replay").Select(line => $"{line.Address} out of {line.Old}")));
+    }
+
+    // A slot of a table brings a stub, a stub that one jumps to and what that jumps to: each line of a stub names its own, not the slot's
+    // alone, and the chain is back on a rebuilt store.
+    [Fact]
+    public async Task A_table_whose_slot_brings_a_stub_of_a_stub_has_the_chain_on_its_lines_and_back()
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        await AnnotationTools.DefinePointedFunctions(bench.Sessions, bench.Journal, bench.ProgramId, "0x23b0", 3, Ct);
+        Assert.Equal(
+            ["23a0 -> 2060 with ", "2060 -> 2040 with 23a0", "2040 ->  with 23a0"],
+            (await bench.EditLinesAsync()).Select(line => $"{line.Address} -> {line.Detail("stub_of")} with {line.Detail("made_with_stub")}"));
+
+        await AssertComesBackAsync(bench, await FunctionsAsync(bench), 3);
     }
 
     // What a stub jumps to stood in the second journal, and was made by the stub's own call in the first; the slots of a table name

@@ -8012,10 +8012,11 @@ that has one.
   were, red with the target made just before the stub and nothing moved with it, and red by address alone. Defined ahead, with a
   stub that jumps by itself, the target lost its block before this too. The line of a stub names what it jumps to whether its own
   call made that, an earlier one or a table, and none does on a function that is no stub or on a stub of an import, red with the
-  field taken from what the call made. A label's name at the target stays beside the function's, and on lines without the field is
-  the conflict D279 has. `MarkupFoldTests` holds the order on fourteen journals, chains and lines that name each other among them,
-  `MarkupJournalTests` that a line without a target has no field, and `StandInEngineTests` that a read the engine refuses costs the
-  field alone.
+  field taken from what the call made; and where a slot of a table brings a stub of a stub, each has it and the chain comes back,
+  red with the slot's own function alone asked. A label's name at the target stays beside the function's, and on lines without the
+  field is the conflict D279 has. `MarkupFoldTests` holds the order on fourteen journals, chains and lines that name each other
+  among them, `MarkupJournalTests` that a line without a target has no field, and `StandInEngineTests` that a read the engine
+  refuses costs the field alone.
 
 ## D284 — a name given for a stub has its line where a label had it already
 
@@ -8061,6 +8062,10 @@ found both `existing`, and the name was gone. It takes no script and no label, a
 - Rejected: the order read from the journal alone. The line knows nothing of the target, and only the engine says where it jumps.
 - **Known limit: an earlier candidate's line of a stub whose target had a name,** where the target's line was lost and written
   again below it, reads as a function made before its target.
+- **Known limit: a target that something else than its own line decodes first.** A definition decodes what it calls, so where a
+  caller of the target lies highest it is made first, and the function comes back a stub, the name given for it gone, with no row.
+  So it does in a journal with no type line where data covered the target when the function was made and a later line cleared it,
+  as that data is out of the journal (D287), and where a caller decodes a target that has no line of its own.
 - **What holds it:** `StubFunctionsTests` defines a function with a name and without, then what it jumps to, by its own call and by
   that of a stub that brings it: on a rebuilt store the function, its name and its body are as they were live, dry and wet alike, in
   two plays, two such functions of one target in two plays too. Red before this, by the lost name; and red with the second play
@@ -8168,7 +8173,7 @@ made ahead of it.
   the place: where a clear takes data that such a function calls or jumps to directly, which decoding passed over with no word, or
   data at which the flow from such a place stops; and where a type would take code that such a function goes to. All that one play
   shows is taken together, in the loop and inside the bound the pass has for its other plays (D276, D285); past it a line goes as
-  it did, with its outcome and its row.
+  it did, with its outcome, and its row where it has one.
 - **What stands in a function's way is asked of the engine,** by a decode of the next instruction and of its delay slot and a
   preview of a type over the bytes of each, which write nothing. Data in a slot stops the decoding at the branch, where no data
   stands, and nothing is added to a printed address (B16, B17).
@@ -8190,8 +8195,20 @@ made ahead of it.
 - **Known limit: a place the fold drops while the store still has its data.** With no type line in the journal, the line of data
   that a later type took is superseded (D186). Where a save held that data and the type was lost, no line takes it, and a function
   defined there since is cut short at it with no row.
-- **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut short
-  comes back whole where that data was cleared after the function was made.
+- **Known limit: in a journal with no type line a place's last line stands for those before it.** A function that data had cut
+  short comes back whole where that data was cleared after the function was made, and one whose way a later line laid data in
+  again comes back short. One that jumps by itself over data a later line cleared comes back a stub, the name given for it gone
+  (D285).
+- **Known limit: a function whose start another one goes to.** A caller that meets no type itself is made in front and decodes the
+  function's start up to the data; behind the clear the function is made of that alone, cut short with no row, and with a type
+  line on a project built again the type takes the code there, with its `conflict` row.
+- **Known limit: more items in a function's way than the pass has plays.** Each item of data a range held costs a play, and past
+  the bound the function stays cut short at the next, `applied`, with no row.
+- **Known limit: a function that a stub's call brought.** Its body is not among those this pass made, so a type above its line
+  meets its code as any other, with the `conflict` row, and takes it.
+- **Known limit: a function whose line was lost comes back behind what was taken since the loss** (D276), as a lost line stands
+  behind what the program holds. A type laid since in its body cuts it short with no row, whether the function goes behind a lost
+  clear or the program holds that type.
 - **Known limit: a second item of data in a routine whose instruction set a low bit names,** ARM's Thumb for one, where no code was
   decoded before. The flow from the routine's start is asked without the bit, which no reference tells, so it shows no data further on:
   the function goes behind the first clear alone, and the routine comes back up to the second item, with no row.

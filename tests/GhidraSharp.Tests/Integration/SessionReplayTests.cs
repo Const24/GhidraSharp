@@ -21,16 +21,26 @@ public sealed class SessionReplayTests : IEngineGated
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // A routine of six instructions at 0x2080 that two functions call, and one at 0x2060 whose branch leads back to a block at 0x2050.
+    // A routine of six instructions at 0x2080 that two functions call, one at 0x2060 whose branch leads back to a block at 0x2050, and one
+    // of eighteen at 0x2100.
     private static PlacedBench Routines() => Placed(FlowImage.Of(
-        0x100,
+        0x140,
         (0x00, [0x000B, 0x0009]),                                   // rts; nop
         (0x20, [0xB01E, 0x0009, 0x000B, 0x0009]),                   // bsr 0x2060; nop; rts; nop
         (0x50, [0xE005, 0x000B, 0x0009]),                           // mov #5,r0; rts; nop
         (0x60, [0xE003, 0x8BF5, 0x000B, 0x0009]),                   // mov #3,r0; bf 0x2050; rts; nop
         (0x80, [0xE001, 0xE002, 0xE003, 0xE004, 0x000B, 0x0009]),   // mov #1,r0 to mov #4,r0; rts; nop
         (0xA0, [0xBFEE, 0x0009, 0x000B, 0x0009]),                   // bsr 0x2080; nop; rts; nop
-        (0xB0, [0xBFE6, 0x0009, 0x000B, 0x0009])));                 // bsr 0x2080; nop; rts; nop
+        (0xB0, [0xBFE6, 0x0009, 0x000B, 0x0009]),                   // bsr 0x2080; nop; rts; nop
+        (0x100, [.. Enumerable.Repeat((ushort)0xE001, 16), 0x000B, 0x0009])));
+
+    // A routine at 0x2040, a function that jumps to it through a constant and one that jumps to it by itself.
+    private static PlacedBench Stubs() => Placed(FlowImage.Of(
+        0x80,
+        (0x00, [0x000B, 0x0009]),                                   // rts; nop
+        (0x20, [0xD001, 0x402B, 0x0009, 0xFFFF, 0x0000, 0x2040]),   // mov.l @(0x2028),r0; jmp @r0; nop
+        (0x40, [0xE003, 0x000B, 0x0009]),                           // mov #3,r0; rts; nop
+        (0x50, [0xAFF6, 0x0009])));                                 // bra 0x2040; nop
 
     private static PlacedBench Placed(byte[] image) => new(image, Sh2Image.Language, Sh2Image.Base);
 
@@ -202,6 +212,50 @@ public sealed class SessionReplayTests : IEngineGated
 
         Assert.Equal(expected, ToolReply.Replayed(wet));
         Assert.Equal("undefined", await bench.WithClientAsync(async client => (await client.DescribeAddressAsync("0x" + at, Ct)).CodeUnit));
+    }
+
+    // Data inside the first instruction of a function has it refused in another word than data at its start, and it waits for the clear alike.
+    [Fact]
+    public async Task A_function_whose_first_instruction_a_clear_freed_is_made_behind_the_clear()
+    {
+        await using var bench = Routines();
+
+        await ComesBackAsync(
+            bench, "T:2081=char SAVE C:2081 M:2080 LOSS", "applied define_function 1, set_type 1; row applied set_type at 2081: value_replaced", plays: 2);
+    }
+
+    // A function made before its target, and behind a clear: the target waits with it, or it would be a stub again.
+    [Fact]
+    public async Task A_target_waits_with_the_function_made_before_it()
+    {
+        await using var bench = Stubs();
+
+        await ComesBackAsync(
+            bench, "T:2020=int SAVE C:2020 M:2020=own M:2040 LOSS", "applied define_function 2, set_type 1; row applied set_type at 2020: value_replaced", plays: 3);
+    }
+
+    // Code that a function goes to and no line makes a function of: the type laid over it before is laid before the function.
+    [Fact]
+    public async Task A_type_takes_no_code_that_a_function_of_a_later_line_goes_to()
+    {
+        await using var bench = Stubs();
+
+        await ComesBackAsync(bench, "T:2040=short M:2050=own SAVE IMPORT", "applied define_function 1, set_type 1", plays: 2);
+    }
+
+    // Each item of data in a function's way is a play of its own, and the ninth looks for no more: the pass ends there, and the function
+    // stays cut short at the ninth item (D287).
+    [Fact]
+    public async Task A_pass_looks_no_further_than_its_bound_for_what_stands_in_a_functions_way()
+    {
+        await using var bench = Routines();
+        var items = Enumerable.Range(0, 10).Select(i => (0x2102 + (2 * i)).ToString("x", CultureInfo.InvariantCulture)).ToList();
+        await TakeAsync(bench, string.Join(' ', items.Select(at => $"T:{at}=short")) + " SAVE C:2102-2115 M:2100 LOSS");
+
+        Assert.Equal(9, await PlaysAsync(bench));
+        await bench.ReplayAsync();
+
+        Assert.Contains("function 2100 FUN_00002100 DEFAULT -> : 2100-2111", await ProgramAsync(bench));
     }
 
     private static async Task ComesBackAsync(PlacedBench bench, string calls, string expected, int plays)

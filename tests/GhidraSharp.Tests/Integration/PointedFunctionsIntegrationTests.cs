@@ -368,6 +368,31 @@ public sealed class PointedFunctionsIntegrationTests : IEngineGated
         Assert.Equal(("mov", 2), await InstructionAsync(bench, "00002070"));
     }
 
+    // An instruction of four bytes cleared and a function defined at its second half, which the first would not let in: on a project built
+    // again, where the four stand decoded, the function waits for the clear.
+    [Fact]
+    public async Task A_function_inside_an_instruction_that_a_clear_took_is_made_behind_the_clear()
+    {
+        var image = new byte[0x80];
+        image.AsSpan().Fill(0xFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(image, 0xE12FFF1E);                 // bx lr
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(0x60), 0x0004F8D1);    // ldr.w r0,[r1,#4], in Thumb, whose second half is movs r4,r0
+        BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(0x64), 0x4770);        // bx lr
+        await using var bench = new PlacedBench(image, "ARM:LE:32:v7", "0x0");
+        await bench.OpenAsync();
+        await DecodeThumbAsync(bench, 0x60);
+        await AnnotationTools.ClearData(bench.Sessions, bench.Journal, bench.ProgramId, "0x60", includeInstructions: true, ct: Ct);
+        Assert.Equal(true, ToolReply.Field(await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, bench.ProgramId, "0x63", ct: Ct), "defined"));
+        var live = await FunctionsAsync(bench, ["00000062"]);
+
+        await bench.RebuildAsync();
+        await DecodeThumbAsync(bench, 0x60);
+        var wet = await bench.ReplayAsync();
+
+        Assert.Equal("applied define_function 1, set_type 1", ToolReply.Replayed(wet));
+        Assert.Equal(live, await FunctionsAsync(bench, ["00000062"]));
+    }
+
     private static async Task<List<string>> FunctionsAsync(PlacedBench bench, IReadOnlyList<string> entries)
     {
         var functions = await bench.WithClientAsync(c => c.ListFunctionsAsync(false, Ct));

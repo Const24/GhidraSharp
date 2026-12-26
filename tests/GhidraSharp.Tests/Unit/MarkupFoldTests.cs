@@ -638,6 +638,7 @@ public sealed class MarkupFoldTests : IDisposable
     [InlineData("save import replay save old", false)]
     [InlineData("save import old save writable_open", false)]
     [InlineData("save import old replay", true)]
+    [InlineData("save cut", false)]
     public async Task A_type_line_says_whether_the_program_holds_it_for_sure(string since, bool held)
     {
         const string LeftIt = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":[1]}""";
@@ -645,7 +646,7 @@ public sealed class MarkupFoldTests : IDisposable
         string[] journal = [SetType("20", "int", 4), SetTypeOver("20", "undefined", "data", "int", 1)];
 
         var fold = await FoldAsync(
-            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => LeftNone, "left" => LeftIt, "old" => Replayed(completed: true), _ => Mark(line) })]);
+            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => LeftNone, "left" => LeftIt, "old" => Replayed(completed: true), "cut" => Mark("replay"), _ => Mark(line) })]);
 
         Assert.Equal(held, Assert.Single(fold.Edits).HeldByProgram);
     }

@@ -829,7 +829,7 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal with no
   `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took is superseded,
   read from that line's `old` and `length`: the place stays empty, as it was live. There too the `replay` line names in `left` the
-  lines the program lacks; an empty `left` says that it lacks none.
+  lines the pass did not lay, refused or kept back for a conflict; an empty `left` says that it left none.
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.

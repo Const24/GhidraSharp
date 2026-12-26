@@ -209,7 +209,7 @@ internal sealed record FoldedType(
 internal sealed record RecordedScript(string? Timestamp, string? Source, string? Outcome);
 
 /// <summary>A journal folded into intent, with every line accounted for.</summary>
-/// <param name="Edits">One per place, in the order a replay writes them; where <paramref name="InJournalOrder"/>, one per set_type line.</param>
+/// <param name="Edits">One per place, where <paramref name="InJournalOrder"/> one per set_type line: the functions, then the types, names, comments and bookmarks. A replay writes them so, but for the functions a pass finds to go before another or behind a type (D285, D287).</param>
 /// <param name="Types">Every type definition, in the journal's order, the superseded ones too.</param>
 /// <param name="Scripts">Every script run, none of which a replay executes.</param>
 /// <param name="Entries">Lines read: the edits, the type definitions not superseded, the scripts, the lines in <paramref name="InOtherForm"/>, and the three counts below.</param>
@@ -668,7 +668,7 @@ internal static partial class MarkupFold
                 _held = [.. _held.Concat(_missing).Where(step => !step.Overtaken && !named.Contains(step.Line))];
                 foreach (var held in _held)
                 {
-                    held.InDoubt = !entry.Details!.ContainsKey("left");
+                    held.InDoubt = entry.Details?.ContainsKey("left") != true;
                     TakenWithout([.. left.Where(step => step.Line < held.Line)], held);
                 }
                 // A line whose data a later one's word had taken is not to come back, whatever becomes of the later.

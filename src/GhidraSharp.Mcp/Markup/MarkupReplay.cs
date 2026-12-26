@@ -189,8 +189,9 @@ internal sealed partial class MarkupReplay(
     private bool _endedAsItBegan;
     private int _writes;
     private int _typeWrites;
-    // What this play shows that those before it did not.
+    // What this play shows that those before it did not, for the play after it, where there is to be one.
     private readonly Shown _shows = new();
+    private bool ShowsMore => looksAhead && _shows.Any;
     // The functions this pass made with a stub it defined: the line of such a one finds it standing, and the pass made it (D279).
     private readonly HashSet<string> _madeWithAStub = new(StringComparer.Ordinal);
     // By its line, the ranges of the body of each function this pass made.
@@ -227,7 +228,7 @@ internal sealed partial class MarkupReplay(
                     Plays = play,
                 };
                 await replay.PlayAsync(caller).ConfigureAwait(false);
-                if (replay._shows.Any)
+                if (replay.ShowsMore)
                 {
                     known.Add(replay._shows);
                     continue;
@@ -289,7 +290,7 @@ internal sealed partial class MarkupReplay(
             caller.ThrowIfCancellationRequested();
             await PlaceAsync(function).ConfigureAwait(false);
         }
-        if (_shows.Any)
+        if (ShowsMore)
         {
             return;
         }
@@ -303,7 +304,7 @@ internal sealed partial class MarkupReplay(
             {
                 typesReplayed = true;
                 await EndTypesAsync().ConfigureAwait(false);
-                if (_shows.Any)
+                if (ShowsMore)
                 {
                     return;
                 }
@@ -620,7 +621,7 @@ internal sealed partial class MarkupReplay(
             NoteWrite();
             throw;
         }
-        if (looksAhead && await StepInTheWayAsync(edit, place, outcome).ConfigureAwait(false) is { } step)
+        if (await StepInTheWayAsync(edit, place, outcome).ConfigureAwait(false) is { } step)
         {
             _shows.Behind[edit.Line] = step;
         }
@@ -630,7 +631,7 @@ internal sealed partial class MarkupReplay(
             _bodies[edit.Line] = [.. outcome.Body.Select(range => Extent.Of(range.Start, range.End))];
             _clearsAsked = false;
             _madeWithAStub.UnionWith(outcome.AlsoMade.Select(also => also.Entry));
-            if (looksAhead && await JumpsToOneMadeSinceAsync(edit, place, outcome.Name!).ConfigureAwait(false) is { } since)
+            if (await JumpsToOneMadeSinceAsync(edit, place, outcome.Name!).ConfigureAwait(false) is { } since)
             {
                 _shows.MadeBefore[edit.Line] = since.Line;
             }
@@ -742,7 +743,7 @@ internal sealed partial class MarkupReplay(
     // the data it takes, which the definition passed over (D287).
     private async Task NoteFunctionsMadeSinceAsync(FoldedEdit step, DataTypePreview taking)
     {
-        if (!looksAhead || !_functions.Any(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
+        if (!_functions.Any(function => IsAbove(step, function) && _bodies.ContainsKey(function.Line)))
         {
             return;
         }
@@ -825,7 +826,6 @@ internal sealed partial class MarkupReplay(
         var turnOfTaken = TakenTypeAt(taking.Replaced, edit.Address) is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
         {
-            _left.Add(edit.Line);
             Count(Existing, edit);
             return;
         }
@@ -1312,7 +1312,7 @@ internal sealed partial class MarkupReplay(
 
     private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null)
     {
-        // What the program lacks when the pass ends, which its line names (D276, D286).
+        // What the pass did not lay, which its line names (D276, D286).
         if (edit.Kind == MarkupEntry.SetTypeKind && (bucket is Failed or Unmapped || (bucket == Conflict && !keepJournal)))
         {
             _left.Add(edit.Line);
