@@ -658,7 +658,8 @@ A few are worth knowing about before you need them:
   left there stays in the program. So does the code decoded before a `not_a_function` refusal: it counts as an unsaved change,
   and no journal line holds it, so `replay_markup` does not put it back (D119). A jump is followed where a call is not:
   a jump into code no function holds takes that code into the body, so a routine the new function ends by jumping to, a
-  tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts.
+  tail call, is absorbed. `body` then has more than one range, and `notice` names where each further range starts. The journal's
+  line holds `body` too, up to 64 ranges of it (D288).
   `define_function` at such a start takes the routine out again, with `carved_from` naming the function that held it;
   defining the target first keeps it out, and `analyze` splits it off too (D182).
   - **Code that only jumps away can be a stub.** Where Ghidra takes it for one, it makes a thunk of it, the stub alone, and a
@@ -680,8 +681,8 @@ A few are worth knowing about before you need them:
   stub}`, with `also_made_total` when it lists fewer than there are, so what the call made is `created` and those (D279). A
   slot that holds 0
   is `null_pointer`, one outside initialized memory `no_bytes`, and a pointer whose low bit is set leads to Thumb code on
-  ARM. Each function made is a `define_function` line in the journal, so `replay_markup` puts it back without reading the
-  table again. Call `analyze` afterwards for what the new functions call.
+  ARM. Each function made is a `define_function` line in the journal, with the table in `pointer_table` (D288), so `replay_markup`
+  puts it back without reading the table again. Call `analyze` afterwards for what the new functions call.
 - **`define_struct`** — makes a struct in the program's data types, which `set_type` then names: `set_type` takes a type by
   name and refuses a struct written out in its place, so a table of records could be typed only field by field. State the
   struct by `name` and `fields`, each `{offset, type, name}` with the type spelled as `set_type` spells one, or by
@@ -829,7 +830,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal with no
   `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took is superseded,
   read from that line's `old` and `length`: the place stays empty, as it was live. There too the `replay` line names in `left` the
-  lines the pass did not lay, refused or kept back for a conflict; an empty `left` says that it left none.
+  lines the pass did not lay, refused or kept back for a conflict; an empty `left` says that it left none. In either journal it
+  names the `define_function` lines whose function the pass did not make (D288).
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.

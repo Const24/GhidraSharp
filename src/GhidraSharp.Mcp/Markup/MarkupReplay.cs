@@ -443,7 +443,7 @@ internal sealed partial class MarkupReplay(
     /// <summary>
     /// The type lines and set_type lines the pass did not lay, by their place in the journal counted from 0: those it left for data
     /// that is another line's word, those a refusal or a conflict kept for the program kept back, and those whose data is gone with
-    /// no line that stays to say so. The program lacks each.
+    /// no line that stays to say so; and the define_function lines whose function it did not make (D288). The program lacks each.
     /// </summary>
     public IReadOnlyCollection<int> Left => _left;
 
@@ -544,6 +544,11 @@ internal sealed partial class MarkupReplay(
 
     private async Task PlaceAsync(FoldedEdit edit)
     {
+        if (edit.Kind == MarkupEntry.DefineFunctionKind)
+        {
+            // Until a function is seen to stand there, whatever ends the line's turn.
+            _left.Add(edit.Line);
+        }
         if (UnderOtherBase(edit) is { } now)
         {
             Count(Failed, edit, new ReplayRow { Kind = edit.Kind, Outcome = Failed, Address = edit.Address, Reason = ReplayReason.OtherBase, Current = now, Wanted = edit.ImportBase });
@@ -599,6 +604,7 @@ internal sealed partial class MarkupReplay(
         var symbols = await _client.GetSymbolsAtAsync(place, ct).ConfigureAwait(false);
         if (symbols.Any(symbol => symbol.SymbolType == "Function"))
         {
+            _left.Remove(edit.Line);
             // The function stands, but a name its line gave it may not.
             if (edit.Wanted is null)
             {
@@ -627,6 +633,7 @@ internal sealed partial class MarkupReplay(
         }
         if (outcome.Refusal is null)
         {
+            _left.Remove(edit.Line);
             NoteWrite();
             _bodies[edit.Line] = [.. outcome.Body.Select(range => Extent.Of(range.Start, range.End))];
             _clearsAsked = false;

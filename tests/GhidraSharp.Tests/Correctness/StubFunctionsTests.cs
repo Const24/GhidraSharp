@@ -319,6 +319,31 @@ public sealed class StubFunctionsTests : IEngineGated
         Assert.Equal(["2088 -> "], await NamedAsync(outside));
     }
 
+    // Each line has the body its function had when its call ended, a function a stub brought among them, and the lines of a table's call
+    // the table; what a later line carved out of a body is in that body as its own line tells it (D288).
+    [Theory]
+    [InlineData("2050 2100 2120", new[] { "2050 [2050-2053]", "2040 [2040-2045]", "2100 [2100-2105 2120-2125]", "2120 [2120-2125]" })]
+    [InlineData("table 2180", new[] { "2080 [2080-2085] of 20e0,3", "2040 [2040-2045] of 20e0,3", "2180 [2180-2185]" })]
+    [InlineData("chain", new[] { "23a0 [23a0-23a3] of 23b0,3", "2060 [2060-2065] of 23b0,3", "2040 [2040-2045] of 23b0,3" })]
+    public async Task Each_functions_line_holds_its_body_and_a_tables_line_the_table(string calls, string[] lines)
+    {
+        await using var bench = await OpenAsync(StubsThroughAConstant());
+        if (calls == "chain")
+        {
+            await AnnotationTools.DefinePointedFunctions(bench.Sessions, bench.Journal, bench.ProgramId, "0x23b0", 3, Ct);
+        }
+        else
+        {
+            await DefineEachAsync(bench, calls);
+        }
+
+        var history = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, bench.ProgramId, kinds: ["define_function"], ct: Ct);
+
+        Assert.Equal(lines, history.Items.Select(line =>
+            $"{line.Address} [{string.Join(' ', line.Details!["body"].EnumerateArray().Select(range => $"{range.GetProperty("start").GetString()}-{range.GetProperty("end").GetString()}"))}]"
+            + (line.Details.TryGetValue("pointer_table", out var table) ? $" of {table.GetProperty("address").GetString()},{table.GetProperty("count").GetInt32()}" : "")));
+    }
+
     // Defined before anything was decoded where its constant leads, it is an ordinary function with the name the caller gave. Its
     // target lies higher and was made first, so it came back a stub, which Ghidra makes without the name, and both lines were
     // counted applied (D285). Two of one target are found by one play, and one is made again before a target that a stub above

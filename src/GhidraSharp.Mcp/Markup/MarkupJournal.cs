@@ -123,6 +123,8 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     private const string SourceRevisionField = "source_revision";
     private const string ScriptsFolder = "scripts";
     private const int AppendOpenAttempts = 100;
+    // A function of more has none of them on its line: one of hundreds of blocks would leave the line past reading (D288).
+    private const int MostBodyRanges = 64;
     private static readonly TimeSpan AppendOpenRetryDelay = TimeSpan.FromMilliseconds(50);
 
     // Relaxed because this file is read by greps and parsers and is never embedded in a page: the
@@ -249,9 +251,12 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// the line holds the entry, which is even, so a replay needs it to make the same function.
     /// <paramref name="madeWithStub"/> is the stub Ghidra made this function with, where nobody asked for it by its address, and
     /// <paramref name="stubOf"/> the entry of the function this one jumps to, where it is a stub itself.
+    /// <paramref name="pointerTable"/> is the table whose call made it, where one did, and <paramref name="body"/> the ranges it had
+    /// when the call ended (D288).
     /// </summary>
     public Task AppendDefineFunctionAsync(
-        string key, string address, string? old, string @new, bool instructionSetBit = false, string? madeWithStub = null, string? stubOf = null)
+        string key, string address, string? old, string @new, bool instructionSetBit = false, string? madeWithStub = null, string? stubOf = null,
+        (string Address, int Count)? pointerTable = null, IReadOnlyList<AddressRange>? body = null)
     {
         var line = new JsonObject
         {
@@ -275,6 +280,15 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
         if (stubOf is not null)
         {
             line["stub_of"] = AddressForm.Normalize(stubOf);
+        }
+        if (pointerTable is { } table)
+        {
+            line["pointer_table"] = new JsonObject { ["address"] = AddressForm.Normalize(table.Address), ["count"] = table.Count };
+        }
+        if (body is { Count: > 0 and <= MostBodyRanges })
+        {
+            line["body"] = new JsonArray([.. body.Select(range =>
+                new JsonObject { ["start"] = AddressForm.Normalize(range.Start), ["end"] = AddressForm.Normalize(range.End) })]);
         }
         return AppendLineAsync(key, line);
     }

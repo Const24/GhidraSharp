@@ -434,7 +434,9 @@ Nothing of yours moves or is rewritten, and old lines stay readable. ([D40](docs
   ([D164](docs/mcp/decisions.md))
 - **New kinds:** `set_type`, `define_function` and `define_struct` edits, `script_result`, `import`, `writable_open`,
   `save_attempt`, `save`, `jvm_death`, `quarantine` and `replay`, and an `actor` of `replay`.
-  [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries
+  [`docs/mcp/architecture.md`](docs/mcp/architecture.md) lists each kind's fields. A `define_function` line carries `body`, the
+  ranges the function had when it was made, unless they are more than 64, `pointer_table`, the `address` and `count` of the table,
+  when a `define_pointed_functions` call made it,
   `instruction_set_bit` when the address's low bit named the instruction set, `made_with_stub`, a stub's address, when
   Ghidra made the function with that stub, and `stub_of` when the function is a stub, the entry of the function it jumps to,
   which `replay_markup` makes before it; an `import` line's `placement` carries
@@ -742,7 +744,8 @@ below says what an older server answers, it is one that reports this client's wi
   line. Of those, a line no save reached comes after the lines later sessions took without it, so the data those laid stays; a
   line that would take data the pass leaves standing, and that its own line does not name, is left, and counted `existing`
   though the program lacks its value; and the `replay` line in the journal names in `left` each of them the program lacks when
-  the pass ends, one refused or in conflict too. It replays only lines in this version's own form, the form its tools write. A
+  the pass ends, one refused or in conflict too, and each `define_function` line whose function the pass did not make. It replays
+  only lines in this version's own form, the form its tools write. A
   line 0.7.0 wrote, with no `v`, is never applied: a row of outcome `other_form` with reason `format_1` names it by its kind,
   its address and `line`, its offset in `markup_history`, and the report counts it by kind, so a journal 0.7.0 wrote changes
   nothing in the program, dry or wet. A line of another `v`, of a kind no tool of this version writes, or an edit without a
@@ -761,7 +764,7 @@ below says what an older server answers, it is one that reports this client's wi
   and `engine_refused` where the engine refused a type it has. A call the engine refuses on a line of any kind makes that line a
   `failed` row of reason `engine_refused`, and the pass goes on, where a refused write of a function, a comment or a bookmark,
   or a refused read of what stands at a place, ended the whole pass.
-  ([D84, D86, D87, D119, D120, D214, D219, D275, D276, D277, D281, D282](docs/mcp/decisions.md))
+  ([D84, D86, D87, D119, D120, D214, D219, D275, D276, D277, D281, D282, D288](docs/mcp/decisions.md))
 - **`open_program` takes `memoryPlan`, `analyzerOptions` and `seedFile`,** and reads `<sha>.seeds.tsv` beside the journal. All
   three are part of the import's identity. A store wiped with nothing stated re-imports under the placement on the journal's last
   import line, and says `placement_from_journal`. ([D85, D86](docs/mcp/decisions.md))

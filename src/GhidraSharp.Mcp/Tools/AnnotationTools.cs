@@ -102,10 +102,8 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var outcome = await s.Client.DefineFunctionAsync(address, name, turn.Closing).ConfigureAwait(false);
-        var stubs = outcome.Refusal is null
-            ? await StubTargetsAsync(s.Client, [(outcome.Entry!, outcome.Name!), .. outcome.AlsoMade.Select(also => (also.Entry, also.Name))], turn.Closing).ConfigureAwait(false)
-            : [];
-        return await AnswerDefineFunctionAsync(s, journal, outcome, stubs, name, turn.Closing).ConfigureAwait(false);
+        var details = outcome.Refusal is null ? await ReadDetailsAsync(s.Client, outcome, turn.Closing).ConfigureAwait(false) : LineDetails.None;
+        return await AnswerDefineFunctionAsync(s, journal, outcome, details, name, turn.Closing).ConfigureAwait(false);
     }
 
     /// <summary>The most rows a list of one reply has; the counts are of every pointer.</summary>
@@ -144,14 +142,18 @@ public sealed partial class AnnotationTools
         RequireWritable(s);
         using var turn = await lease.TakeWriteTurnAsync(ct).ConfigureAwait(false);
         var made = await s.Client.DefinePointedFunctionsAsync(address, count, turn.Closing).ConfigureAwait(false);
-        var functions = made.Pointers.Where(row => row.Outcome == "created")
-            .SelectMany(row => row.AlsoMade.Select(also => (also.Entry, also.Name)).Prepend((row.Target!, row.Name!)));
-        var stubs = await StubTargetsAsync(s.Client, functions, turn.Closing).ConfigureAwait(false);
-        return await AnswerPointedFunctionsAsync(s, journal, made, stubs).ConfigureAwait(false);
+        List<(string, string)> functions = [.. made.Pointers.Where(row => row.Outcome == "created")
+            .SelectMany(row => row.AlsoMade.Select(also => (also.Entry, also.Name)).Prepend((row.Target!, row.Name!)))];
+        var details = functions.Count == 0
+            ? LineDetails.None
+            : new LineDetails(
+                await StubTargetsAsync(s.Client, functions, turn.Closing).ConfigureAwait(false),
+                await BodiesAsync(s.Client, turn.Closing).ConfigureAwait(false),
+                (made.Pointers[0].Address, count));
+        return await AnswerPointedFunctionsAsync(s, journal, made, details).ConfigureAwait(false);
     }
 
-    internal static async Task<object> AnswerPointedFunctionsAsync(
-        ProgramSession s, MarkupJournal journal, PointedFunctions made, IReadOnlyDictionary<string, string> stubs)
+    internal static async Task<object> AnswerPointedFunctionsAsync(ProgramSession s, MarkupJournal journal, PointedFunctions made, LineDetails details)
     {
         if (made.Changed)
         {
@@ -163,7 +165,7 @@ public sealed partial class AnnotationTools
         string? refusal = null;
         foreach (var row in made.Pointers.Where(row => row.Outcome == "created"))
         {
-            foreach (var (entry, append) in LinesOf(s, journal, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit, row.AlsoMade, stubs))
+            foreach (var (entry, append) in LinesOf(s, journal, row.Target!, row.CarvedFrom, row.Name!, row.InstructionSetBit, row.AlsoMade, details))
             {
                 try
                 {
@@ -274,7 +276,7 @@ public sealed partial class AnnotationTools
     internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
 
     internal static async Task<object> AnswerDefineFunctionAsync(
-        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, IReadOnlyDictionary<string, string> stubs, string? given, CancellationToken ct)
+        ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, LineDetails details, string? given, CancellationToken ct)
     {
         string? notice = null;
         var name = outcome.Name;
@@ -283,7 +285,7 @@ public sealed partial class AnnotationTools
             s.NoteEdit();
             notice = AbsorbedByJump(outcome);
             foreach (var (entry, append) in LinesOf(
-                s, journal, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit, outcome.AlsoMade, stubs))
+                s, journal, outcome.Entry!, outcome.CarvedFrom, outcome.Name!, outcome.InstructionSetBit, outcome.AlsoMade, details))
             {
                 var line = entry == outcome.Entry ? "its line" : $"the line of the function at {entry}";
                 notice = Joined(notice, await RecordAsync(append, EditUnrecorded, line).ConfigureAwait(false));
@@ -291,7 +293,7 @@ public sealed partial class AnnotationTools
             // Ghidra makes a stub without the name it is given, and takes one once the stub stands (D280). One a label on the stub
             // had already is sent too, as no other line says that a caller gave it (D284).
             if (given?.Trim() is { Length: > 0 } wanted
-                && (wanted != name || (stubs.ContainsKey(outcome.Entry!) && await HasItsOwnNameAsync(s.Client, outcome.Entry!, ct).ConfigureAwait(false))))
+                && (wanted != name || (details.StubTargets.ContainsKey(outcome.Entry!) && await HasItsOwnNameAsync(s.Client, outcome.Entry!, ct).ConfigureAwait(false))))
             {
                 (name, var unnamed) = await RenameMadeAsync(s, journal, outcome, wanted, ct).ConfigureAwait(false);
                 notice = Joined(notice, unnamed);
@@ -343,20 +345,44 @@ public sealed partial class AnnotationTools
             () => journal.AppendRenameAsync(s.StoreKey, made.Entry!, replaced, wanted), EditUnrecorded, "its rename line").ConfigureAwait(false));
     }
 
+    /// <summary>What the lines of the functions a call made say that its reply does not, by the entry of each (D283, D288).</summary>
+    /// <param name="StubTargets">The entry of what each stub jumps to, one link on.</param>
+    /// <param name="Bodies">The ranges of each body.</param>
+    /// <param name="PointerTable">Where the table the call read starts, and how many pointers it was told to read; null for a call that read none.</param>
+    internal sealed record LineDetails(
+        IReadOnlyDictionary<string, string> StubTargets,
+        IReadOnlyDictionary<string, IReadOnlyList<AddressRange>> Bodies,
+        (string Address, int Count)? PointerTable = null)
+    {
+        public static LineDetails None { get; } = new(new Dictionary<string, string>(), new Dictionary<string, IReadOnlyList<AddressRange>>());
+    }
+
+    private static async Task<LineDetails> ReadDetailsAsync(GhidraClient client, DefineFunctionOutcome made, CancellationToken ct)
+    {
+        // The reply has the body of the function asked for, and of what Ghidra made with it the entry and the name alone.
+        var bodies = made.AlsoMade.Count == 0 ? [] : await BodiesAsync(client, ct).ConfigureAwait(false);
+        bodies[made.Entry!] = made.Body;
+        return new LineDetails(
+            await StubTargetsAsync(client, [(made.Entry!, made.Name!), .. made.AlsoMade.Select(also => (also.Entry, also.Name))], ct).ConfigureAwait(false), bodies);
+    }
+
     // One line for the function asked for and one for each Ghidra made with it, which names the stub it came with (D279). A stub's
     // line names what it jumps to, but an import, which no line makes (D283).
     private static IEnumerable<(string Entry, Func<Task> Append)> LinesOf(
         ProgramSession s, MarkupJournal journal, string entry, string? carvedFrom, string name, bool instructionSetBit,
-        IReadOnlyList<MadeFunction> alsoMade, IReadOnlyDictionary<string, string> stubs)
+        IReadOnlyList<MadeFunction> alsoMade, LineDetails details)
     {
-        yield return (entry, () => journal.AppendDefineFunctionAsync(s.StoreKey, entry, carvedFrom, name, instructionSetBit, stubOf: StubOf(entry)));
+        yield return (entry, () => AppendAsync(entry, carvedFrom, name, instructionSetBit, madeWithStub: null));
         foreach (var also in alsoMade)
         {
-            yield return (also.Entry, () => journal.AppendDefineFunctionAsync(
-                s.StoreKey, also.Entry, null, also.Name, also.InstructionSetBit, madeWithStub: entry, stubOf: StubOf(also.Entry)));
+            yield return (also.Entry, () => AppendAsync(also.Entry, null, also.Name, also.InstructionSetBit, madeWithStub: entry));
         }
 
-        string? StubOf(string made) => stubs.GetValueOrDefault(made) is { } target && !target.StartsWith("EXTERNAL:", StringComparison.Ordinal) ? target : null;
+        Task AppendAsync(string made, string? old, string called, bool bit, string? madeWithStub) => journal.AppendDefineFunctionAsync(
+            s.StoreKey, made, old, called, bit, madeWithStub, StubOf(made), details.PointerTable, details.Bodies.GetValueOrDefault(made));
+
+        string? StubOf(string made) =>
+            details.StubTargets.GetValueOrDefault(made) is { } target && !target.StartsWith("EXTERNAL:", StringComparison.Ordinal) ? target : null;
     }
 
     // What each function a call made jumps to, one link on, where it is a stub: the engine is asked once the call has made it. Not
@@ -384,6 +410,19 @@ public sealed partial class AnnotationTools
             }
         }
         return targets;
+    }
+
+    // The body of each function of the program, by its entry, once the call has made its own. As above, a refused read costs the field.
+    private static async Task<Dictionary<string, IReadOnlyList<AddressRange>>> BodiesAsync(GhidraClient client, CancellationToken ct)
+    {
+        try
+        {
+            return (await client.ListFunctionsAsync(ct: ct).ConfigureAwait(false)).ToDictionary(function => function.EntryPoint, function => function.Body, StringComparer.Ordinal);
+        }
+        catch (Exception e) when (e is GhidraException or OperationCanceledException)
+        {
+            return [];
+        }
     }
 
     // Ghidra follows a jump into code no function holds and stops at a call, so a body in more than one range is the usual

@@ -171,6 +171,26 @@ public sealed class MarkupJournalTests : IDisposable
         Assert.Equal("2040", lines[2].GetProperty("stub_of").GetString());
     }
 
+    // The table is on each line its call wrote, that of a function a slot's stub brought among them, and on no other; the body on every
+    // line, but past the bound, where the line has no word of it.
+    [Fact]
+    public async Task A_functions_line_holds_the_table_whose_call_made_it_and_the_ranges_of_its_body_up_to_a_bound()
+    {
+        static AddressRange Range(int at) => new() { Start = $"{at:x8}", End = $"{at + 1:x8}" };
+        using var journal = NewJournal();
+        await journal.AppendDefineFunctionAsync(Sha, "00002080", null, "FUN_00002080", pointerTable: ("0x000020E0", 3), body: [Range(0x2080), Range(0x20C0)]);
+        await journal.AppendDefineFunctionAsync(Sha, "00002040", null, "FUN_00002040", body: [.. Enumerable.Range(0, 64).Select(i => Range(0x2040 + (4 * i)))]);
+        await journal.AppendDefineFunctionAsync(Sha, "00002050", null, "FUN_00002050", body: [.. Enumerable.Range(0, 65).Select(i => Range(0x2050 + (4 * i)))]);
+
+        var lines = File.ReadAllLines(FlatFile, new UTF8Encoding(false)).Select(line => JsonElement.Parse(line)).ToList();
+        AssertFields(lines[0], "v", "ts", "kind", "actor", "address", "old", "new", "pointer_table", "body");
+        Assert.Equal("""{"address":"20e0","count":3}""", lines[0].GetProperty("pointer_table").GetRawText());
+        Assert.Equal("""[{"start":"2080","end":"2081"},{"start":"20c0","end":"20c1"}]""", lines[0].GetProperty("body").GetRawText());
+        AssertFields(lines[1], "v", "ts", "kind", "actor", "address", "old", "new", "body");
+        Assert.Equal(64, lines[1].GetProperty("body").GetArrayLength());
+        AssertFields(lines[2], "v", "ts", "kind", "actor", "address", "old", "new");
+    }
+
     [Fact]
     public async Task A_save_marks_the_boundary_of_what_reached_the_project()
     {

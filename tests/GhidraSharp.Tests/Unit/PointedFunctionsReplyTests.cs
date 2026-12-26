@@ -55,7 +55,7 @@ public sealed class PointedFunctionsReplyTests
         {
             using var journal = new MarkupJournal(root);
             return await AnnotationTools.AnswerPointedFunctionsAsync(
-                Session(), journal, new PointedFunctions { Pointers = pointers }, new Dictionary<string, string>());
+                Session(), journal, new PointedFunctions { Pointers = pointers }, AnnotationTools.LineDetails.None);
         }
         finally
         {

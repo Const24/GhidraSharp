@@ -180,6 +180,24 @@ public sealed class SessionReplayTests : IEngineGated
         Assert.Equal(byAnEarlierCandidate ? ["none", "[]"] : ["[3]", "[]"], await LeftAsync(bench));
     }
 
+    // A function the pass did not make is on its line; one that stands is not, whatever became of its name (D288).
+    [Fact]
+    public async Task A_function_a_pass_did_not_make_is_named_on_its_line()
+    {
+        await using var bench = Routines();
+        await TakeAsync(bench, "M:2080 M:2060=own M:2100 SAVE IMPORT");
+        await bench.WithClientAsync(client => client.ApplyDataTypeAsync("0x2080", "int", Ct));
+        await bench.WithClientAsync(client => client.DefineFunctionAsync("0x2060", "other", Ct));
+
+        var kept = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, false, "keep_program", ct: Ct);
+
+        Assert.Equal(
+            "applied define_function 1; conflict define_function 1; failed define_function 1; "
+            + "row failed define_function at 2080: defined_data; row conflict define_function at 2060: value_differs",
+            ToolReply.Replayed(kept));
+        Assert.Equal(["[2]"], await LeftAsync(bench));
+    }
+
     // Read behind a line that does not say what its pass left, a program that holds its lines is found to hold them, and nothing is written.
     [Theory]
     [InlineData("T:20e0=short T:2080=int C:2080 M:2080 D:2050 CI:2050 SAVE", "existing define_function 1, set_type 3")]

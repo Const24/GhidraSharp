@@ -172,6 +172,22 @@ public sealed class StandInEngineTests
         Assert.Equal(("define_function", "1000", "thunk_FUN_00001002", null), (line.Kind, line.Address, line.New, line.Detail("stub_of")));
     }
 
+    // The reply has the body of the function asked for alone; of the other the engine is asked, and a refusal costs that line the field.
+    [Fact]
+    public async Task A_function_whose_body_the_engine_does_not_say_has_its_line_without_it()
+    {
+        await using var bench = await Bench.StartAsync(new NamesItsOwnStubs { BringsTheTarget = true });
+        var opened = await ProgramTools.OpenProgram(bench.Sessions, bench.Journal, bench.Image, writable: true, ct: Ct);
+
+        var reply = await AnnotationTools.DefineFunction(bench.Sessions, bench.Journal, (string)ToolReply.Field(opened, "program_id")!, "0x1000", ct: Ct);
+
+        Assert.Equal((true, null), (ToolReply.Field(reply, "defined"), ToolReply.Field(reply, "notice")));
+        var lines = (await bench.Journal.ReadAsync((string)ToolReply.Field(opened, "sha")!, Ct)).Where(line => line.IsEdit);
+        Assert.Equal(
+            ["1000 with : [{\"start\":\"1000\",\"end\":\"1001\"}]", "1002 with 1000: "],
+            lines.Select(line => $"{line.Address} with {line.Detail("made_with_stub")}: {(line.Details!.TryGetValue("body", out var body) ? body.GetRawText() : "")}"));
+    }
+
     // The name stands then, as the reply gives it, and what is missing is the line that says who gave it.
     [Fact]
     public async Task A_journal_that_refuses_the_line_of_a_stubs_name_has_the_notice_say_which_line_it_is()
@@ -389,20 +405,38 @@ public sealed class StandInEngineTests
         }
     }
 
-    /// <summary>The same engine, but every function is made, a stub under the name Ghidra computes, and a rename is refused where it is told to.</summary>
+    /// <summary>
+    /// The same engine, but every function is made, a stub under the name Ghidra computes, and a rename is refused where it is told to.
+    /// Told to bring the stub's target too, it refuses to list the functions from then on.
+    /// </summary>
     private sealed class NamesItsOwnStubs : StandInEngine
     {
+        private bool _made;
+
         public string RenameRefusal { get; init; } = "";
 
-        public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context) =>
-            Task.FromResult(new DefineFunctionReply
+        public bool BringsTheTarget { get; init; }
+
+        public override Task<DefineFunctionReply> DefineFunction(DefineFunctionRequest request, ServerCallContext context)
+        {
+            _made = true;
+            var reply = new DefineFunctionReply
             {
                 Success = true,
                 Entry = "00001000",
                 Name = "thunk_FUN_00001002",
                 Body = { new Protocol.AddressRange { Start = "00001000", End = "00001001" } },
                 InstructionCount = 1,
-            });
+            };
+            if (BringsTheTarget)
+            {
+                reply.AlsoMade.Add(new Protocol.MadeFunction { Entry = "00001002", Name = "FUN_00001002" });
+            }
+            return Task.FromResult(reply);
+        }
+
+        public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+            _made ? Task.FromResult(new ListFunctionsReply { Success = false, Error = "that read is refused here" }) : base.ListFunctions(request, context);
 
         public override Task<FunctionDetailReply> GetFunction(FunctionRequest request, ServerCallContext context) =>
             Task.FromResult(new FunctionDetailReply { Success = false, Error = "that read is refused here" });

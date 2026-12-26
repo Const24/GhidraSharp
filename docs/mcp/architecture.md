@@ -130,7 +130,7 @@ commit the server that wrote it was built from (D164):
 | `comment`         | `address`, `slot`, `old`, `new`, and from a transfer `from_program`, `from_address`             |
 | `bookmark`        | `address`, `type`, `category`, `old`, `new`                                                     |
 | `set_type`        | `address`, `resolved`, `displaced`, `old`, `new`, `length` (the bytes of the data laid)         |
-| `define_function` | `address`, `old` (a function carved), `new`, `instruction_set_bit`, `made_with_stub`, `stub_of` |
+| `define_function` | `address`, `old` (a function carved), `new`, `body`, and the four fields below                  |
 | `define_struct`   | `name`, `fields` and `size`, or `source`; `types`, `old` (a replaced layout), `new`             |
 | `analyze`         | `start`, `end`, `analyzers`, `elapsed_ms`, and the four counts below                            |
 | `run_script`      | `source`, `scriptPath`, `args`                                                                  |
@@ -163,12 +163,15 @@ What the lines say beyond their fields:
 - `replay`: a `replay_markup` that was no dry run. `left` is the `define_struct` and `set_type` lines the program lacks when
   the pass ends, counted from 0 as `markup_history` read unfiltered counts them, whatever kept them back (D276); in a
   journal with no type line, the `set_type` lines refused or kept back for a conflict. A line whose pass left none has an
-  empty `left`; one with none, as an earlier candidate wrote it, does not say what its pass left (D286).
-- `define_function`: `old` is the function it took its body from. The other three stand only on a line they say something of.
+  empty `left`; one with none, as an earlier candidate wrote it, does not say what its pass left (D286). With them are the
+  `define_function` lines whose function the pass did not make (D288).
+- `define_function`: `old` is the function it took its body from, and `body` the ranges it had when the call ended, each a `start`
+  and an `end`; a function of more than 64 has none on its line (D288). The four others stand only on a line they say something of.
   `instruction_set_bit`: its code stands under the instruction set an address's low bit names. `made_with_stub` is on the line of
   a function nobody asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what
   the stub jumps to (D279). `stub_of` is on a stub's own line: the entry of the function it jumps to, one link on, whoever made
-  that; a stub of an import has none (D283).
+  that; a stub of an import has none (D283). `pointer_table` is on each line a `define_pointed_functions` call wrote: the table's
+  `address` and the `count` of pointers it was told to read, as the lines are of one call and stand in the table's order (D288).
 - `from_program` and `from_address` on a `rename` or `comment`: `transfer_markup` wrote it, from that address of the program
   with that store key (D149). A comment's `new` is the source's text with its cited addresses placed in the target (D194).
 - `analyze`: a run of analysis. `start` and `end` are null for the whole program, `analyzers` is what it was told, and

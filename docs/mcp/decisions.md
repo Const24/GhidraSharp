@@ -8253,7 +8253,7 @@ made ahead of it.
 
 ## D288 — a function's line holds its body and the table that named it, and a pass names the functions it did not make
 
-**Proposed (amends D210's bullet "Journaled as `define_function` lines", and what `left` names in D276's bullet on the `replay`
+**Accepted (amends D210's bullet "Journaled as `define_function` lines", and what `left` names in D276's bullet on the `replay`
 line and in D286's on where the journal's account is not taken).** What a line does not hold no later version can read from it. Three
 things a replay has to know of a function stand on no line, and a journal written without them stays without them.
 
@@ -8278,3 +8278,10 @@ things a replay has to know of a function stand on no line, and a journal writte
   then have no word against it.
 - Rejected: what a call decoded outside the function's body. It has no bound, and the wire does not say it.
 - **Known limit: a line of an earlier candidate has none of the three,** and is replayed as a call of its own.
+- **What holds it:** `MarkupJournalTests` writes a function's line with a table and two ranges, with 64 ranges and with 65: red with
+  either field left out, and with no bound. `StubFunctionsTests` reads through `markup_history` the lines of functions defined by
+  calls of their own, of a stub that brings its target, of a table and of a table whose slot brings a chain: each has the body its
+  function had, and each of a table's the table, red with the body of the function asked for alone and with the table on the slots'
+  own lines alone. `StandInEngineTests` has the engine refuse to list the functions behind a call that made two: the lines are
+  written, the second without the field, red with the refusal let through. `SessionReplayTests` has a pass that makes one function,
+  is refused another and leaves a third its own name: `left` is the second alone, red with none named and with the third named too.
