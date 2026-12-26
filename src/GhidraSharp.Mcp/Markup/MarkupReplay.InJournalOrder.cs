@@ -439,8 +439,9 @@ internal sealed partial class MarkupReplay
                 return;
             }
             var inTheWay = meets.Where(item => IsAnotherLinesWord(item, step, turn)).ToList();
-            // Where its value stands, at the length what is in its way leaves it, laid again it would only be the longer.
-            if ((inTheWay.Count > 0 || taking is null) && !Clears(edit)
+            // Where its value stands, at the length what is in its way leaves it, laid again it would only be the longer. One the
+            // program lacked that stands all the same is lacked no more.
+            if ((inTheWay.Count > 0 || taking is null || edit.Overwritten) && !Clears(edit)
                 && (await DataAtAsync(place).ConfigureAwait(false))?.DataType == LeavesAtItsPlace(edit))
             {
                 _did.Add(edit);
@@ -449,11 +450,11 @@ internal sealed partial class MarkupReplay
             }
             var met = taking is null ? null : MetNotTheJournals(taking, edit);
             var takers = inTheWay.ConvertAll(item => TakersBehind(AddressForm.Normalize(item.Address)!, turn));
-            // The program lacks what this line laid since a pass that said so, and a later line had taken it: it is laid for that one
-            // to take again, or not at all.
-            if (edit.Overwritten && taking is not null && met is null)
+            // The program lacks what this line laid since a pass that said so, and a later line had taken it. It is no word on the place
+            // any more: a value no line explains stays, and else it is laid for that later one to take again, or not at all.
+            if (edit.Overwritten && taking is not null)
             {
-                takers.Add(TakersBehind(edit.Address, turn));
+                takers.Add(met is null ? TakersBehind(edit.Address, turn) : []);
             }
             if (takers.Count > 0)
             {

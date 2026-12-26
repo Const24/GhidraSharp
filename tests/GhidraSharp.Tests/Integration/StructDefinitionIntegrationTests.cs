@@ -639,13 +639,20 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
     [InlineData("R8 Q8 20aa=short 20a8=Two save T0 !struct~Ghost{int~g;}; 20a8=Ghost 20ac=int loss R12", "keep_journal", "20a0 Rec of 12, 20ac int of 4")]
     // And past the bytes its own line had, which grew since: nothing supersedes it.
     [InlineData("R4 save 20aa=short 20a8=Rec !struct~Ghost{int~g;}; 20a8=Ghost R12 20b0=int loss", "keep_journal", "20b0 int of 4")]
+    // A value no line explains stands in its bytes since the pass that named it: it is no word on them any more.
+    [InlineData("R4 save I4 !struct~Ghost{int~g;}; 20a4=Ghost loss !20a4=float kept", "keep_journal", "20a4 float of 4")]
+    [InlineData("R4 save I4 !struct~Ghost{int~g;}; 20a4=Ghost loss !20a4=float kept", "keep_program", "20a4 float of 4")]
+    [InlineData("R8 I8 save T0 !struct~Ghost{int~g;}; 20a0=Ghost loss R12 replay X8 !20a4=float", "keep_journal", "20a4 float of 4")]
+    [InlineData("R8 I8 save T0 !struct~Ghost{int~g;}; 20a0=Ghost loss R12 replay X8 !20a4=float", "keep_program", "20a4 float of 4")]
+    // Two lines kept back at one place: the later one alone speaks for it from then on, and its row alone tells the value.
+    [InlineData("R4 I8 S8 save !20a8=float", "keep_program", "20a8 float of 4", "short")]
     // Superseded before any pass: it came back at the first.
     [InlineData("R4 20aa=short 20a4=int[2] save import 20a4=int", "keep_journal", "20a4 int of 4")]
     // Beside them, journals that were quiet: nothing taken twice over, no line lost, and none taken since the import.
     [InlineData("R4 20a4=int[2] N0 S8 save import 20a0=int", "keep_journal", "20a0 int of 4, 20a8 short of 2")]
     [InlineData("R4 20aa=short 20a4=int[2] N0 S8", "keep_journal", "20a0 int[2] of 8, 20a8 short of 2")]
     [InlineData("R4 20aa=short 20a4=int[2] N0 S8 save import", "keep_journal", "20a0 int[2] of 8, 20a8 short of 2")]
-    public async Task What_the_journal_overwrote_comes_back_at_no_pass_whatever_became_of_the_line_that_took_it(string sequence, string onConflict, string stands)
+    public async Task What_the_journal_overwrote_comes_back_at_no_pass_whatever_became_of_the_line_that_took_it(string sequence, string onConflict, string stands, string? speaks = null)
     {
         await using var bench = Bench();
 
@@ -662,6 +669,10 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.True(!replayed.Broken().Any(), $"{string.Join("; ", replayed.Broken())}{Environment.NewLine}{replayed}");
         Assert.All(later, pass => Assert.Empty((IReadOnlyDictionary<string, int>)ToolReply.Field(pass, "applied")!));
         Assert.Equal(ToolReply.Replayed(later[0]), Assert.Single(later.Select(ToolReply.Replayed).Distinct()));
+        if (speaks is not null)
+        {
+            Assert.All(later, pass => Assert.Equal(speaks, ((ReplayRow)Assert.Single(ToolReply.Rows(ToolReply.Field(pass, "rows")!))).Wanted));
+        }
         Assert.All([later[1], later[3]], pass => Assert.StartsWith("Nothing was written: the pass ended with the program as it was.", (string)ToolReply.Field(pass, "note")!, StringComparison.Ordinal));
     }
 
@@ -728,6 +739,8 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
     [InlineData("R8 !struct~Ghost{int~g;}; 20c0=Ghost save import", "keep_journal", "20c0=Ghost")]
     [InlineData("R8 I8 save !20a8=short", "keep_program", "20a8=int")]
     [InlineData("R8 I8 save !20a8=short", "keep_journal", "")]
+    // The int came back by no line, so the program lacks the line that had taken it alone.
+    [InlineData("R4 save I4 !struct~Ghost{int~g;}; 20a4=Ghost loss !20a4=float kept !20a4=int save", "keep_journal", "20a4=int, 20a4=Ghost | 20a4=Ghost")]
     [InlineData("I8 R8 save !struct~Rec{float~a;};", "keep_program", "define_struct")]
     [InlineData("R8 save R12 loss Hold{0=Rec} loss", "keep_journal", "define_struct")]
     public async Task A_pass_names_each_type_line_and_set_type_line_it_did_not_lay(string sequence, string onConflict, string left)
@@ -737,10 +750,11 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         await LostLineReplay.TakeAsync(bench, sequence, onConflict: onConflict);
 
         var lines = await bench.Journal.ReadAsync(bench.Sha, Ct);
-        var pass = Assert.Single(lines, line => line.Kind == MarkupEntry.ReplayKind);
-        Assert.Equal(left, string.Join(", ", pass.DetailLines("left").Order().Select(line =>
-            lines[line].Address is { } at ? $"{at}={lines[line].New}" : lines[line].Kind)));
-        Assert.Equal(left.Length > 0, pass.Details!.ContainsKey("left"));
+        var passes = lines.Where(line => line.Kind == MarkupEntry.ReplayKind).ToList();
+        Assert.NotEmpty(passes);
+        Assert.Equal(left, string.Join(" | ", passes.Select(pass => string.Join(", ", pass.DetailLines("left").Order().Select(line =>
+            lines[line].Address is { } at ? $"{at}={lines[line].New}" : lines[line].Kind)))));
+        Assert.All(passes, pass => Assert.Equal(pass.DetailLines("left").Count > 0, pass.Details!.ContainsKey("left")));
     }
 
     // n lost structs, each laid on trust for the one behind it, which takes the short in its way, and the last left for a short
