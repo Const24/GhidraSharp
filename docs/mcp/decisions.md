@@ -7600,8 +7600,9 @@ What a replay does now:
   the pass took with no word of it in its own line; and each line whose data the word of such a one had taken in its turn, as
   nothing that stays says why that is gone. The fold keeps them in the second list, behind what is taken from then on. Named
   only where the rule left them, the others counted as held, broke the run of held lines at every pass, and had each line
-  behind them laid again. Where it names two lines and the later's word had taken the data of the earlier, that one is not
-  laid again, whatever becomes of the later: it keeps its turn and its row, and is left where it would be laid.
+  behind them laid again. One it names whose data a later line's word had taken does not come back, whatever becomes of the
+  later: it keeps its turn and its row, and is laid on trust alone, as told below, for a line behind it to take that data
+  again.
 - **The client keeps the journal's word and none of the engine's:** a line's place, its type's name, its `length` and what its
   `old` names. The lengths that data and types have, and what a type is made of, are answers of the engine at that moment. So is
   where a line's bytes end: `DescribeAddress` takes a length and answers `last_address`, in the call that already gives a line's

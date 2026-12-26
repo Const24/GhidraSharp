@@ -811,11 +811,11 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   `journal.superseded`, with each lost line whose data it had taken itself. A `set_type` line that would take data another line laid
   or made longer, which its own line does not name and which no line of the pass takes by its own word, is left: it is counted
   `existing` although the program lacks its value, since the data standing in its bytes is another line's word. Once that data is
-  gone, in this pass or since, the line is laid, but not one whose own data a later line had taken that the program lacks too. The
-  `replay` line in `markup_history` names in `left` the `define_struct` and `set_type` lines the program lacks when the pass ends:
-  those it left, those refused or kept back for a conflict, one whose data a line of the pass took without naming it, and those
-  whose data that one had taken before. None of them counts as held from then on (D276). A type line every type of which a later
-  line states again is counted under `journal.superseded`, and still makes a type the program lacks for the lines after it. A
+  gone, in this pass or since, the line is laid, but one whose own data a later line had taken only where that one takes it again.
+  The `replay` line in `markup_history` names in `left` the `define_struct` and `set_type` lines the program lacks when the pass
+  ends: those it left, those refused or kept back for a conflict, one whose data a line of the pass took without naming it, and
+  those whose data that one had taken before. None of them counts as held from then on (D276). A type line every type of which a
+  later line states again is counted under `journal.superseded`, and still makes a type the program lacks for the lines after it. A
   `set_type` line before every line that states its type waits for the first of them. The replay first finds the longest run of the
   lines the program held, from the first, whose outcome it holds still: each type as the run's last line for it states it, a line of
   C source laid out around a type a later line of the run states again, and each place as the run left it. Those lines are
