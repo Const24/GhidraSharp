@@ -8250,3 +8250,31 @@ made ahead of it.
   clause out, the last with the plays going on. `PointedFunctionsIntegrationTests` has one refused inside an instruction that a
   clear took, red with that refusal passed over. `MarkupFoldTests` holds what a function's line says of the types the program
   lacked.
+
+## D288 — a function's line holds its body and the table that named it, and a pass names the functions it did not make
+
+**Proposed (amends D210's bullet "Journaled as `define_function` lines", and what `left` names in D276's bullet on the `replay`
+line and in D286's on where the journal's account is not taken).** What a line does not hold no later version can read from it. Three
+things a replay has to know of a function stand on no line, and a journal written without them stays without them.
+
+- **Each line that a `define_pointed_functions` call wrote has `pointer_table`,** an object of `address`, where the table starts as
+  the program prints it, and `count`, the number of pointers the call was given. The call decodes what every slot leads to and only
+  then makes the functions, the highest first, and its lines stand in the table's order. So the lines are of one call and in neither
+  order: taken as calls of their own they decode one target after another, and a stub whose target a later slot leads to is made
+  with nothing decoded there, an ordinary function. With the table on its lines the call can be made again as it was. The line of a
+  function made with a slot's stub has it too.
+- **Each `define_function` line has `body`,** the ranges the function had when the call ended, in the form of the reply's, each a
+  `start` and an `end`. It is the one word a journal has on how far a function reached, so without it nothing can say that one came
+  back shorter or longer. The reply holds it for the function asked for alone; for a table's, and for what a stub brings, the tool
+  reads the program's functions once behind the call, in the same write turn. Where that read is refused the lines are written
+  without it, as they are without `stub_of` (D283).
+- **Past 64 ranges a line has no `body`.** A function made of hundreds of blocks has as many ranges, and the bound is each line's own.
+- **A `replay` line names in `left` each `define_function` line whose function the pass did not make:** one the engine refused, one
+  at no memory, one of another image base. A line whose function stands is not named, whatever became of its name.
+- **No replay reads any of the three yet.** They are written now so that the journals of 0.8.0 have them.
+- Rejected: a line of its own kind for a table's call. It is one more row in `markup_history` and one more kind in every count, for
+  what a field on the lines says as well; D210 rejected it.
+- Rejected: `body` on the line of the function asked for alone. A table's handler or a stub's target that comes back short would
+  then have no word against it.
+- Rejected: what a call decoded outside the function's body. It has no bound, and the wire does not say it.
+- **Known limit: a line of an earlier candidate has none of the three,** and is replayed as a call of its own.
