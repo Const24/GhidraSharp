@@ -1220,19 +1220,17 @@ public sealed class ReplayIntegrationTests : IEngineGated
         }
         var left = cut.Split(' ').Aggregate(Whole, (units, place) => units.Replace($"{place} instruction", $"{place} undefined", StringComparison.Ordinal));
         Assert.Equal(left, await RoutineAsync(bench));
+        // A project that lacks the clear: on one that holds it, code that came since stays whoever decoded it.
+        await bench.RebuildAsync();
+        await DecodeTheRoutineAsync(bench);
         if (control == "a computed call")
         {
-            // What analysis finds of the call, and the code it decodes there.
+            // What analysis finds of the call, in the code it decodes there.
             await bench.RunScriptDirectlyAsync("ReferToRoutine", """
+                disassemble(toAddr(0x2060));
                 currentProgram.getReferenceManager().addMemoryReference(
                     toAddr(0x2062), toAddr(0x2040), ghidra.program.model.symbol.RefType.COMPUTED_CALL, SourceType.ANALYSIS, 0);
-                disassemble(toAddr(0x2040));
                 """);
-        }
-        else
-        {
-            await bench.RebuildAsync();
-            await DecodeTheRoutineAsync(bench);
         }
         Assert.Equal(Whole, await RoutineAsync(bench));
 
@@ -1242,7 +1240,6 @@ public sealed class ReplayIntegrationTests : IEngineGated
         Assert.Equal(
             control switch
             {
-                "a computed call" => "applied set_type 1; existing define_function 1",
                 "the first and the third" => "applied define_function 1, set_type 1; existing set_type 1",
                 "the second after the caller" => "applied define_function 1, set_type 2; existing set_type 1",
                 _ => "applied define_function 1, set_type 1",
