@@ -20,11 +20,12 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="ClearedAt">On a set_type that is a step: the other places whose data its clear took, from the names its <c>old</c> gives with an address and every place of the journal its <c>length</c> covers, but those a line taken without this one typed since.</param>
 /// <param name="Repeated">On a set_type that is a step: it laid again the type its place held and took nothing else, so it changed nothing a replay writes.</param>
 /// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
-/// <param name="EarlierTookCode">On a set_type that is no step: an earlier line of its place, for which this one stands too, says so.</param>
+/// <param name="EarlierTookCode">On a set_type that is no step: an earlier line it stands for says so, of its own place or of another whose data a line of its place took.</param>
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
 /// <param name="Last">On a set_type: where the last of the bytes its data took lies, as the engine says; null where it was not asked or could not say.</param>
 /// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
 /// <param name="EarlierLast">On a set_type: <paramref name="Last"/> of the line of its place before it, whose bytes a clear opens.</param>
+/// <param name="HeldByProgram">On a set_type: the program holds the line by the journal's own account, which nothing leaves in doubt (D276, D286).</param>
 /// <param name="StubOf">On a define_function of a stub: the entry of the function it jumps to.</param>
 /// <param name="MadeWithStub">On a define_function: the stub Ghidra made the function with, where nobody asked for it by its address.</param>
 /// <param name="TakenWithout">On a define_function: the set_type lines the program lacked when the function was made, lost with their JVM or gone with a rebuilt project.</param>
@@ -50,6 +51,7 @@ internal sealed record FoldedEdit(
     string? Last = null,
     bool Overwritten = false,
     string? EarlierLast = null,
+    bool HeldByProgram = false,
     string? StubOf = null,
     string? MadeWithStub = null,
     bool ReadsAsAStub = false,
@@ -341,6 +343,7 @@ internal static partial class MarkupFold
                 // there. Kept, it would come back on a rebuild once a later line here replaces this type with one that does
                 // not reach that far, as a clear does (D186, D214). Where each line is a step, the step's own clear takes
                 // it again instead.
+                var tookWhatTookCode = false;
                 if (entry.Kind == MarkupEntry.SetTypeKind && !inJournalOrder)
                 {
                     var typed = places.Where(place => place.Key.Kind == MarkupEntry.SetTypeKind && place.Value is not null).Select(place => place.Key.Address);
@@ -351,6 +354,7 @@ internal static partial class MarkupFold
                         {
                             superseded++;
                             places[takenKey] = null;
+                            tookWhatTookCode |= there.TookCode || there.EarlierTookCode;
                         }
                     }
                 }
@@ -363,7 +367,7 @@ internal static partial class MarkupFold
                     InstructionSetBit: entry.Kind == MarkupEntry.DefineFunctionKind && entry.Flag("instruction_set_bit"),
                     Line: line,
                     TookCode: entry.Kind == MarkupEntry.SetTypeKind && entry.Detail("displaced") == "instruction",
-                    EarlierTookCode: !stepped && earlier is { TookCode: true } or { EarlierTookCode: true },
+                    EarlierTookCode: tookWhatTookCode || (!stepped && earlier is { TookCode: true } or { EarlierTookCode: true }),
                     Length: stepped ? entry.DetailCount("length") : 0,
                     Last: entry.Kind == MarkupEntry.SetTypeKind ? entry.LastAddress : null,
                     EarlierLast: earlier?.Last,
@@ -414,7 +418,8 @@ internal static partial class MarkupFold
         // OrderBy is stable, so within a pass the places keep the order their first lines came in. A set_type goes by its line,
         // which is the journal's order where each line is a step.
         var typedPlaces = steps.Select(step => step.Edit.Address).ToHashSet(StringComparer.Ordinal);
-        var last = places.Values.OfType<FoldedEdit>().ToList();
+        var heldForSure = order.HeldForSure;
+        var last = places.Values.OfType<FoldedEdit>().Select(edit => edit with { HeldByProgram = heldForSure.Contains(edit.Line) }).ToList();
         var others = last
             .Where(edit => edit.Kind != MarkupEntry.DefineFunctionKind && (!inJournalOrder || edit.Kind != MarkupEntry.SetTypeKind))
             .Concat(steps.Where(step => !order.At(step.Edit.Line).Overtaken).Select(step => step.Edit with
@@ -423,6 +428,7 @@ internal static partial class MarkupFold
                 ClearedAt = [.. ClearedBy(step.Edit.Address, step.Edit.Last, step.Old, typedPlaces).Where(place => !order.At(step.Edit.Line).TypedWithoutIt.Contains(place))],
                 Repeated = !order.At(step.Edit.Line).LaysAnew && RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
                 Overwritten = order.At(step.Edit.Line).Overwritten,
+                HeldByProgram = heldForSure.Contains(step.Edit.Line),
             }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenBy(edit => edit.Kind == MarkupEntry.SetTypeKind ? edit.Line : 0)
@@ -522,6 +528,12 @@ internal static partial class MarkupFold
         /// <summary>A save reached it, or was sent after it and no line says how that ended.</summary>
         public bool Saved { get; set; }
 
+        /// <summary>A save that a line says landed reached it.</summary>
+        public bool Landed { get; set; }
+
+        /// <summary>The program was opened anew behind a save that no line says landed, so nobody knows whether it holds the line.</summary>
+        public bool InDoubt { get; set; }
+
         /// <summary>A line taken without it was laid on its bytes, or such lines state every type it states: it is not replayed.</summary>
         public bool Overtaken { get; set; }
 
@@ -570,6 +582,9 @@ internal static partial class MarkupFold
         public IReadOnlyList<int> Lines => [.. _held.Concat(_missing).Where(step => !step.Overtaken).Select(step => step.Line)];
 
         public int Held => _held.Count(step => !step.Overtaken);
+
+        /// <summary>The lines the program holds and nothing leaves in doubt.</summary>
+        public HashSet<int> HeldForSure => [.. _held.Where(step => !step.InDoubt).Select(step => step.Line)];
 
         /// <summary>The lines the program does not hold as the journal stands, one set for every line that asks until that changes.</summary>
         public IReadOnlySet<int> Lacking => _lacking ??= [.. _missing.Select(step => step.Line)];
@@ -627,11 +642,13 @@ internal static partial class MarkupFold
             {
                 // A save sent with no line of its end may have landed, and nobody knows: its steps count as held.
                 _held.ForEach(step => step.Saved = true);
+                _held.ForEach(step => step.Landed |= entry.Kind == MarkupEntry.SaveKind);
             }
             else if (entry.Kind == MarkupEntry.WritableOpenKind)
             {
                 _missing = [.. _held.Where(step => !step.Saved), .. _missing];
                 _held = [.. _held.Where(step => step.Saved)];
+                _held.ForEach(step => step.InDoubt |= !step.Landed);
             }
             else if (entry.Kind == MarkupEntry.ImportKind)
             {
@@ -645,10 +662,11 @@ internal static partial class MarkupFold
                 // them, as what is taken from here on does. A line of an earlier version names none.
                 var named = entry.DetailLines("left");
                 List<Step> left = [.. _held.Concat(_missing).Where(step => !step.Overtaken && named.Contains(step.Line))];
-                _missing.ForEach(step => step.Saved = false);
+                _missing.ForEach(step => step.Saved = step.Landed = false);
                 _held = [.. _held.Concat(_missing).Where(step => !step.Overtaken && !named.Contains(step.Line))];
                 foreach (var held in _held)
                 {
+                    held.InDoubt = false;
                     TakenWithout([.. left.Where(step => step.Line < held.Line)], held);
                 }
                 // A line whose data a later one's word had taken is not to come back, whatever becomes of the later.

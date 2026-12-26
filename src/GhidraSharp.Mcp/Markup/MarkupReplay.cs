@@ -825,6 +825,7 @@ internal sealed partial class MarkupReplay(
         var turnOfTaken = TakenTypeAt(taking.Replaced, edit.Address) is { } taken && _journalTypes.TryGetValue(taken, out var turn) ? turn : (int?)null;
         if (!onCode && turnOfTaken > _journalTypes[TypeAt(edit)])
         {
+            _left.Add(edit.Line);
             Count(Existing, edit);
             return;
         }
@@ -858,9 +859,17 @@ internal sealed partial class MarkupReplay(
         CountLaid(edit, taking, met);
     }
 
-    // Whether a clear leaves the code at its place (D286): no call there took any, or a later line made it.
+    // Whether the program holds a set_type line, so that code at the place of a clear came since (D286). The journal's account is of
+    // the session's own program: a separate copy, or one opened to read, can stand elsewhere.
+    private bool IsHeld(FoldedEdit step) => step.HeldByProgram && session.Writable && !session.IsSeparateCopy;
+
+    // Whether the program holds a type line and a clear of its place behind it, so that code there came since both.
+    private bool IsClearedSince(FoldedEdit type) =>
+        IsHeld(type) && _steps.Exists(later => later.Line > type.Line && later.Address == type.Address && Clears(later) && IsHeld(later));
+
+    // Whether a clear leaves the code at its place (D286): no call there took any, the program holds the clear, or a later line made it.
     private async Task<bool> LeavesTheCodeAsync(FoldedEdit clear, string place) =>
-        !(clear.TookCode || clear.EarlierTookCode)
+        !(clear.TookCode || clear.EarlierTookCode) || IsHeld(clear)
         || (await DescribedAsync(place).ConfigureAwait(false) is { } code && await IsMadeSinceAsync(clear, code).ConfigureAwait(false));
 
     // A line that made the function which holds the code, or one whose function goes to it or to code it flows on from: by the lines'
@@ -1301,7 +1310,15 @@ internal sealed partial class MarkupReplay(
         }
     }
 
-    private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null) => Count(bucket, edit.Kind, row);
+    private void Count(string bucket, FoldedEdit edit, ReplayRow? row = null)
+    {
+        // What the program lacks when the pass ends, which its line names (D276, D286).
+        if (edit.Kind == MarkupEntry.SetTypeKind && (bucket is Failed or Unmapped || (bucket == Conflict && !keepJournal)))
+        {
+            _left.Add(edit.Line);
+        }
+        Count(bucket, edit.Kind, row);
+    }
 
     private void Count(string bucket, string kind, ReplayRow? row = null)
     {

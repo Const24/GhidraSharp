@@ -8089,8 +8089,8 @@ the pass after the one that had kept it.
 - **A clear that the program holds is done.** The journal tells which lines the program holds: those a save reached, and those of
   the JVM that still has it open (D276). Code at the place of such a clear came since, of a later definition, an analysis or a
   script, and stays: the line is `existing`, with no write and no row, and where each line is a step it counts as done in the
-  search for the run of lines the program holds (D214). So a replay on the program that carries its journal takes no code from it,
-  and a second pass none that the first had left.
+  search for the run of lines the program holds (D214), and a type line that the clear took back lays nothing over such code. So a
+  replay on the program that carries its journal takes no code from it, and a second pass none that the first had left.
 - **The journal's account is not taken where the program may be another,** and the clear is asked about as one the program lacks:
   behind a `save_attempt` whose end no line tells, once the program was opened anew, as nobody knows whether that save landed; on
   a program that is not the session's own writable one, as a separate copy, one as imported or one opened to read; and for a line

@@ -61,8 +61,8 @@ internal sealed partial class MarkupReplay
             await ReadAsync(edit.Address, placeOf[edit]).ConfigureAwait(false);
         }
         // Code a clear took, which analysis decodes again on every import: it stands where the clear left nothing (D187), unless
-        // a later line made it (D286).
-        foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && holds[edit.Address] is null))
+        // it came since, the program holding the clear, or a later line made it (D286).
+        foreach (var edit in placeOf.Keys.Where(edit => edit.TookCode && !IsHeld(edit) && holds[edit.Address] is null))
         {
             holds[edit.Address] = await CodeStartsAtAsync(placeOf[edit]).ConfigureAwait(false) is { } code
                 && !await IsMadeSinceAsync(edit, code).ConfigureAwait(false) ? CodeAt : null;
@@ -451,7 +451,8 @@ internal sealed partial class MarkupReplay
                 Count(Existing, edit);
                 return;
             }
-            if (Clears(edit) && taking?.FirstInstruction is not null && await LeavesTheCodeAsync(edit, place).ConfigureAwait(false))
+            if (taking?.FirstInstruction is not null
+                && (Clears(edit) ? await LeavesTheCodeAsync(edit, place).ConfigureAwait(false) : IsClearedSince(edit)))
             {
                 _did.Add(edit);
                 Count(Existing, edit);

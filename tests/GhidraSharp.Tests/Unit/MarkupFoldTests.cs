@@ -606,6 +606,42 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal(expected, string.Join(", ", fold.Edits.Select(e => $"{e.TookCode} {e.EarlierTookCode}")));
     }
 
+    // A type that took a type of another place took what the code of that one had gone for, and that line is out of the journal.
+    [Fact]
+    public async Task A_type_line_says_whether_a_line_of_another_place_whose_data_it_took_had_taken_code()
+    {
+        var fold = await FoldAsync(
+            SetTypeOver("20", "int", "instruction", null, 4), SetTypeOver("22", "short", "data", "int at 20", 2), SetTypeOver("22", "undefined", "data", "short", 1),
+            SetTypeOver("30", "int", "none", null, 4), SetTypeOver("32", "short", "data", "int at 30", 2), SetTypeOver("32", "undefined", "data", "short", 1));
+
+        Assert.Equal(["22 False True", "32 False False"], fold.Edits.Select(e => $"{e.Address} {e.TookCode} {e.EarlierTookCode}"));
+    }
+
+    // The program holds what a save reached and what the JVM that has it open took since, and a pass that completed brings back all but the
+    // lines it names. A save no line says landed leaves it open once the program was opened anew.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("save_attempt", true)]
+    [InlineData("save_attempt save writable_open", true)]
+    [InlineData("writable_open", false)]
+    [InlineData("save_attempt writable_open", false)]
+    [InlineData("save_attempt writable_open save writable_open", false)]
+    [InlineData("save_attempt writable_open replay", true)]
+    [InlineData("save writable_open import", false)]
+    [InlineData("save import replay", true)]
+    [InlineData("save import replay writable_open", false)]
+    [InlineData("save import left", false)]
+    public async Task A_type_line_says_whether_the_program_holds_it_for_sure(string since, bool held)
+    {
+        const string LeftIt = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":[1]}""";
+        string[] journal = [SetType("20", "int", 4), SetTypeOver("20", "undefined", "data", "int", 1)];
+
+        var fold = await FoldAsync(
+            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => Replayed(completed: true), "left" => LeftIt, _ => Mark(line) })]);
+
+        Assert.Equal(held, Assert.Single(fold.Edits).HeldByProgram);
+    }
+
     // What a loss took is what no save reached, an import takes all, and a replay that completed brings back what it does not name.
     [Theory]
     [InlineData(false)]
