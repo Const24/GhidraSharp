@@ -93,7 +93,7 @@ internal sealed record LostLineReplay(string Sequence)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] Places = [TableAt, "0x20a4", NextToTable, "0x20ac", PastTable, "0x20b4", "0x20b8", "0x20c0", "0x20c4"];
+    private static readonly string[] Places = [TableAt, "0x20a4", NextToTable, "0x20aa", "0x20ac", PastTable, "0x20b4", "0x20b8", "0x20c0", "0x20c4"];
 
     /// <summary>The data at each place as the last save left it, and after the wet pass: its type and length.</summary>
     public required Dictionary<string, string> Before { get; init; }

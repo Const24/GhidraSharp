@@ -11,8 +11,8 @@ internal sealed partial class MarkupReplay
     /// <param name="Held">The program held it when the journal ends; a line it lacks is replayed whatever stands.</param>
     private sealed record TypeStep(int Line, FoldedType? Type, FoldedEdit? Edit, bool Held);
 
-    // The lines laid though data stood in their way, each with the lines behind it that say they take that data, by item; and the
-    // set_type lines that did what they say, laid by this pass or found done.
+    // The lines laid though data stood in their way, or though the journal overwrote theirs, each with the lines behind it that say
+    // they take that data, by item; and the set_type lines that did what they say, laid by this pass or found done.
     private readonly List<(int Line, List<List<FoldedEdit>> Takers)> _lookedAhead = [];
     private readonly HashSet<FoldedEdit> _did = new(ReferenceEqualityComparer.Instance);
     // The set_type lines this play has left so far, with the row each has if it stays so.
@@ -104,6 +104,7 @@ internal sealed partial class MarkupReplay
         var latest = steps.Take(held).Select(step => step.Line).DefaultIfEmpty(-1).Max();
         var repeated = new List<(int Line, int Repeats)>();
         var takenUnsaid = new List<(string At, string Name, int By)>();
+        var lacking = new HashSet<int>();
         for (var i = 0; i < suffix.Count; i++)
         {
             caller.ThrowIfCancellationRequested();
@@ -119,11 +120,8 @@ internal sealed partial class MarkupReplay
         // named as those the pass did not lay are: the program lacks them all.
         foreach (var (at, name, by) in takenUnsaid)
         {
-            if ((await DataAtAsync(at).ConfigureAwait(false))?.DataType != name)
-            {
-                _left.UnionWith(steps.Where(step => step.Line < by && step.Edit is { } edit && edit.Address == at && LeavesAtItsPlace(edit) == name)
-                    .Select(step => step.Line));
-            }
+            await NameWhereGoneAsync([.. steps.Where(step => step.Line < by && step.Edit is { } edit && edit.Address == at && LeavesAtItsPlace(edit) == name)])
+                .ConfigureAwait(false);
         }
         foreach (var (line, repeats) in repeated)
         {
@@ -133,6 +131,25 @@ internal sealed partial class MarkupReplay
             }
         }
         _typesAsTheyStood &= made.Count == 0 && replacedLayouts.Keys.All(path => StoodAsStated(statedBy[path], path));
+
+        // Named with a line whose data is gone is the one whose data that line's own word had taken: nothing that stays says why it
+        // is not there, and the next pass would lay it.
+        async Task NameWhereGoneAsync(IReadOnlyList<TypeStep> laid)
+        {
+            foreach (var step in laid.Where(step => !lacking.Contains(step.Line)))
+            {
+                var edit = step.Edit!;
+                if (LeavesAtItsPlace(edit) is not { } name || (await DataAtAsync(edit.Address).ConfigureAwait(false))?.DataType == name)
+                {
+                    continue;
+                }
+                lacking.Add(step.Line);
+                _left.Add(step.Line);
+                await NameWhereGoneAsync([.. (edit.ClearedAt ?? []).Append(edit.Address)
+                    .Select(at => steps.Where(earlier => earlier.Line < step.Line && earlier.Edit?.Address == at).MaxBy(earlier => earlier.Line))
+                    .OfType<TypeStep>()]).ConfigureAwait(false);
+            }
+        }
 
         // Each type the first k lines state holds its last statement among them, laid out around those of its types a
         // later one of them states, and each place they typed or cleared holds what they left there.
@@ -430,13 +447,20 @@ internal sealed partial class MarkupReplay
                 Count(Existing, edit);
                 return;
             }
-            if (inTheWay.Count > 0)
+            var met = taking is null ? null : MetNotTheJournals(taking, edit);
+            var takers = inTheWay.ConvertAll(item => TakersBehind(AddressForm.Normalize(item.Address)!, turn));
+            // The program lacks what this line laid since a pass that said so, and a later line had taken it: it is laid for that one
+            // to take again, or not at all.
+            if (edit.Overwritten && taking is not null && met is null)
             {
-                var takers = inTheWay.ConvertAll(item => TakersBehind(AddressForm.Normalize(item.Address)!, turn));
+                takers.Add(TakersBehind(edit.Address, turn));
+            }
+            if (takers.Count > 0)
+            {
                 var takenBehind = takers.TrueForAll(behind => behind.Count > 0);
                 if (!takenBehind || !looksAhead || judgedAlone.Contains(step.Line))
                 {
-                    Leave(step, !takenBehind || looksAhead ? null : new ReplayRow
+                    Leave(step, !takenBehind || looksAhead || inTheWay.Count == 0 ? null : new ReplayRow
                     {
                         Kind = edit.Kind,
                         Outcome = Existing,
@@ -449,7 +473,6 @@ internal sealed partial class MarkupReplay
                 }
                 _lookedAhead.Add((step.Line, takers));
             }
-            var met = taking is null ? null : MetNotTheJournals(taking, edit);
             if (met is not null && !keepJournal)
             {
                 _left.Add(step.Line);

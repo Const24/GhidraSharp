@@ -382,6 +382,26 @@ public sealed class MarkupFoldTests : IDisposable
         Assert.Equal([0, 5, 3, 7], (await FoldAsync([.. lost, LeftTheFirst, SetType("20", "short", 2)])).Steps!);
     }
 
+    // The int[2] at 24 took the short at 2a, and the one at 20 took it: superseded by the int at 20, that one takes both with it.
+    [Fact]
+    public async Task A_superseded_line_takes_with_it_those_whose_data_its_word_had_taken()
+    {
+        string[] taken =
+        [
+            Struct("Rec", "int"), SetType("2a", "short", 2), Mark("save"),
+            SetTypeOver("24", "int[2]", "data", "short at 0000002a", 8), SetTypeOver("20", "int[2]", "data", "int[2] at 00000024", 8), SetType("28", "short", 2),
+        ];
+
+        // The program holds the short a save reached, and lacks it on a project built again.
+        Assert.Equal([0, 1, 7, 5], (await FoldAsync([.. taken, Mark("writable_open"), SetType("20", "int", 4)])).Steps!);
+        Assert.Equal([8, 0, 5], (await FoldAsync([.. taken, Mark("save"), Mark("import"), SetType("20", "int", 4)])).Steps!);
+        // A repeat had taken nothing, so the line it repeats stays where the longer data of the two is superseded.
+        Assert.Equal(
+            [0, 5, 2],
+            (await FoldAsync(
+                Struct("Rec", "int"), Mark("save"), SetType("20", "Rec", 4), SetTypeOver("20", "Rec", "data", "Rec", 8), Mark("writable_open"), SetType("24", "int", 4))).Steps!);
+    }
+
     // What keeps a line back need not be data in its way: refused, or in conflict with a value the program keeps, it counted as held
     // from then on, one a save had reached before the pass among them, and broke the run of held lines at every pass (D276).
     [Fact]

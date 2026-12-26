@@ -624,6 +624,47 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.Equal(stands, Standing(replayed.After));
     }
 
+    // A later line of each journal took the short at 20aa, or the data at 20a8, by its own word, and that line is no step any more:
+    // superseded, or named in left with its own data taken. The value came back where no line said so, at the second pass (D276).
+    [Theory]
+    [InlineData("R12 20aa=short 20a8=Rec 20a0=Rec 20ac=int R4 save import I4", "keep_journal", "20a4 int of 4, 20ac int of 4")]
+    [InlineData("R12 20aa=short 20a8=Rec 20a0=Rec 20ac=int save import I4", "keep_journal", "20a4 int of 4, 20ac int of 4")]
+    [InlineData("R4 20aa=short 20a4=int[2] N0 S8 save import 20a0=int", "keep_journal", "20a0 int of 4, 20a8 short of 2")]
+    [InlineData("R4 save 20aa=short 20a4=int[2] N0 S8 loss 20a0=int", "keep_journal", "20a0 int of 4, 20a8 short of 2")]
+    [InlineData("R4 save 20aa=short 20a4=int[2] N0 S8 loss 20a0=int", "keep_program", "20a0 int of 4, 20a8 short of 2")]
+    // A save held the short, so the program does, and nothing takes it with the lines that had superseded.
+    [InlineData("R4 20aa=short 20b0=int save 20a4=int[2] N0 S8 loss 20a0=int", "keep_journal", "20a0 int of 4, 20a8 short of 2, 20aa short of 2, 20b0 int of 4")]
+    [InlineData("R12 20a8=Rec 20aa=short 20a8=Rec save 20a0=Rec 20ac=int struct~Rec{int~a;};struct~Hold{struct~Rec~r;}; save import I4", "keep_journal", "20a4 int of 4, 20ac int of 4")]
+    // The line that took it is laid and loses its data to one that does not name it, with the line that did refused between them.
+    [InlineData("R8 Q8 20aa=short 20a8=Two save T0 !struct~Ghost{int~g;}; 20a8=Ghost 20ac=int loss R12", "keep_journal", "20a0 Rec of 12, 20ac int of 4")]
+    // And past the bytes its own line had, which grew since: nothing supersedes it.
+    [InlineData("R4 save 20aa=short 20a8=Rec !struct~Ghost{int~g;}; 20a8=Ghost R12 20b0=int loss", "keep_journal", "20b0 int of 4")]
+    // Superseded before any pass: it came back at the first.
+    [InlineData("R4 20aa=short 20a4=int[2] save import 20a4=int", "keep_journal", "20a4 int of 4")]
+    // Beside them, journals that were quiet: nothing taken twice over, no line lost, and none taken since the import.
+    [InlineData("R4 20a4=int[2] N0 S8 save import 20a0=int", "keep_journal", "20a0 int of 4, 20a8 short of 2")]
+    [InlineData("R4 20aa=short 20a4=int[2] N0 S8", "keep_journal", "20a0 int[2] of 8, 20a8 short of 2")]
+    [InlineData("R4 20aa=short 20a4=int[2] N0 S8 save import", "keep_journal", "20a0 int[2] of 8, 20a8 short of 2")]
+    public async Task What_the_journal_overwrote_comes_back_at_no_pass_whatever_became_of_the_line_that_took_it(string sequence, string onConflict, string stands)
+    {
+        await using var bench = Bench();
+
+        var replayed = await LostLineReplay.TakeAsync(bench, sequence, onConflict: onConflict);
+        List<string> after = [Standing(replayed.After)];
+        List<object> later = [replayed.SecondDry];
+        foreach (var dryRun in new[] { false, true, false })
+        {
+            later.Add(await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, dryRun, onConflict, ct: Ct));
+            after.Add(Standing(await LostLineReplay.StandingAsync(bench)));
+        }
+
+        Assert.Equal([stands, stands, stands, stands], after);
+        Assert.True(!replayed.Broken().Any(), $"{string.Join("; ", replayed.Broken())}{Environment.NewLine}{replayed}");
+        Assert.All(later, pass => Assert.Empty((IReadOnlyDictionary<string, int>)ToolReply.Field(pass, "applied")!));
+        Assert.Equal(ToolReply.Replayed(later[0]), Assert.Single(later.Select(ToolReply.Replayed).Distinct()));
+        Assert.All([later[1], later[3]], pass => Assert.StartsWith("Nothing was written: the pass ended with the program as it was.", (string)ToolReply.Field(pass, "note")!, StringComparison.Ordinal));
+    }
+
     // The lost source states Hold around Rec, and Rec is stated again since: the first pass lays Hold around that one. A pass that
     // comes to the line again, as a value changed by no line stands ahead of it, called the layout it had laid itself foreign (D276).
     [Theory]

@@ -22,6 +22,7 @@ namespace Const24.GhidraSharp.Mcp.Markup;
 /// <param name="TookCode">On a type: the last line says its bytes held an instruction, which a line names by kind alone and not in <paramref name="HeldEarlier"/>.</param>
 /// <param name="Length">On a set_type that is a step: how many bytes its data took, as the line says.</param>
 /// <param name="Last">On a set_type that is a step: where the last of them lies, as the engine says; null where it was not asked or could not say.</param>
+/// <param name="Overwritten">On a set_type that is a step: a completed pass named it as lacking, and a later line's own word had taken its data, so it is laid again only for that one to take.</param>
 internal sealed record FoldedEdit(
     string Kind,
     string Address,
@@ -39,7 +40,8 @@ internal sealed record FoldedEdit(
     bool Repeated = false,
     bool TookCode = false,
     int Length = 0,
-    string? Last = null);
+    string? Last = null,
+    bool Overwritten = false);
 
 /// <summary>A line in a form this version does not write, which a replay names by a row and never applies (D219).</summary>
 /// <param name="Kind">The line's kind; on a format 1 line, its tool.</param>
@@ -355,7 +357,10 @@ internal static partial class MarkupFold
                 {
                     // The place keeps the step for the next line there, which takes its values as its past.
                     steps.Add((places[key]!, entry.Old));
-                    order.Take(new Step(line, [], Extent.Of(address, entry.LastAddress), address, importBase));
+                    order.Take(new Step(line, [], Extent.Of(address, entry.LastAddress), address, importBase)
+                    {
+                        TookAt = RepeatedAt(places[key]!, entry.Old, entry.Detail("displaced")) ? null : [.. TakenAt(entry.Old, address).Select(taken => taken.Address ?? address)],
+                    });
                 }
             }
             else if (entry.Kind == MarkupEntry.RunScriptKind)
@@ -397,6 +402,7 @@ internal static partial class MarkupFold
                 // A step's clear took what its old names elsewhere and the places its length covers.
                 ClearedAt = [.. ClearedBy(step.Edit.Address, step.Edit.Last, step.Old, typedPlaces).Where(place => !order.At(step.Edit.Line).TypedWithoutIt.Contains(place))],
                 Repeated = !order.At(step.Edit.Line).LaysAnew && RepeatedAt(step.Edit, step.Old, entries[step.Edit.Line].Detail("displaced")),
+                Overwritten = order.At(step.Edit.Line).Overwritten,
             }))
             .OrderBy(edit => Array.IndexOf(Passes, edit.Kind))
             .ThenByDescending(edit => edit.Kind == MarkupEntry.DefineFunctionKind ? Offset(edit.Address) : 0UL)
@@ -439,15 +445,26 @@ internal static partial class MarkupFold
         /// <summary>It laid again what a step now overtaken had laid, so it is no repeat any more.</summary>
         public bool LaysAnew { get; set; }
 
+        /// <summary>A completed pass named it as lacking, and a later line's word had taken its data.</summary>
+        public bool Overwritten { get; set; }
+
         /// <summary>The places lines taken without it typed.</summary>
         public HashSet<string> TypedWithoutIt { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Those of its types that lines taken without it state again.</summary>
         public HashSet<string> StatedWithoutIt { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The places a set_type line's old names; null on a line that only repeats another, which took nothing.</summary>
+        public IReadOnlyList<string>? TookAt { get; init; }
+
         private Extent? Bytes { get; } = bytes;
 
         private string? ImportBase { get; } = importBase;
+
+        /// <summary>By its own word it took the data an earlier line had laid: at its place, at one its old names, or in its bytes.</summary>
+        public bool Took(Step earlier) =>
+            earlier.Line < Line && earlier.Address is { } place && TookAt is { } named && ImportBase == earlier.ImportBase
+            && (place == Address || named.Contains(place) || Bytes?.Holds(place) == true);
 
         /// <summary>One address under two bases is two places of the image, so a line says nothing of another base's (D276).</summary>
         public bool SharesBytesWith(Step other) =>
@@ -484,7 +501,7 @@ internal static partial class MarkupFold
             {
                 if (taken.SharesBytesWith(step))
                 {
-                    step.Overtaken = true;
+                    Supersede(step, missing);
                     foreach (var again in missing.Where(other => other.Address == step.Address))
                     {
                         again.LaysAnew = true;
@@ -499,6 +516,17 @@ internal static partial class MarkupFold
                     step.StatedWithoutIt.UnionWith(step.Types.Where(taken.Types.Contains));
                     step.Overtaken = step.Types.Count > 0 && step.StatedWithoutIt.Count == step.Types.Count;
                 }
+            }
+        }
+
+        // With a line that is replayed no more go those whose data its word had taken. The program lacks that data too, and no line
+        // left says why: replayed, they would bring back what the journal had overwritten.
+        private static void Supersede(Step step, List<Step> missing)
+        {
+            step.Overtaken = true;
+            foreach (var earlier in missing.Where(other => !other.Overtaken && step.Took(other)))
+            {
+                Supersede(earlier, missing);
             }
         }
 
@@ -533,6 +561,8 @@ internal static partial class MarkupFold
                 {
                     TakenWithout([.. left.Where(step => step.Line < held.Line)], held);
                 }
+                // A line whose data a later one's word had taken is not to come back, whatever becomes of the later.
+                left.ForEach(step => step.Overwritten = _held.Concat(left).Any(later => later.Took(step)));
                 _missing = left;
             }
         }

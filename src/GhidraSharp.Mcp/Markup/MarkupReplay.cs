@@ -332,7 +332,8 @@ internal sealed partial class MarkupReplay(
 
     /// <summary>
     /// The type lines and set_type lines the pass did not lay, by their place in the journal counted from 0: those it left for data
-    /// that is another line's word, and those a refusal or a conflict kept for the program kept back. The program lacks each.
+    /// that is another line's word, those a refusal or a conflict kept for the program kept back, and those whose data is gone with
+    /// no line that stays to say so. The program lacks each.
     /// </summary>
     public IReadOnlyCollection<int> Left => _left;
 
