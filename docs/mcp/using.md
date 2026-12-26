@@ -805,8 +805,9 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   conflict, and
   the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
   and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
-  again at every import (D187). Code that a clear meets is no conflict either, and stays, the line `existing`, where no call at its
-  place took it, where a function made by a later line holds it, or where such a function calls it or jumps to it directly (D286).
+  again at every import (D187). Code that a clear meets is no conflict either, and stays, the line `existing`, where the program
+  holds the clear, as the journal tells of its saves, and the code came since; where no call at its place took it; where a function
+  made by a later line holds it; or where such a function calls it or jumps to it directly (D286).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
   step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
   took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the
@@ -827,7 +828,8 @@ where it makes the functions the journal makes, it takes as long as the wet pass
   `failed` with the tool's refusal code, with a layout in `current` where a line of the pass ahead of it replaced one. A `set_type`
   line that laid its place's own type again and took nothing else changed nothing, and is `existing`. In a journal with no
   `define_struct` line a place's last `set_type` line stands for it, and a line whose place a later line's data took is superseded,
-  read from that line's `old` and `length`: the place stays empty, as it was live.
+  read from that line's `old` and `length`: the place stays empty, as it was live. There too the `replay` line names in `left` the
+  lines the program lacks.
 - **`failed`** on a `set_type` row has reason `unresolved_type` where no type has the name the line gives, as a type a script
   made is missing from a project rebuilt without that script, and `engine_refused` where the engine refused a type it has, its
   words in `detail`: data held short of its type's length that the line's clear would let grow into the place, for one.

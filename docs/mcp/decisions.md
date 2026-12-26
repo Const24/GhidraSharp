@@ -8079,14 +8079,26 @@ the clear had taken code, to decode it again another way, the pass did the same 
 place read as its own past whoever had made it. So it did one step further on: a routine cleared with its code, and decoded again
 by the definition of a function that calls it, lost its first instruction, seen on the program the session left, saved and not, on
 one built again, and where the clear was saved and the caller lost. A function defined before the clear lost it alike, called or
-jumped to by the one defined after.
+jumped to by the one defined after. And what a later definition decoded cannot all be asked of the engine: a block of the routine
+below its start, and what lies behind a place in it cleared once more, went from the program the session had left, the second at
+the pass after the one that had kept it.
 
 - **A clear whose call took no code takes none in a replay.** `clear_data` refuses an instruction unless `includeInstructions` is
   true, and its line says what its bytes held. Any code such a line meets stays, and the line is `existing`, with no write and no
   row, under either `onConflict`: the data it was there to take is not there.
-- **A clear that took code leaves the code of a function whose `define_function` line stands below its own.** The engine says which
-  function holds the code, and the journal where that function's line stands. Code that analysis decoded again, and that of a
-  function whose line stands above, it takes as it did (D187).
+- **A clear that the program holds is done.** The journal tells which lines the program holds: those a save reached, and those of
+  the JVM that still has it open (D276). Code at the place of such a clear came since, of a later definition, an analysis or a
+  script, and stays: the line is `existing`, with no write and no row, and where each line is a step it counts as done in the
+  search for the run of lines the program holds (D214). So a replay on the program that carries its journal takes no code from it,
+  and a second pass none that the first had left.
+- **The journal's account is not taken where the program may be another,** and the clear is asked about as one the program lacks:
+  behind a `save_attempt` whose end no line tells, once the program was opened anew, as nobody knows whether that save landed; on
+  a program that is not the session's own writable one, as a separate copy, one as imported or one opened to read; and for a line
+  a pass did not lay, which the `replay` line names in `left`, in a journal with no type line as in one with (it amends D276,
+  whose bullet names the lines of the second alone). An import no line records stays D276's limit.
+- **A clear that took code, and that the program lacks, leaves the code of a function whose `define_function` line stands below
+  its own.** The engine says which function holds the code, and the journal where that function's line stands. Code that analysis
+  decoded again, and that of a function whose line stands above, it takes as it did (D187).
 - **It leaves the code that such a function calls or jumps to.** A definition decodes what the function goes to directly, bytes no
   function holds and those cleared out of a function made before alike. Where the code at the clear's place is not a later line's
   function's own, the engine is asked for the references to that place, and a direct call or jump from a function whose line stands
@@ -8105,18 +8117,20 @@ jumped to by the one defined after.
 - **In a journal with no type line a clear's line stands for the earlier lines of its place.** A type laid over an instruction and
   cleared leaves the place bare, and read by the last line alone the code analysis decodes there again would stand with no word of
   it. Where an earlier line of the place says that it took code, the clear meets that code as the `conflict` it was, with its row,
-  and takes it where the journal's value is kept; never code a later line made.
-- **Where each line is a step, such code reads as the clear done,** as bare bytes do, in the search for the run of lines the
-  program holds too (D214).
+  and takes it where the journal's value is kept; never code a later line made. So it does where a line of the place, the clear's
+  own among them, took the data of a type at another place whose line says that it took code: that line is superseded, and nothing
+  else says so.
 - Rejected: a clear that took data leaving only the code of a function a later line made. It would still take a routine that a
   later definition decoded and made no function of, which no line names.
-- Rejected: a clear taken for done because the journal says that the program holds it. It would keep code that analysis or a script
-  decoded since as well, which no test has seen lost, and it rests on the journal's account where the program cannot confirm it: a
-  save whose end no line tells, a copy of the program, an import no line records, a `replay` line of an earlier candidate.
-- **Known limit: a clear that took code still takes what was decoded since in another way:** a routine two calls deep that no
-  function holds, one reached by a computed call or jump, and code that analysis or a script decoded again. It reads as analysis's
-  own. So does code that the definition decoded along a branch past an instruction that stood: the engine's flow names the
-  instructions and not the paths. And so does code behind data that no line of the journal laid, past that data's first byte.
+- Rejected: what was decoded since asked of the engine alone, on the program that holds the clear too. It names the code a later
+  line's function holds or goes to and what follows there, and each shape it misses is code gone from a program that had lost
+  nothing.
+- **Known limit: a clear that took code and that the program lacks still takes what was decoded since in another way:** a routine
+  two calls deep that no function holds, one reached by a computed call or jump, and code that analysis or a script decoded again.
+  It reads as analysis's own. So does code that the definition decoded along a branch past an instruction that stood: the engine's
+  flow names the instructions and not the paths. So does a block of the routine that a branch reaches below the place the function
+  goes to, and, with no type line in the journal, what lies behind a place of the routine that a later line cleared again or
+  typed. And so does code behind data that no line of the journal laid, past that data's first byte.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing unsaved
