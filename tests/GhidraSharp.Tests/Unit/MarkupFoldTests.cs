@@ -634,6 +634,7 @@ public sealed class MarkupFoldTests : IDisposable
     [InlineData("save writable_open import", false)]
     [InlineData("save import replay", true)]
     [InlineData("save import replay writable_open", false)]
+    [InlineData("save import replay save_attempt writable_open", false)]
     [InlineData("save import left", false)]
     [InlineData("save import replay save old", false)]
     [InlineData("save import old save writable_open", false)]

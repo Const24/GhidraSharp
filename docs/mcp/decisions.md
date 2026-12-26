@@ -8125,9 +8125,9 @@ the pass after the one that had kept it.
 - **In a journal with no type line a clear's line stands for the earlier lines of its place.** A type laid over an instruction and
   cleared leaves the place bare, and read by the last line alone the code analysis decodes there again would stand with no word of
   it. Where an earlier line of the place says that it took code, the clear meets that code as the `conflict` it was, with its row,
-  and takes it where the journal's value is kept; never code a later line made. So it does where a line of the place, the clear's
-  own among them, took the data of a type at another place whose line says that it took code: that line is superseded, and nothing
-  else says so.
+  and takes it where the journal's value is kept, but for the code of a function that a later line made and the place such a
+  function goes to. So it does where a line of the place, the clear's own among them, took the data of a type at another place
+  whose line says that it took code: that line is superseded, and nothing else says so.
 - Rejected: a clear that took data leaving only the code of a function a later line made. It would still take a routine that a
   later definition decoded and made no function of, which no line names.
 - Rejected: what was decoded since asked of the engine alone, on the program that holds the clear too. It names the code a later
@@ -8139,6 +8139,11 @@ the pass after the one that had kept it.
   flow names the instructions and not the paths. So does a block of the routine that a branch reaches below the place the function
   goes to, and, with no type line in the journal, what lies behind a place of the routine that a later line cleared again or
   typed. And so does code behind data that no line of the journal laid, past that data's first byte.
+- **Known limit: on a project built again, a journal with no type line does not tell all that a clear stands for.** Where a type
+  at another place took the code a routine starts with and a type over that one was cleared further on, a function defined since
+  that goes to the routine decodes it whole, and the clear takes its instruction out of it, with a `conflict` row, as the function
+  goes to a place no clear names. And what the first line of a place took is forgotten once a type of another place took that
+  line: a type laid there again and cleared leaves the code that stands there, `existing`, with no row, where live it was gone.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing unsaved
