@@ -618,7 +618,8 @@ public sealed class MarkupFoldTests : IDisposable
     }
 
     // The program holds what a save reached and what the JVM that has it open took since, and a pass that completed brings back all but the
-    // lines it names. A save no line says landed leaves it open once the program was opened anew.
+    // lines it names. A save no line says landed leaves it open once the program was opened anew, and so does a later save: it landed what
+    // the program held, which nobody knew. What a pass laid since is unsaved until a save comes after the pass.
     [Theory]
     [InlineData("", true)]
     [InlineData("save_attempt", true)]
@@ -627,6 +628,8 @@ public sealed class MarkupFoldTests : IDisposable
     [InlineData("save_attempt writable_open", false)]
     [InlineData("save_attempt writable_open save writable_open", false)]
     [InlineData("save_attempt writable_open replay", true)]
+    [InlineData("save_attempt writable_open save replay writable_open", false)]
+    [InlineData("save_attempt writable_open save replay save writable_open", true)]
     [InlineData("save writable_open import", false)]
     [InlineData("save import replay", true)]
     [InlineData("save import replay writable_open", false)]
@@ -634,10 +637,11 @@ public sealed class MarkupFoldTests : IDisposable
     public async Task A_type_line_says_whether_the_program_holds_it_for_sure(string since, bool held)
     {
         const string LeftIt = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":[1]}""";
+        const string LeftNone = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":[]}""";
         string[] journal = [SetType("20", "int", 4), SetTypeOver("20", "undefined", "data", "int", 1)];
 
         var fold = await FoldAsync(
-            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => Replayed(completed: true), "left" => LeftIt, _ => Mark(line) })]);
+            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => LeftNone, "left" => LeftIt, _ => Mark(line) })]);
 
         Assert.Equal(held, Assert.Single(fold.Edits).HeldByProgram);
     }

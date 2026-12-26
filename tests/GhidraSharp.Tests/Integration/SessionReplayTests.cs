@@ -13,7 +13,8 @@ namespace Const24.GhidraSharp.Tests.Integration;
 /// <remarks>
 /// The calls: <c>M:2040=name</c> defines a function, <c>P:23b0,3</c> those of a table; <c>T:2040=int</c> lays a type, <c>C:2040</c> or
 /// <c>C:2040-2045</c> clears data, <c>CI:</c> code too; <c>S:Rec</c> defines a struct, whose line makes each type line a step; <c>D:2040</c>
-/// decodes by a script, with no line. <c>SAVE</c>, <c>LOSS</c>, a close without a save and a new open, and <c>IMPORT</c>, a project built again.
+/// decodes by a script, with no line. <c>SAVE</c>, <c>ATTEMPT</c>, a save that did not land and whose end no line tells, <c>REPLAY</c>,
+/// <c>LOSS</c>, a close without a save and a new open, and <c>IMPORT</c>, a project built again.
 /// </remarks>
 [Trait("Category", "Integration")]
 public sealed class SessionReplayTests : IEngineGated
@@ -103,21 +104,23 @@ public sealed class SessionReplayTests : IEngineGated
     private const string Cleared = "applied set_type 5";
 
     // Where the program may be another than the journal's account of it, a clear is asked about as one the program lacks: a save nobody
-    // knows the end of, behind which the program was opened anew. The code its clear took live stands again, and is taken.
+    // knows the end of, behind which the program was opened anew. The code its clear took live stands again, and is taken. A later save
+    // tells nothing of it, and what a pass made of it goes with the loss of that pass.
     [Theory]
-    [InlineData("")]
-    [InlineData(AStruct)]
-    public async Task A_clear_above_a_save_whose_end_no_line_tells_is_made_again(string typeLine)
+    [InlineData("", "", Cleared)]
+    [InlineData(AStruct, "", Cleared + "; existing define_struct 1")]
+    [InlineData("", "SAVE REPLAY LOSS", Cleared)]
+    [InlineData("", "T:20e0=short SAVE REPLAY LOSS", Cleared + "; existing set_type 1")]
+    [InlineData(AStruct, "SAVE REPLAY LOSS", Cleared + "; existing define_struct 1")]
+    public async Task A_clear_above_a_save_whose_end_no_line_tells_is_made_again(string typeLine, string since, string expected)
     {
         await using var bench = Routines();
-        await TakeAsync(bench, typeLine + "D:2080 SAVE CI:2080-208b");
-        await bench.Journal.AppendSaveAttemptAsync(bench.Sha);
-        await TakeAsync(bench, "LOSS");
+        await TakeAsync(bench, typeLine + "D:2080 SAVE CI:2080-208b ATTEMPT LOSS " + since);
         Assert.Contains("code 2080-208b", await ProgramAsync(bench));
 
         var wet = await bench.ReplayAsync();
 
-        Assert.Equal(typeLine.Length == 0 ? Cleared : Cleared + "; existing define_struct 1", ToolReply.Replayed(wet));
+        Assert.Equal(expected, ToolReply.Replayed(wet));
         Assert.DoesNotContain("code 2080-208b", await ProgramAsync(bench));
     }
 
@@ -233,6 +236,13 @@ public sealed class SessionReplayTests : IEngineGated
                     break;
                 case "SAVE":
                     await AnnotationTools.SaveProgram(sessions, journal, id, Ct);
+                    break;
+                case "ATTEMPT":
+                    // Sent, and no line of its end: the program does not have it.
+                    await journal.AppendSaveAttemptAsync(bench.Sha);
+                    break;
+                case "REPLAY":
+                    await bench.ReplayAsync();
                     break;
                 case "LOSS":
                     live = await ProgramAsync(bench);

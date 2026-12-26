@@ -8092,10 +8092,11 @@ the pass after the one that had kept it.
   search for the run of lines the program holds (D214), and a type line that the clear took back lays nothing over such code. So a
   replay on the program that carries its journal takes no code from it, and a second pass none that the first had left.
 - **The journal's account is not taken where the program may be another,** and the clear is asked about as one the program lacks:
-  behind a `save_attempt` whose end no line tells, once the program was opened anew, as nobody knows whether that save landed; on
-  a program that is not the session's own writable one, as a separate copy, one as imported or one opened to read; and for a line
-  a pass did not lay, which the `replay` line names in `left`, in a journal with no type line as in one with (it amends D276,
-  whose bullet names the lines of the second alone). An import no line records stays D276's limit.
+  behind a `save_attempt` whose end no line tells, once the program was opened anew, as nobody knows whether that save landed, and
+  no later save tells it: a pass makes such a line again, or finds it, and it is held for sure from the next save on; on a program
+  that is not the session's own writable one, as a separate copy, one as imported or one opened to read; and for a line a pass did
+  not lay, which the `replay` line names in `left`, in a journal with no type line as in one with (it amends D276, whose bullet
+  names the lines of the second alone). An import no line records stays D276's limit.
 - **A clear that took code, and that the program lacks, leaves the code of a function whose `define_function` line stands below
   its own.** The engine says which function holds the code, and the journal where that function's line stands. Code that analysis
   decoded again, and that of a function whose line stands above, it takes as it did (D187).

@@ -528,7 +528,7 @@ internal static partial class MarkupFold
         /// <summary>A save reached it, or was sent after it and no line says how that ended.</summary>
         public bool Saved { get; set; }
 
-        /// <summary>A save that a line says landed reached it.</summary>
+        /// <summary>A save that a line says landed reached it, where the program held it for sure.</summary>
         public bool Landed { get; set; }
 
         /// <summary>The program was opened anew behind a save that no line says landed, so nobody knows whether it holds the line.</summary>
@@ -642,7 +642,8 @@ internal static partial class MarkupFold
             {
                 // A save sent with no line of its end may have landed, and nobody knows: its steps count as held.
                 _held.ForEach(step => step.Saved = true);
-                _held.ForEach(step => step.Landed |= entry.Kind == MarkupEntry.SaveKind);
+                // One that landed took what the program held, which says nothing of a step nobody knows it to hold.
+                _held.ForEach(step => step.Landed |= entry.Kind == MarkupEntry.SaveKind && !step.InDoubt);
             }
             else if (entry.Kind == MarkupEntry.WritableOpenKind)
             {
