@@ -354,7 +354,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
     /// Record a replay that wrote to the program: the journal it folded, the report it gave, and what it applied, which
     /// reached this JVM and no further until a save. A <paramref name="completed"/> of false is an earlier version's word for
     /// a pass that stopped part way. <paramref name="left"/> is the lines the pass left, counted from 0, which the program lacks
-    /// still; a line whose pass left none has no such field.
+    /// still, an empty list where it left none: a line with no such field, as an earlier candidate's, does not say what its pass left.
     /// </summary>
     public Task AppendReplayAsync(string key, string journalSha256, string reportSha256, string onConflict, bool completed, int applied, int conflicts, IReadOnlyCollection<int>? left = null)
     {
@@ -373,10 +373,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
                 conflicts,
             },
             Json)!.AsObject();
-        if (left is { Count: > 0 })
-        {
-            line["left"] = JsonSerializer.SerializeToNode(left.Order(), Json);
-        }
+        line["left"] = JsonSerializer.SerializeToNode((left ?? []).Order(), Json);
         return AppendLineAsync(key, line);
     }
 

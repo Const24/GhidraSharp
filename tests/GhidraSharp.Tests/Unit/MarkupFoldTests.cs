@@ -619,7 +619,8 @@ public sealed class MarkupFoldTests : IDisposable
 
     // The program holds what a save reached and what the JVM that has it open took since, and a pass that completed brings back all but the
     // lines it names. A save no line says landed leaves it open once the program was opened anew, and so does a later save: it landed what
-    // the program held, which nobody knew. What a pass laid since is unsaved until a save comes after the pass.
+    // the program held, which nobody knew. What a pass laid since is unsaved until a save comes after the pass. A pass whose line names no
+    // lines it left, as an earlier candidate's, may have left any.
     [Theory]
     [InlineData("", true)]
     [InlineData("save_attempt", true)]
@@ -634,6 +635,9 @@ public sealed class MarkupFoldTests : IDisposable
     [InlineData("save import replay", true)]
     [InlineData("save import replay writable_open", false)]
     [InlineData("save import left", false)]
+    [InlineData("save import replay save old", false)]
+    [InlineData("save import old save writable_open", false)]
+    [InlineData("save import old replay", true)]
     public async Task A_type_line_says_whether_the_program_holds_it_for_sure(string since, bool held)
     {
         const string LeftIt = """{"v":2,"ts":"t","kind":"replay","actor":"agent","completed":true,"applied":0,"left":[1]}""";
@@ -641,7 +645,7 @@ public sealed class MarkupFoldTests : IDisposable
         string[] journal = [SetType("20", "int", 4), SetTypeOver("20", "undefined", "data", "int", 1)];
 
         var fold = await FoldAsync(
-            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => LeftNone, "left" => LeftIt, _ => Mark(line) })]);
+            [.. journal, .. since.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(line => line switch { "replay" => LeftNone, "left" => LeftIt, "old" => Replayed(completed: true), _ => Mark(line) })]);
 
         Assert.Equal(held, Assert.Single(fold.Edits).HeldByProgram);
     }

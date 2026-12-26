@@ -8096,7 +8096,9 @@ the pass after the one that had kept it.
   no later save tells it: a pass makes such a line again, or finds it, and it is held for sure from the next save on; on a program
   that is not the session's own writable one, as a separate copy, one as imported or one opened to read; and for a line a pass did
   not lay, which the `replay` line names in `left`, in a journal with no type line as in one with (it amends D276, whose bullet
-  names the lines of the second alone). An import no line records stays D276's limit.
+  names the lines of the second alone); and above a `replay` line with no `left`, as an earlier candidate wrote it, which does not
+  say what its pass kept back: this version's always has one, empty where the pass left no line. An import no line records stays
+  D276's limit.
 - **A clear that took code, and that the program lacks, leaves the code of a function whose `define_function` line stands below
   its own.** The engine says which function holds the code, and the journal where that function's line stands. Code that analysis
   decoded again, and that of a function whose line stands above, it takes as it did (D187).

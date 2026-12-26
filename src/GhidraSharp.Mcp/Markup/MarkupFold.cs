@@ -531,7 +531,7 @@ internal static partial class MarkupFold
         /// <summary>A save that a line says landed reached it, where the program held it for sure.</summary>
         public bool Landed { get; set; }
 
-        /// <summary>The program was opened anew behind a save that no line says landed, so nobody knows whether it holds the line.</summary>
+        /// <summary>Nobody knows whether the program holds the line: it was opened anew behind a save that no line says landed, or a pass's own line does not say what it left.</summary>
         public bool InDoubt { get; set; }
 
         /// <summary>A line taken without it was laid on its bytes, or such lines state every type it states: it is not replayed.</summary>
@@ -660,14 +660,15 @@ internal static partial class MarkupFold
             {
                 // The program holds what the pass did not name: the lines it held, and those brought back, unsaved as any edit
                 // is. It lacks those the pass did not lay, one it had held before among them, and the later lines stand without
-                // them, as what is taken from here on does. A line of an earlier version names none.
+                // them, as what is taken from here on does. A line of an earlier candidate can lack the field, whatever its pass left:
+                // the steps above it count as held, and none for sure.
                 var named = entry.DetailLines("left");
                 List<Step> left = [.. _held.Concat(_missing).Where(step => !step.Overtaken && named.Contains(step.Line))];
                 _missing.ForEach(step => step.Saved = step.Landed = false);
                 _held = [.. _held.Concat(_missing).Where(step => !step.Overtaken && !named.Contains(step.Line))];
                 foreach (var held in _held)
                 {
-                    held.InDoubt = false;
+                    held.InDoubt = !entry.Details!.ContainsKey("left");
                     TakenWithout([.. left.Where(step => step.Line < held.Line)], held);
                 }
                 // A line whose data a later one's word had taken is not to come back, whatever becomes of the later.

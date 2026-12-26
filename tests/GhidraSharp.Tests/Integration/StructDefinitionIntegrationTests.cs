@@ -754,7 +754,8 @@ public sealed class StructDefinitionIntegrationTests : IEngineGated
         Assert.NotEmpty(passes);
         Assert.Equal(left, string.Join(" | ", passes.Select(pass => string.Join(", ", pass.DetailLines("left").Order().Select(line =>
             lines[line].Address is { } at ? $"{at}={lines[line].New}" : lines[line].Kind)))));
-        Assert.All(passes, pass => Assert.Equal(pass.DetailLines("left").Count > 0, pass.Details!.ContainsKey("left")));
+        // A line without the field says nothing of what its pass left (D286).
+        Assert.All(passes, pass => Assert.True(pass.Details!.ContainsKey("left")));
     }
 
     // n lost structs, each laid on trust for the one behind it, which takes the short in its way, and the last left for a short

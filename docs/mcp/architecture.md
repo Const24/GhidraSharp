@@ -160,9 +160,10 @@ What the lines say beyond their fields:
 - `save_attempt`: a save was sent, and until a `save` follows nobody knows how it ended.
 - `jvm_death`: a writable JVM found dead, why if this server killed it, and how much had reached it with no save after it.
 - `quarantine`: a damaged project moved out of the store, which the next line replaces.
-- `replay`: a `replay_markup` that was no dry run. `left` is the `define_struct` and `set_type` lines the program lacks when the
-  pass ends, counted from 0 as `markup_history` read unfiltered counts them, whatever kept them back (D276). A line whose pass
-  laid them all has no `left`.
+- `replay`: a `replay_markup` that was no dry run. `left` is the `define_struct` and `set_type` lines the program lacks when
+  the pass ends, counted from 0 as `markup_history` read unfiltered counts them, whatever kept them back (D276). A line
+  whose pass laid them all has an empty `left`; one with none, as an earlier candidate wrote it, does not say what its pass
+  left (D286).
 - `define_function`: `old` is the function it took its body from. The other three stand only on a line they say something of.
   `instruction_set_bit`: its code stands under the instruction set an address's low bit names. `made_with_stub` is on the line of
   a function nobody asked for by its address: Ghidra made it with the stub at that address, whose own line stands above, as what

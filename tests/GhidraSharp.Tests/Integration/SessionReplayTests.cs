@@ -145,19 +145,45 @@ public sealed class SessionReplayTests : IEngineGated
     }
 
     // A clear a pass did not lay is on its line, in a journal with no type line too: taken for held from then on, the next pass would find
-    // it done over the code it is there to take, with no row.
-    [Fact]
-    public async Task A_clear_a_pass_kept_back_for_the_program_is_the_next_ones_conflict_again()
+    // it done over the code it is there to take, with no row. A line that has no word of what its pass left, as an earlier candidate wrote
+    // it, says nothing of any line above it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_clear_a_pass_kept_back_for_the_program_is_the_next_ones_conflict_again(bool byAnEarlierCandidate)
     {
         const string Conflict = "conflict set_type 1; row conflict set_type at 2080: instruction_in_range";
         await using var bench = Routines();
         await TakeAsync(bench, "D:2080 T:2080=short C:2080 SAVE IMPORT D:2080");
 
         var kept = await AnnotationTools.ReplayMarkup(bench.Sessions, bench.Journal, bench.ProgramId, false, "keep_program", ct: Ct);
+        if (byAnEarlierCandidate)
+        {
+            await TakeLeftOutAsync(bench);
+        }
         var wet = await bench.ReplayAsync();
 
         Assert.Equal((Conflict, Conflict), (ToolReply.Replayed(kept), ToolReply.Replayed(wet)));
         Assert.Contains("code 2082-208b", await ProgramAsync(bench));
+        // An empty one is a word of its own, and markup_history gives it as it gives the other.
+        Assert.Equal(byAnEarlierCandidate ? ["none", "[]"] : ["[3]", "[]"], await LeftAsync(bench));
+    }
+
+    // Read behind a line that does not say what its pass left, a program that holds its lines is found to hold them, and nothing is written.
+    [Theory]
+    [InlineData("T:20e0=short T:2080=int C:2080 M:2080 D:2050 CI:2050 SAVE", "existing define_function 1, set_type 3")]
+    [InlineData(AStruct + "T:20e0=short T:2080=int C:2080 M:2080 D:2050 CI:2050 SAVE", "existing define_function 1, define_struct 1, set_type 4")]
+    public async Task A_program_that_holds_its_lines_is_found_so_behind_a_pass_that_does_not_say_what_it_left(string calls, string expected)
+    {
+        await using var bench = Routines();
+        await TakeAsync(bench, calls + " IMPORT D:2050 REPLAY SAVE");
+        await TakeLeftOutAsync(bench);
+        var held = await ProgramAsync(bench);
+
+        var second = await bench.ReplayAsync();
+
+        Assert.Equal((expected, false), (ToolReply.Replayed(second), await IsUnsavedAsync(bench)));
+        Assert.Equal(held, await ProgramAsync(bench));
     }
 
     // With no type line a clear stands for the lines of its place, and for a type at another place that a line of its own took: that one's
@@ -258,6 +284,24 @@ public sealed class SessionReplayTests : IEngineGated
             }
         }
         return live ?? await ProgramAsync(bench);
+    }
+
+    // The last pass's line as an earlier candidate wrote it.
+    private static async Task TakeLeftOutAsync(PlacedBench bench)
+    {
+        var path = bench.Journal.PathFor(bench.Sha);
+        var lines = await File.ReadAllTextAsync(path, Ct);
+        var without = System.Text.RegularExpressions.Regex.Replace(lines, ",\"left\":\\[[0-9,]*\\]", "");
+        Assert.NotEqual(lines, without);
+        await File.WriteAllTextAsync(path, without, Ct);
+    }
+
+    // What markup_history gives of each pass's own line.
+    private static async Task<IReadOnlyList<string>> LeftAsync(PlacedBench bench)
+    {
+        var history = await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, bench.ProgramId, kinds: ["replay"], ct: Ct);
+        return [.. ToolReply.Rows(history).Cast<MarkupEntry>().Where(line => line.Actor == MarkupEntry.Agent)
+            .Select(line => line.Details!.TryGetValue("left", out var left) ? left.GetRawText() : "none")];
     }
 
     // As an import decodes code, with no line.
