@@ -8158,8 +8158,18 @@ the pass after the one that had kept it.
   under another base keeps no code, red with its base not asked. `PointedFunctionsIntegrationTests` clears code and decodes it
   again under the other instruction set, on the program that carries it, and in the same set on a project built again, each with a
   type line in the journal and without: red with the look asked only of a clear that took data, with it left out of a step's turn,
-  and with it left out of the search for the lines the program holds. `MarkupFoldTests` holds which lines of a place a clear's
-  stands for.
+  and with it left out of the search for the lines the program holds. `SessionReplayTests` writes a session as its calls and
+  compares the whole program, with a type line and without. Code that a definition, a script or an import brought to the place of
+  a clear the program holds stays, a block of the routine below its start and what lies behind a place cleared once more among it,
+  and a second pass writes nothing: red with the engine asked alone, with the search for the run asking it of such a clear, and
+  with a type laid again that the clear had taken back. Four controls have the clear made again, or its `conflict` once more:
+  above a save that did not land, a later save, a pass and a loss behind it or not, red with no line in doubt and with that later
+  save counted; on a separate copy and on a program opened to read, red with any program's account taken; and a clear a pass kept
+  back for the program, red with the line not named and, where the pass's line has no `left`, with that read as none left. Code
+  that a type of another place took is a `conflict` of the clear, red with its own place's lines asked alone. `MarkupFoldTests`
+  holds which lines of a place a clear's stands for, that of a type at another place among them, and by the lines that tell of
+  saves, opens, imports and passes which the program holds for sure, red with a save that landed before an import counted for what
+  a pass brought back.
 
 ## D287 — a function goes behind the type line above it that meets its bytes
 
@@ -8234,5 +8244,9 @@ made ahead of it.
   not, with a type line and without, on a project built again and after a loss: the code and the bodies are as they were live, red
   with the look at the code under a type out, and with one function taken a play. `PointedFunctionsIntegrationTests` makes a
   function again under the other instruction set over code a seed decodes at the import, red with that refusal passed over, and
-  `StubFunctionsTests` a stub whose target waits for a clear, red with the stub left in front. `MarkupFoldTests` holds what a
-  function's line says of the types the program lacked.
+  `StubFunctionsTests` a stub whose target waits for a clear, red with the stub left in front. `SessionReplayTests` has a function
+  refused for data inside its first instruction, a target that waits with the function made before it, a type laid ahead of a
+  function that goes to its place, and ten items in a function's way, at which the ninth play ends the pass: each red with that
+  clause out, the last with the plays going on. `PointedFunctionsIntegrationTests` has one refused inside an instruction that a
+  clear took, red with that refusal passed over. `MarkupFoldTests` holds what a function's line says of the types the program
+  lacked.

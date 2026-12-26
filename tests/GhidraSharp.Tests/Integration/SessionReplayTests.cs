@@ -66,6 +66,7 @@ public sealed class SessionReplayTests : IEngineGated
     [InlineData(AStruct + "D:2080 CI:2080 M:20a0", "existing define_function 1, define_struct 1, set_type 1")]
     [InlineData(AStruct + "D:2080 CI:2080-208b SAVE M:20a0 LOSS", "applied define_function 1; existing define_struct 1, set_type 5")]
     [InlineData(AStruct + "D:2080 CI:2080-208b SAVE D:2080", "existing define_struct 1, set_type 5")]
+    [InlineData(AStruct + "D:2050 CI:2050 D:2050 T:2080=int T:2082=short C:2082 M:2080 SAVE", "existing define_function 1, define_struct 1, set_type 4")]
     [InlineData(AStruct + "D:2080 CI:2080-208b M:20a0 T:20b0=int C:20b0 M:20b0 SAVE", "existing define_function 2, define_struct 1, set_type 7")]
     public async Task Code_that_came_to_a_clears_place_stays_where_the_program_holds_the_clear(string calls, string expected)
     {
