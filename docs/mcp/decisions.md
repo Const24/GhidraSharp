@@ -8308,19 +8308,24 @@ and the session a replay runs on. Beside it four helpers of `Tools/` were used f
   call filter gives the agent the text that the tools' wrapper gave.
 - **The test reads the names in the sources, and not the assembly.** The build holds a file's namespace to its folder (IDE0130), so a
   type of another folder cannot be named without its folder. A file can use a type it does not name, one that a member gives out; in a
-  strict order that member stands below, so its own file would name the folder above and be refused. In the assembly, signatures show no
-  call in a method's body, where every use of `Tools/` from below stood, and a walk over the methods' code misses what the compiler
-  folds away, a constant and a `nameof`.
+  strict order that member stands below, so its own file would name the folder above and be refused, and `Program.cs`, which names every
+  folder, declares no type. In the assembly, signatures show no call in a method's body, where every use of `Tools/` from below stood,
+  and a walk over the methods' code misses what the compiler folds away, a constant and a `nameof`.
 - Rejected: the same order with `ImportLines` and `MarkupJournal` excepted, for the records of an import. The exception is two whole
   files, so a later use of the manager in the journal would pass, and what the test promises is whole only for a strict order.
 - Rejected: `Markup/` over `Session/`. The manager would need an interface over seven of the journal's members, with the summary and the
   placement of an import between the two.
-- **What holds it:** `LayeringTests` reads each source of the project but `Program.cs` for the folders it names, and holds the folders on
-  disk to the ones the order lists: red on the code before the moves, with a replay's program written `Session.ProgramSession`, with a
-  folder the order lacks, and with a reading that finds nothing, as it has to find `Tools/` naming `Session/`, `Session/` naming
-  `Markup/` and `Markup/` naming `Payload/`. It holds what that reading rests on: each file declares its folder's namespace, and no
-  `global using`, no `<Using>` of the project file and no other name for the project's namespace hides a folder, red with each. Its
-  pattern is tried on planted lines: a plain, a static, an aliased and a global `using`, the folder before a type, by a part of the
-  full name and by the whole, and a `cref`, each red with its form out of the pattern; a member called `Session`, another namespace
-  and a comment are not seen. `StandInEngineTests` reads from the server's process what an agent is told by `transfer_markup` on a
-  server too old to mask: red with the call filter's mapping of the library's exception out.
+- **Known limits,** as no reading of names can promise them: a value held as `dynamic`, whose members the compiler does not look up, and a
+  type found by its name at run time.
+- **What holds it:** `LayeringTests` reads the whole text of each source of the project but `Program.cs` for the folders it names, and
+  holds the folders on disk to the ones the order lists: red on the code before the moves, with a replay's program written
+  `Session.ProgramSession`, with a folder the order lacks, and with a reading that finds nothing, as it has to find `Tools/` naming
+  `Session/`, `Session/` naming `Markup/` and `Markup/` naming `Payload/`. It holds what that reading rests on: each file declares its
+  folder's namespace, `Program.cs` declares no type, no `global using` and no other name for the project's namespace hides a folder, and
+  the project file has no `<Using>` at all, red with each. Its pattern is tried on planted texts: a plain, a static, an aliased and a
+  global `using`, one by `global::` and one on two lines; the folder before a type, by a part of the full name, by the whole and by
+  `global::`, behind a range, with a line broken before a dot or behind it, and with `@` before any part; a `cref`; and a name behind a
+  comment or behind a text that holds `//`. Each is red with its form out of the pattern. A member called `Session`, another namespace
+  and a comment whose sentence ends with a folder's name are not seen. `StandInEngineTests` reads from the server's process what an
+  agent is told by `transfer_markup` on a server too old to mask: red with the call filter's mapping of the library's exception out.
+  `ImportSpecTests` holds that each option of the record that moved is a statement by itself (D123), red with each clause out in turn.

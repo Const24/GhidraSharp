@@ -20,8 +20,8 @@ public sealed partial class LayeringTests
 
         var named = Sources(root)
             .Where(source => source != "Program.cs")
-            .SelectMany(source => File.ReadLines(Path.Combine(root, source))
-                .SelectMany((line, i) => FoldersNamedIn(line).Select(folder => (Site: $"{source}:{i + 1}", From: FolderOf(source), To: folder))))
+            .SelectMany(source => FoldersNamedIn(File.ReadAllText(Path.Combine(root, source)))
+                .Select(name => (Site: $"{source}:{name.Line}", From: FolderOf(source), To: name.Folder)))
             .Where(use => use.To != use.From)
             .ToList();
 
@@ -40,26 +40,28 @@ public sealed partial class LayeringTests
         static int PlaceInOrder(string? folder) => folder is null ? HighestFirst.Length : Array.IndexOf(HighestFirst, folder);
     }
 
-    // What the reading above rests on. A type in another namespace than its folder's would be used with no folder named, and
-    // so would a folder opened for every file at once; and one behind another name for the project's namespace is not seen.
+    // What the reading above rests on. With no folder named, a file could use a type in another namespace than its folder's, one
+    // of a folder opened for every file at once, and one that a type of Program.cs, which names them all, gives out. And a folder
+    // behind another name for the project's namespace is not seen.
     [Fact]
     public void Every_type_stands_in_the_namespace_of_its_folder()
     {
         var root = ProjectFolder();
-        var sources = Sources(root);
+        var code = Sources(root).ToDictionary(source => source, source => WithoutComments(File.ReadAllText(Path.Combine(root, source))));
 
-        Assert.Empty(sources
-            .Where(source => source != "Program.cs")
-            .Select(source => (Source: source, Declared: string.Join(", ", NamespaceLine().Matches(File.ReadAllText(Path.Combine(root, source))).Select(m => m.Groups["name"].Value))))
+        Assert.Empty(code
+            .Where(file => file.Key != "Program.cs")
+            .Select(file => (Source: file.Key, Declared: string.Join(", ", NamespaceLine().Matches(file.Value).Select(m => m.Groups["name"].Value))))
             .Where(file => file.Declared != string.Join('.', [Project, .. file.Source.Split('/')[..^1]]))
             .Select(file => $"{file.Source} declares {(file.Declared.Length == 0 ? "no namespace" : file.Declared)}"));
-        Assert.Empty(sources
-            .SelectMany(source => File.ReadLines(Path.Combine(root, source))
-                .Where(line => (line.TrimStart().StartsWith("global using ", StringComparison.Ordinal) && FoldersNamedIn(line).Any()) || AnotherName().IsMatch(line))
-                .Select(line => $"{source} hides which folder it uses: {line}")));
+        Assert.Empty(TypeDeclaration().Matches(code["Program.cs"]).Select(m => $"Program.cs declares a type: {m.Value}"));
+        Assert.Empty(code
+            .SelectMany(file => GlobalUsing().Matches(file.Value).Where(m => FoldersNamedIn(m.Value).Any()).Concat(AnotherName().Matches(file.Value))
+                .Select(m => $"{file.Key} hides which folder it uses: {m.Value}")));
+        // Any: MSBuild writes a namespace in more ways than a reading of one can know.
         Assert.DoesNotContain(
-            XDocument.Load(Path.Combine(root, "GhidraSharp.Mcp.csproj")).Descendants("Using"),
-            item => item.Attribute("Include")?.Value.StartsWith(Project, StringComparison.Ordinal) == true);
+            XDocument.Load(Path.Combine(root, "GhidraSharp.Mcp.csproj")).Descendants(),
+            item => item.Name.LocalName.Equals("Using", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]
@@ -67,15 +69,27 @@ public sealed partial class LayeringTests
     [InlineData("using static Const24.GhidraSharp.Mcp.Tools.GraphTools;", "Tools")]
     [InlineData("using Verbs = Const24.GhidraSharp.Mcp.Tools;", "Tools")]
     [InlineData("global using Const24.GhidraSharp.Mcp.Tools;", "Tools")]
+    [InlineData("using global::Const24.GhidraSharp.Mcp.Tools;", "Tools")]
+    [InlineData("using Verbs =\n    Const24.GhidraSharp.Mcp.Tools;", "Tools", 2)]
+    [InlineData("using @Verbs = @Const24.@GhidraSharp.@Mcp.@Tools;", "Tools")]
     [InlineData("        var seen = Tools.GraphTools.Fingerprint(client, function);", "Tools")]
     [InlineData("        var seen = Mcp.Tools.GraphTools.Fingerprint(client, function);", "Tools")]
+    [InlineData("        var seen = @Const24.@GhidraSharp.@Mcp.@Tools.@GraphTools.Fingerprint(client, function);", "Tools")]
+    [InlineData("        var seen = Tools\n            .GraphTools.Fingerprint(client, function);", "Tools")]
+    [InlineData("        var seen = Tools.\n            GraphTools.Fingerprint(client, function);", "Tools")]
+    [InlineData("        var seen = Const24.\n            GhidraSharp\n            .Mcp\n            .Tools.GraphTools.Fingerprint(client, function);", "Tools", 4)]
+    [InlineData("        return key[..Tools.GraphTools.Shortest];", "Tools")]
+    [InlineData("        // The key is hashed.\n        Tools.GraphTools.Fingerprint(client, function);", "Tools", 2)]
+    [InlineData("""        return mark == '"' ? "//" : Tools.GraphTools.Note;""", "Tools")]
     [InlineData("    private readonly global::Const24.GhidraSharp.Mcp.Session.ProgramSession _session;", "Session")]
     [InlineData("""    /// <summary>What <see cref="Session.ProgramSession"/> holds.</summary>""", "Session")]
     [InlineData("        await lease.Session.Client.SaveAsync(ct);", null)]
+    [InlineData("        await lease.\n            Session.Client.SaveAsync(ct);", null)]
     [InlineData("using System.Text;", null)]
     [InlineData("    // The Tools an agent calls, and the Session. Markup is read later.", null)]
-    public void The_reading_sees_a_folder_however_it_is_named(string line, string? folder) =>
-        Assert.Equal(folder is null ? [] : [folder], FoldersNamedIn(line));
+    [InlineData("    // It goes with the Session.\n    private int _held;", null)]
+    public void The_reading_sees_a_folder_however_it_is_named(string text, string? folder, int line = 1) =>
+        Assert.Equal(folder is null ? [] : [(folder, line)], FoldersNamedIn(text));
 
     private static string ProjectFolder()
     {
@@ -91,21 +105,52 @@ public sealed partial class LayeringTests
 
     private static string? FolderOf(string source) => source.Split('/') is [var folder, _, ..] ? folder : null;
 
-    private static IEnumerable<string> FoldersNamedIn(string line) => FolderName().Matches(line).Select(m => m.Groups["folder"].Value);
+    private static IEnumerable<(string Folder, int Line)> FoldersNamedIn(string text)
+    {
+        var code = WithoutComments(text);
+        return FolderName().Matches(code).Select(m => m.Groups["folder"]).Select(name => (name.Value, 1 + code.AsSpan(0, name.Index).Count('\n')));
+    }
 
-    [GeneratedRegex(@"^namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline)]
+    // A sentence can end with a folder's name, or before one, and its full stop reads as a member's dot. So a comment is
+    // blank, but for the crefs in it, which the compiler resolves, and every name keeps its place.
+    private static string WithoutComments(string text) =>
+        LiteralOrComment().Replace(text, m => m.Value[0] == '/' ? CrefOrCharacter().Replace(m.Value, part => part.Length > 1 ? part.Value : " ") : m.Value);
+
+    [GeneratedRegex("""
+        "(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)'|//.*
+        """)]
+    private static partial Regex LiteralOrComment();
+
+    [GeneratedRegex("""
+        cref="[^"]*"|.
+        """)]
+    private static partial Regex CrefOrCharacter();
+
+    [GeneratedRegex(@"^\s*namespace\s+(?<name>[\w.]+)", RegexOptions.Multiline)]
     private static partial Regex NamespaceLine();
 
-    [GeneratedRegex(@"\busing\s+\w+\s*=\s*(?:global::)?(?:Const24|(?:Const24\.)?GhidraSharp|(?:(?:Const24\.)?GhidraSharp\.)?Mcp)\s*;")]
+    [GeneratedRegex(@"(?<![\w.@])(?:class|struct|record|interface|enum|delegate)\s+@?\w+")]
+    private static partial Regex TypeDeclaration();
+
+    [GeneratedRegex(@"\bglobal\s+using\s[^;]*;")]
+    private static partial Regex GlobalUsing();
+
+    private const string Dot = @"\s*\.\s*";
+
+    // As much of a folder's full name as a line in this project has to give.
+    private const string Above = $@"(?:(?:(?:@?Const24{Dot})?@?GhidraSharp{Dot})?@?Mcp{Dot})?";
+
+    private const string Alias = @"@?\w+\s*=\s*";
+
+    private const string Root = @"(?:global\s*::\s*)?";
+
+    [GeneratedRegex($@"\busing\s+{Alias}{Root}(?:@?Const24|(?:@?Const24{Dot})?@?GhidraSharp|(?:(?:@?Const24{Dot})?@?GhidraSharp{Dot})?@?Mcp)\s*;")]
     private static partial Regex AnotherName();
 
-    // As much of the full name as a line in this project has to give.
-    private const string Above = @"(?:(?:(?:Const24\.)?GhidraSharp\.)?Mcp\.)?";
-
     // A directive that opens the folder's namespace, or the folder before a type, in code or in a cref. A member of the
-    // folder's name stands behind a dot.
+    // folder's name stands behind one dot, and what stands behind two is the end of a range.
     [GeneratedRegex(
-        $@"^\s*(?:global\s+)?using\s+(?:\w+\s*=\s*)?(?:global::)?{Above}(?<folder>{Folders})\s*;" +
-        $@"|(?<![\w.]){Above}(?<folder>{Folders})\.\w")]
+        $@"\busing\s+(?:{Alias})?{Root}{Above}@?(?<folder>{Folders})\s*;" +
+        $@"|(?<![\w@]|(?<!\.)\.\s*){Above}@?(?<folder>{Folders}){Dot}@?\w")]
     private static partial Regex FolderName();
 }
