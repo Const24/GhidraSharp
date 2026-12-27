@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol;
 
-namespace Const24.GhidraSharp.Mcp.Session;
+namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>One value of the context an import or a decode is told, as a caller states it and as the store keeps it.</summary>
 /// <param name="Register">The field of the language's context register, spelled as the language spells it.</param>

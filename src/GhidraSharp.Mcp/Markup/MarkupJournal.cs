@@ -6,7 +6,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -496,7 +495,7 @@ public sealed partial class MarkupJournal(string baseDir) : IDisposable
             kind = MarkupEntry.ImportKind,
             actor = MarkupEntry.Agent,
             engineVersion = NullIfEmpty(imported.EngineVersion),
-            sha256 = PersistStore.Sha256OfKey(key),
+            sha256 = AnalysisStore.Sha256OfKey(key),
             program = imported.Program,
             processor = imported.Processor,
             compiler = imported.Compiler,

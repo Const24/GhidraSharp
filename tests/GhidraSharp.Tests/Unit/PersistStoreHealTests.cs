@@ -1,4 +1,5 @@
 using System.Runtime.Versioning;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -213,7 +214,7 @@ public sealed class PersistStoreHealTests : IDisposable
     {
         var dir = MakeProject(healthy: true);
         var store = NewStore();
-        store.SaveImport(Sha, new PersistStore.ImportSpec(null, null, null));
+        store.SaveImport(Sha, new ImportSpec(null, null, null));
         File.Delete(Path.Combine(dir, ".program"));
 
         Assert.Null(store.Heal(Sha));

@@ -62,10 +62,10 @@ internal sealed class ToolBench : IAsyncDisposable
             maxOpen);
 
     public static Task<ToolBench> OpenAsync(byte[] image, bool writable, string? baseAddress = X86Image.Base, string? language = X86Image.Language) =>
-        OpenAsync(image, writable, new PersistStore.ImportSpec(language, baseAddress, null));
+        OpenAsync(image, writable, new ImportSpec(language, baseAddress, null));
 
     /// <summary>The image opened on the real engine as <paramref name="spec"/> places it, a memory plan among what it can name.</summary>
-    public static async Task<ToolBench> OpenAsync(byte[] image, bool writable, PersistStore.ImportSpec spec)
+    public static async Task<ToolBench> OpenAsync(byte[] image, bool writable, ImportSpec spec)
     {
         var engine = TestEngine.Real();
 

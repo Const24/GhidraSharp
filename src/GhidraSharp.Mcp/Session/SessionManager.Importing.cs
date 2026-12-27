@@ -8,7 +8,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 public sealed partial class SessionManager
 {
     private async Task<(GhidraServer Server, string ProgramName, ProgramInfo Opened, ImportOutcome? Imported, string SourcePath)> OpenOrCreateAsync(
-        string key, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
+        string key, string sourcePath, bool writable, ImportSpec spec, CancellationToken ct)
     {
         // Before trusting the cache: clear a lock whose owner is gone and clear away an entry a
         // killed import left half-written, so a previous crash can't make this open fail forever.
@@ -166,7 +166,7 @@ public sealed partial class SessionManager
     // The import is where a headerless binary fails, and Ghidra's own words for it —
     // "LoadException: No load spec found" — name neither the cause nor the cure.
     private static async Task<ProgramInfo> ImportAsync(
-        GhidraServer server, string sourcePath, string projectDir, PersistStore.ImportSpec spec, SeedList? seeds, CancellationToken ct)
+        GhidraServer server, string sourcePath, string projectDir, ImportSpec spec, SeedList? seeds, CancellationToken ct)
     {
         var languageId = spec.LanguageId?.Trim() ?? "";
         try
@@ -228,7 +228,7 @@ public sealed partial class SessionManager
     // unstated is "don't care", so the first import answers every open it agrees with, as it always has, and an agent
     // replaying its own recorded call after a restart reaches the program it had. A placement the first import does not
     // agree with is another import beside it, found again by the same rule, and made when none agrees.
-    private string KeyFor(string sha, PersistStore.ImportSpec wanted)
+    private string KeyFor(string sha, ImportSpec wanted)
     {
         if (wanted.IsEmpty)
         {
@@ -269,7 +269,7 @@ public sealed partial class SessionManager
 
     // KeyFor chose this key for what the caller stated, so a disagreement here is two placements whose tags are the same,
     // or a record edited by hand. Either way the program is not the one the caller named, and answering with it would be a lie.
-    private void RefuseImportChange(string key, PersistStore.ImportSpec wanted)
+    private void RefuseImportChange(string key, ImportSpec wanted)
     {
         if (wanted.IsEmpty || !store.IsImportFinished(key))
         {
@@ -288,7 +288,7 @@ public sealed partial class SessionManager
     }
 
     // The first field the caller stated that the import at key was not placed with, or null when it agrees with them all.
-    private string? Disagreement(string key, PersistStore.ImportSpec wanted, string? wantedSeeds)
+    private string? Disagreement(string key, ImportSpec wanted, string? wantedSeeds)
     {
         var imported = PlacedAs(key);
         return Conflict("languageId", wanted.LanguageId, imported.LanguageId, "left to its container", SameLiteral)
@@ -303,7 +303,7 @@ public sealed partial class SessionManager
     // Where the import at key stands: as its caller stated, and where it left the language, base or entry to the container
     // or the loader, what the import came to. That is what list_store shows, and an agent that states it back asks for this
     // program, not for a copy of it beside it (D125). An import from before D124 recorded only what was stated.
-    private PersistStore.ImportSpec PlacedAs(string key)
+    private ImportSpec PlacedAs(string key)
     {
         var stated = store.ReadImport(key);
         return store.ReadImportedAs(key) is not { } came
@@ -317,7 +317,7 @@ public sealed partial class SessionManager
     }
 
     // How an import was placed, in the names open_program takes, for a caller choosing between imports.
-    private static string Placement(PersistStore.ImportSpec imported)
+    private static string Placement(ImportSpec imported)
     {
         var fields = new (string Name, string? Value)[]
         {
@@ -405,7 +405,7 @@ public sealed partial class SessionManager
     /// was made in, stated or its container's, which is the language its context is of (<c>null</c> where not recorded).
     /// </returns>
     /// <exception cref="McpException">The id names nothing here, or its import stated no language, base, memory plan or context.</exception>
-    public (string Key, PersistStore.ImportSpec Placement, string? Language) PlacementOf(string programId)
+    public (string Key, ImportSpec Placement, string? Language) PlacementOf(string programId)
     {
         var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
             ?? store.FinishedKeys().FirstOrDefault(k => ProgramSession.IdFor(k) == programId)

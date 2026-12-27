@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -24,7 +23,7 @@ internal sealed record ImportPlacement(
     [property: JsonPropertyName("context")] IReadOnlyList<ContextEntry>? Context = null)
 {
     /// <summary>What <paramref name="spec"/> states, or <c>null</c> when it left everything to the container.</summary>
-    public static ImportPlacement? Of(PersistStore.ImportSpec spec) =>
+    public static ImportPlacement? Of(ImportSpec spec) =>
         spec.IsEmpty
             ? null
             : new ImportPlacement(
@@ -38,7 +37,7 @@ internal sealed record ImportPlacement(
                 spec.Context is null or { Count: 0 } ? null : spec.Context);
 
     /// <summary>The same as a request.</summary>
-    public PersistStore.ImportSpec ToSpec() =>
+    public ImportSpec ToSpec() =>
         new(Language, Base, Entry)
         {
             MemoryPlan = MemoryPlan,

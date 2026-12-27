@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -36,10 +35,10 @@ internal sealed record MarkupSummary(
     int Replayed,
     bool FreshlyImported,
     int DamagedLines,
-    IReadOnlyList<PersistStore.QuarantinedEntry> Quarantined,
+    IReadOnlyList<AnalysisStore.QuarantinedEntry> Quarantined,
     string Note,
     int Analyses = 0,
-    PersistStore.ImportProvenance? UnrecordedImport = null)
+    AnalysisStore.ImportProvenance? UnrecordedImport = null)
 {
     internal bool HasAnything => Edits > 0 || Scripts > 0 || Analyses > 0 || DamagedLines > 0 || Quarantined.Count > 0;
 
@@ -54,7 +53,7 @@ internal sealed record MarkupSummary(
     /// <param name="store">The store the program's entry is in.</param>
     /// <param name="key">The program's store key.</param>
     /// <param name="copy">The copy the summary is read on, or <c>null</c> when it is read on the program itself.</param>
-    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries, PersistStore store, string key, CopyOf? copy = null) =>
+    internal static MarkupSummary Of(IReadOnlyList<MarkupEntry> entries, AnalysisStore store, string key, CopyOf? copy = null) =>
         Of(entries, store.ReadImportedBy(key), store.QuarantinedFolders(key), copy);
 
     /// <summary>
@@ -82,7 +81,7 @@ internal sealed record MarkupSummary(
     /// <param name="setAside">The folders the store's quarantine holds for this key.</param>
     /// <param name="copy">The copy the summary is read on, or <c>null</c> when it is read on the program itself.</param>
     internal static MarkupSummary Of(
-        IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
+        IReadOnlyList<MarkupEntry> entries, AnalysisStore.ImportProvenance? storeImport, IReadOnlyList<string> setAside, CopyOf? copy = null)
     {
         int edits = 0, scripts = 0, analyses = 0, damaged = 0, format1Edits = 0, otherFormEdits = 0, otherFormBeforeImport = 0;
         int unsaved = 0, carriedByAttempt = 0, lost = 0, saveUnknown = 0, beforeImport = 0, sinceImport = 0, replayed = 0;
@@ -91,7 +90,7 @@ internal sealed record MarkupSummary(
         int unsavedRuns = 0, savedSinceCopy = 0, unsavedSinceCopy = 0, carriedSinceCopy = 0;
         bool imported = false, replayCutOff = false;
         string? last = null;
-        List<PersistStore.QuarantinedEntry> quarantined = [];
+        List<AnalysisStore.QuarantinedEntry> quarantined = [];
         var unrecorded = UnrecordedImportOf(entries, storeImport);
         var unrecordedAt = unrecorded?.At;
 
@@ -165,7 +164,7 @@ internal sealed record MarkupSummary(
                 // Said for as long as the folder is there: taking it away is how its owner says it is dealt with.
                 if (entry.Detail("path") is { } path && Directory.Exists(path))
                 {
-                    quarantined.Add(new PersistStore.QuarantinedEntry(path, entry.Detail("reason") ?? ""));
+                    quarantined.Add(new AnalysisStore.QuarantinedEntry(path, entry.Detail("reason") ?? ""));
                 }
             }
             else if (entry.Kind == MarkupEntry.ReplayKind)
@@ -200,7 +199,7 @@ internal sealed record MarkupSummary(
 
         // Named by folder, as the store's base may be spelled otherwise than when the line was written.
         var named = quarantined.Select(q => Path.GetFileName(q.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        quarantined.AddRange(setAside.Where(dir => !named.Contains(Path.GetFileName(dir))).Select(dir => new PersistStore.QuarantinedEntry(dir, SetAsideElsewhere)));
+        quarantined.AddRange(setAside.Where(dir => !named.Contains(Path.GetFileName(dir))).Select(dir => new AnalysisStore.QuarantinedEntry(dir, SetAsideElsewhere)));
 
         var fresh = imported && sinceImport == 0;
         return new MarkupSummary(
@@ -241,7 +240,7 @@ internal sealed record MarkupSummary(
     // The store's import, where no import line here is it: a batch run's, or one into an entry another process healed, or
     // an entry moved out or a store wiped by hand. Only one later than the last import line counts: an older one says the
     // lines and the entry disagree, and the lines are read as they were.
-    private static PersistStore.ImportProvenance? UnrecordedImportOf(IReadOnlyList<MarkupEntry> entries, PersistStore.ImportProvenance? storeImport)
+    private static AnalysisStore.ImportProvenance? UnrecordedImportOf(IReadOnlyList<MarkupEntry> entries, AnalysisStore.ImportProvenance? storeImport)
     {
         if (storeImport?.At is not { } at)
         {
@@ -271,7 +270,7 @@ internal sealed record MarkupSummary(
 
     private static string Describe(
         int edits, int format1Edits, int otherFormEdits, int otherFormBeforeImport, int scripts, int analyses, int unsaved, int unsavedSinceCopy, int savedSinceCopy, int lost, int saveUnknown, int beforeImport, bool replayCutOff, int replayed, bool fresh,
-        int damaged, int quarantined, PersistStore.ImportProvenance? unrecorded, CopyOf? copy)
+        int damaged, int quarantined, AnalysisStore.ImportProvenance? unrecorded, CopyOf? copy)
     {
         var note = new StringBuilder("markup_history lists what is on record for this binary.");
         if (copy is { AsImported: true })

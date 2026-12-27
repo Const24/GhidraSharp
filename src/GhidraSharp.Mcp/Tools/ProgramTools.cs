@@ -202,7 +202,7 @@ public sealed class ProgramTools
         }
         // All of these are import-time: they are baked into the cached project, so a reopen that agrees with them opens
         // it, and one naming a different one opens the import made with what it names (D123).
-        var spec = new PersistStore.ImportSpec(languageId, baseAddress, entryPoint)
+        var spec = new ImportSpec(languageId, baseAddress, entryPoint)
         {
             MemoryPlan = memoryPlan,
             AnalyzerOptions = analyzerOptions,

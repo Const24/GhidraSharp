@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Tests.Unit;
 

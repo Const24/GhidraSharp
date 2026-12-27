@@ -1,4 +1,4 @@
-using Const24.GhidraSharp.Mcp.Session;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Integration;

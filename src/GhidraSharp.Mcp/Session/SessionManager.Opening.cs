@@ -25,7 +25,7 @@ public sealed partial class SessionManager
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ProgramSession> OpenAsync(
-        string shaOrPath, bool writable, PersistStore.ImportSpec? import = null, CancellationToken ct = default) =>
+        string shaOrPath, bool writable, ImportSpec? import = null, CancellationToken ct = default) =>
         (await OpenReportingAsync(shaOrPath, writable, import, ct).ConfigureAwait(false)).Session;
 
     /// <summary>What an open came to: the session, and whether this call is the one that made a read-only session writable.</summary>
@@ -33,10 +33,10 @@ public sealed partial class SessionManager
 
     /// <summary><see cref="OpenAsync"/>, for a caller that tells its own caller what the open changed for everyone holding the id.</summary>
     internal async Task<Opened> OpenReportingAsync(
-        string shaOrPath, bool writable, PersistStore.ImportSpec? import = null, CancellationToken ct = default)
+        string shaOrPath, bool writable, ImportSpec? import = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
-        var spec = import ?? new PersistStore.ImportSpec(null, null, null);
+        var spec = import ?? new ImportSpec(null, null, null);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
 
         while (true)
@@ -170,7 +170,7 @@ public sealed partial class SessionManager
     // The long part of an open: runs OUTSIDE the gate so an import (minutes) never blocks reads on
     // other programs. Registration at the end retakes the gate briefly.
     private async Task<ProgramSession> OpenAndRegisterAsync(
-        string key, string sourcePath, bool writable, PersistStore.ImportSpec spec, CancellationToken ct)
+        string key, string sourcePath, bool writable, ImportSpec spec, CancellationToken ct)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try

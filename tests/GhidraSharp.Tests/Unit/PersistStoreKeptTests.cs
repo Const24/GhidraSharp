@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Tests.Unit;
@@ -19,7 +20,7 @@ public sealed class PersistStoreKeptTests
 
     private static readonly DateTime At = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static readonly PersistStore.ImportSpec Placed = new("x86:LE:32:default", "0x1000", null);
+    private static readonly ImportSpec Placed = new("x86:LE:32:default", "0x1000", null);
 
     private static AnalysisStore.ImportProvenance By(DateTime at) => new(at, "test", 1, at, "machine");
 
@@ -28,7 +29,7 @@ public sealed class PersistStoreKeptTests
     {
         var database = Project(store, key);
         store.SaveProgramName(key, "image.bin");
-        store.SaveImport(key, new PersistStore.ImportSpec(null, null, null), importedBy: By(at));
+        store.SaveImport(key, new ImportSpec(null, null, null), importedBy: By(at));
         return database;
     }
 
@@ -116,7 +117,7 @@ public sealed class PersistStoreKeptTests
     public void What_the_store_keeps_is_no_entry_and_a_key_written_before_it_kept_anything_is_the_key_still()
     {
         var store = NewStore();
-        var placed = new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "0x1000", "0x1100")
+        var placed = new ImportSpec("SuperH:BE:32:SH-2", "0x1000", "0x1100")
         {
             MemoryPlan = [new MemoryPlanEntry("io", "0xFFFF8000", "0x1000", "rw")],
         };

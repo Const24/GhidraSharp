@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -16,7 +17,7 @@ public sealed class PersistStoreEntriesTests
         var store = new PersistStore(root);
         Import(store, ShaA);
         store.SaveProgramName(ShaA, "image.bin");
-        store.SaveImport(ShaA, new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "1000", null), analyzedByServer: "9.9.9");
+        store.SaveImport(ShaA, new ImportSpec("SuperH:BE:32:SH-2", "1000", null), analyzedByServer: "9.9.9");
         Import(store, ShaB);
         store.SaveProgramName(ShaB, "other.bin");
         // A damaged project set aside, a folder an import left with no project in it, and the project a failed
@@ -40,7 +41,7 @@ public sealed class PersistStoreEntriesTests
     {
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_store_entries_").FullName);
         Import(store, ShaA);
-        store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), analyzedByServer: "9.9.9");
+        store.SaveImport(ShaA, new ImportSpec(null, null, null), analyzedByServer: "9.9.9");
 
         var entry = Assert.Single(store.Entries());
 
@@ -55,7 +56,7 @@ public sealed class PersistStoreEntriesTests
         // The placement record decides whether a reopen is refused, so a new field in it would refuse every old entry.
         var store = new PersistStore(Directory.CreateTempSubdirectory("ghs_store_entries_").FullName);
         Import(store, ShaA);
-        store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), analyzedByServer: "9.9.9");
+        store.SaveImport(ShaA, new ImportSpec(null, null, null), analyzedByServer: "9.9.9");
 
         Assert.True(store.ReadImport(ShaA).IsEmpty);
     }
@@ -70,10 +71,10 @@ public sealed class PersistStoreEntriesTests
         var second = ShaA + "-0123abcd";
         Import(store, ShaA);
         store.SaveProgramName(ShaA, "image.bin");
-        store.SaveImport(ShaA, new PersistStore.ImportSpec("SuperH:BE:32:SH-2", "1000", null));
+        store.SaveImport(ShaA, new ImportSpec("SuperH:BE:32:SH-2", "1000", null));
         Import(store, second);
         store.SaveProgramName(second, "image.bin");
-        store.SaveImport(second, new PersistStore.ImportSpec("SuperH:BE:32:SH-2A", "1000", null));
+        store.SaveImport(second, new ImportSpec("SuperH:BE:32:SH-2A", "1000", null));
 
         var rows = await ListStoreAsync(root);
 
@@ -147,7 +148,7 @@ public sealed class PersistStoreEntriesTests
         store.SaveProgramName(ShaA, "image.bin");
         var by = PersistStore.ImportProvenance.OfThisProcess("client 1.0\nlanguage=ARM:LE:32:v7\r\nbase=1000");
 
-        store.SaveImport(ShaA, new PersistStore.ImportSpec(null, null, null), importedBy: by);
+        store.SaveImport(ShaA, new ImportSpec(null, null, null), importedBy: by);
 
         Assert.True(store.ReadImport(ShaA).IsEmpty);
         var row = Assert.Single(await ListStoreAsync(root));

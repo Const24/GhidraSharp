@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Tests.Correctness;
 
@@ -117,7 +117,7 @@ public sealed class VolatileMaskFixture : IAsyncLifetime
             new("code", "0x2000", $"0x{image.Length:x}", "rx"),
             new("io", "0xffffe000", "0x100", "rw", Volatile: true),
         ];
-        var bench = await ToolBench.OpenAsync(image, true, new PersistStore.ImportSpec(Sh2Image.Language, Sh2Image.Base, null) { MemoryPlan = plan });
+        var bench = await ToolBench.OpenAsync(image, true, new ImportSpec(Sh2Image.Language, Sh2Image.Base, null) { MemoryPlan = plan });
         try
         {
             foreach (var entry in VolatileMaskImage.Entries)

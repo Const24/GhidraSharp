@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 
@@ -67,7 +68,7 @@ public sealed class SharedStartTests
         }
 
         public Task<ProgramSession> OpenAsync(CancellationToken ct) =>
-            Sessions.OpenAsync(Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x1000", null), ct);
+            Sessions.OpenAsync(Image, writable: false, new ImportSpec(Sh2, "0x1000", null), ct);
 
         public Task<IDisposable> HoldImportLockAsync() =>
             Store.AcquireImportLockAsync(Sha, TestContext.Current.CancellationToken);
@@ -230,7 +231,7 @@ public sealed class SharedStartTests
         var held = await run.HoldImportLockAsync();
 
         var first = run.OpenAsync(ct);
-        var second = run.Sessions.OpenAsync(run.Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x2000", null), ct);
+        var second = run.Sessions.OpenAsync(run.Image, writable: false, new ImportSpec(Sh2, "0x2000", null), ct);
         held.Dispose();
 
         var mine = await first.WaitAsync(EngineBound, ct);
@@ -252,7 +253,7 @@ public sealed class SharedStartTests
         var held = await run.HoldImportLockAsync();
 
         var here = run.OpenAsync(ct);
-        var there = other.OpenAsync(run.Image, writable: false, new PersistStore.ImportSpec(Sh2, "0x2000", null), ct);
+        var there = other.OpenAsync(run.Image, writable: false, new ImportSpec(Sh2, "0x2000", null), ct);
         held.Dispose();
 
         var mine = await here.WaitAsync(EngineBound, ct);

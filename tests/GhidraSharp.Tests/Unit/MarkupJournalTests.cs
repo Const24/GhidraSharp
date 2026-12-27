@@ -266,7 +266,7 @@ public sealed class MarkupJournalTests : IDisposable
         var before = ImportLines.LastPlacement(await journal.ReadAsync(Sha, TestContext.Current.CancellationToken))!.ToSpec();
 
         Assert.Null(before.Context);
-        Assert.Equal(PersistStore.ImportTagFor(new PersistStore.ImportSpec("PowerPC:BE:64:VLE-32addr", "0", null), null), PersistStore.ImportTagFor(before, null));
+        Assert.Equal(PersistStore.ImportTagFor(new ImportSpec("PowerPC:BE:64:VLE-32addr", "0", null), null), PersistStore.ImportTagFor(before, null));
 
         const string With = """{"v":2,"ts":"2026-01-02T00:00:00Z","kind":"import","actor":"agent","placement":{"language":"PowerPC:BE:64:VLE-32addr","base":"0","context":[{"register":"vle","value":1,"start":"0","end":"ff"},{"register":"vle","value":0}]}}""";
         await File.AppendAllLinesAsync(journal.PathFor(Sha), [With], TestContext.Current.CancellationToken);

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -44,14 +45,14 @@ public sealed class HeldProjectTests
         }
 
         public Task<ProgramSession> OpenAsync(SessionManager sessions, bool writable) =>
-            sessions.OpenAsync(Image, writable, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
+            sessions.OpenAsync(Image, writable, new ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
 
         // Another binary, whose open takes the one slot each server has and so suspends the program.
         public async Task OpenAnotherAsync(SessionManager sessions)
         {
             var another = Path.ChangeExtension(Image, ".other.bin");
             await File.WriteAllBytesAsync(another, [.. X86Image.FiveFunctions(), 0x90], Ct);
-            await sessions.OpenAsync(another, writable: false, new PersistStore.ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
+            await sessions.OpenAsync(another, writable: false, new ImportSpec(X86Image.Language, X86Image.Base, null), Ct);
         }
 
         public async ValueTask DisposeAsync()

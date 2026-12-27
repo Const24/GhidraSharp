@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Tests.Unit;
@@ -5,7 +6,7 @@ namespace Const24.GhidraSharp.Tests.Unit;
 /// <summary>An import's tag names its folder in the store, so a tag that moves strands the import made under it.</summary>
 public sealed class ImportTagTests
 {
-    private static PersistStore.ImportSpec Placed(params MemoryPlanEntry[] plan) =>
+    private static ImportSpec Placed(params MemoryPlanEntry[] plan) =>
         new("SuperH:BE:32:SH-2", "0x2000", "0x2000") { MemoryPlan = plan };
 
     private static readonly MemoryPlanEntry Code = new("code", "0x2000", "0x50", "rx");

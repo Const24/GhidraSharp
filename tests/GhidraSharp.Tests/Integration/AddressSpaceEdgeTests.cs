@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Tests.Integration;
@@ -168,7 +169,7 @@ public sealed class AddressSpaceEdgeTests : IEngineGated
         var otherPath = Path.Combine(bench.Work, "rebuilt.bin");
         await File.WriteAllBytesAsync(otherPath, rebuilt, Ct);
         var other = await bench.Sessions.OpenAsync(
-            otherPath, false, new Const24.GhidraSharp.Mcp.Session.PersistStore.ImportSpec(WordAddressed, "0x0", null), Ct);
+            otherPath, false, new ImportSpec(WordAddressed, "0x0", null), Ct);
 
         var compared = await NavigationTools.CompareBytes(bench.Sessions, bench.ProgramId, "code:0000", Length, otherProgramId: other.ProgramId, ct: Ct);
         var written = await NavigationTools.ReadBytes(bench.Sessions, bench.Options, other.ProgramId, "code:0000", Length, toFile: true, ct: Ct);

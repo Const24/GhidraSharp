@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Protocol;

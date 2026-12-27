@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using static Const24.GhidraSharp.Tests.Integration.JournalBench;
 
@@ -124,7 +124,7 @@ public sealed class JournalEditLinesTests : IEngineGated
         await using var sessions = Sessions(root, "store", options, journal);
 
         var session = await sessions.OpenAsync(
-            image, writable: true, new PersistStore.ImportSpec(Sh2, Base, "0x1010"), ct);
+            image, writable: true, new ImportSpec(Sh2, Base, "0x1010"), ct);
 
         var applied = await session.Client.ApplyDataTypeAsync("0x100e", "int", ct);
 
@@ -200,7 +200,7 @@ public sealed class JournalEditLinesTests : IEngineGated
         using var journal = new MarkupJournal(Path.Combine(root, "journal"));
         await using var sessions = Sessions(root, "store", options, journal);
 
-        var session = await sessions.OpenAsync(image, writable: true, new PersistStore.ImportSpec(Sh2, Base, null), ct);
+        var session = await sessions.OpenAsync(image, writable: true, new ImportSpec(Sh2, Base, null), ct);
 
         var applied = await session.Client.ApplyDataTypeAsync("1001", "string", ct);
 

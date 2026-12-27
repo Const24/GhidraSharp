@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
@@ -220,7 +221,7 @@ public sealed class McpSessionTests : IEngineGated
         // nothing, and before the entry defaulted to the base nothing was decoded: the reported "0 functions".
         const string Base = "0xABCD0000";
         var session = await sessions.OpenAsync(
-            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, Base, null), ct);
+            raw, writable: false, new ImportSpec(sh2.Id, Base, null), ct);
         Assert.Equal(sh2.Id, session.Import?.LanguageId);
         Assert.Equal(Base, session.Import?.BaseAddress);
 
@@ -243,24 +244,24 @@ public sealed class McpSessionTests : IEngineGated
         // Language, base and entry are all baked in, so naming a different placement for an already-imported binary
         // opens another program beside it: quietly answering with the original would let the caller believe an
         // import happened that did not (D123).
-        var rebased = await sessions.OpenAsync(raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "0x1000", null), ct);
+        var rebased = await sessions.OpenAsync(raw, writable: false, new ImportSpec(sh2.Id, "0x1000", null), ct);
         Assert.StartsWith(session.ProgramId + "-", rebased.ProgramId, StringComparison.Ordinal);
         Assert.Equal("0x1000", rebased.Import?.BaseAddress);
 
         // The same placement spelled differently is the same request, not a conflict.
         var again = await sessions.OpenAsync(
-            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "abcd0000", null), ct);
+            raw, writable: false, new ImportSpec(sh2.Id, "abcd0000", null), ct);
         Assert.Equal(session.ProgramId, again.ProgramId);
         // A base is always in the default space, so naming that space changes nothing.
         var spaced = await sessions.OpenAsync(
-            raw, writable: false, new PersistStore.ImportSpec(sh2.Id, "ram:abcd0000", null), ct);
+            raw, writable: false, new ImportSpec(sh2.Id, "ram:abcd0000", null), ct);
         Assert.Equal(session.ProgramId, spaced.ProgramId);
 
         // A misspelled id fails on the spelling, before paying for an import.
         var fresh = Path.Combine(work, "other.bin");
         await File.WriteAllBytesAsync(fresh, [.. bytes, 0x00, 0x09], ct);
         var typo = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(fresh, writable: false, new PersistStore.ImportSpec("superh:be:32:sh2", null, null), ct));
+            () => sessions.OpenAsync(fresh, writable: false, new ImportSpec("superh:be:32:sh2", null, null), ct));
         Assert.Contains("not a Ghidra language id", typo.Message, StringComparison.Ordinal);
     }
 
@@ -280,7 +281,7 @@ public sealed class McpSessionTests : IEngineGated
         await using var sessions = ToolBench.NewSessions(options, store, journal, maxOpen: 1);
 
         var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpException>(
-            () => sessions.OpenAsync(binary, writable: false, new PersistStore.ImportSpec(null, null, "0"), ct));
+            () => sessions.OpenAsync(binary, writable: false, new ImportSpec(null, null, "0"), ct));
 
         Assert.Contains("entry_point", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("languageId", refused.Message, StringComparison.Ordinal);

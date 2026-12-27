@@ -16,11 +16,11 @@ public sealed partial class SessionManager
     /// <param name="import">Checked against how the binary was imported, as for <see cref="OpenAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task<ProgramSession> OpenSnapshotAsync(
-        string shaOrPath, PersistStore.ImportSpec? import = null, CancellationToken ct = default)
+        string shaOrPath, ImportSpec? import = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
-        var spec = import ?? new PersistStore.ImportSpec(null, null, null);
+        var spec = import ?? new ImportSpec(null, null, null);
 
         JvmDeath? carried = null;
         while (true)
@@ -117,7 +117,7 @@ public sealed partial class SessionManager
     /// <param name="import">Checked against how the binary was imported, as for <see cref="OpenAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<ProgramSession> OpenSeparateCopyAsync(
-        string shaOrPath, PersistStore.ImportSpec? import = null, CancellationToken ct = default) =>
+        string shaOrPath, ImportSpec? import = null, CancellationToken ct = default) =>
         OpenCopyAsync(shaOrPath, import, asImported: false, ct);
 
     /// <summary>
@@ -130,14 +130,14 @@ public sealed partial class SessionManager
     /// <param name="import">Checked against how the binary was imported, as for <see cref="OpenAsync"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<ProgramSession> OpenAsImportedAsync(
-        string shaOrPath, PersistStore.ImportSpec? import = null, CancellationToken ct = default) =>
+        string shaOrPath, ImportSpec? import = null, CancellationToken ct = default) =>
         OpenCopyAsync(shaOrPath, import, asImported: true, ct);
 
-    private async Task<ProgramSession> OpenCopyAsync(string shaOrPath, PersistStore.ImportSpec? import, bool asImported, CancellationToken ct)
+    private async Task<ProgramSession> OpenCopyAsync(string shaOrPath, ImportSpec? import, bool asImported, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(shaOrPath);
         var (sha, sourcePath) = ResolveInput(shaOrPath);
-        var spec = import ?? new PersistStore.ImportSpec(null, null, null);
+        var spec = import ?? new ImportSpec(null, null, null);
 
         while (true)
         {
@@ -220,7 +220,7 @@ public sealed partial class SessionManager
     }
 
     private async Task<ProgramSession> SnapshotAndRegisterAsync(
-        string key, string sourcePath, PersistStore.ImportSpec spec, CancellationToken ct, string? copyId = null, bool asImported = false)
+        string key, string sourcePath, ImportSpec spec, CancellationToken ct, string? copyId = null, bool asImported = false)
     {
         await Task.Yield(); // release the caller's gate hold before doing any work
         try

@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using ModelContextProtocol;
 
-namespace Const24.GhidraSharp.Mcp.Session;
+namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>One range of an import's memory plan, as a caller states it and as the store keeps it.</summary>
 /// <param name="Name">What the range is called in the memory map.</param>

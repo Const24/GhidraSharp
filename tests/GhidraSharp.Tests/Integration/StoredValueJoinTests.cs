@@ -1,3 +1,4 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using static Const24.GhidraSharp.Tests.Integration.X86Image;
@@ -79,7 +80,7 @@ public sealed class StoredValueJoinTests : IEngineGated
     // does.
     private static async Task<Opened> OpenAsync(byte[] image, string language, string baseAddress, IReadOnlyList<MemoryPlanEntry>? plan, string second)
     {
-        var bench = await ToolBench.OpenAsync(image, true, new PersistStore.ImportSpec(language, baseAddress, null) { MemoryPlan = plan });
+        var bench = await ToolBench.OpenAsync(image, true, new ImportSpec(language, baseAddress, null) { MemoryPlan = plan });
         await bench.ClientCallAsync(async c =>
         {
             await c.DefineFunctionAsync(second, ct: Ct);
