@@ -1469,12 +1469,13 @@ below says what an older server answers, it is one that reports this client's wi
   loaded from, where `read_bytes` gives its value. ([D263, D278](docs/mcp/decisions.md))
 - **A call through a table that analysis resolved into data counts as resolved:** `unresolved_call_sites` leaves it
   out. Two builds of the same code can differ there, which `transfer_markup` then reports as `shape_differs`.
-- **`replay_markup` can bring a function back otherwise than it stood, with no row that says so,** on a program built again from its
-  journal or after a crash that took edits no save held: cut short, without a block that another function has now, or a stub where an
-  ordinary function was. It makes the functions first and lays the types behind them, and Ghidra ends a body at what stands decoded
-  then. Code that no line of the journal holds can be gone too: what an analysis, a script, a refused definition or a function lost in
-  the crash had decoded. The decisions name each case. What a save holds is not played again, so save as you go and keep the store.
-  ([D276, D285, D286, D287](docs/mcp/decisions.md))
+- **`replay_markup` can bring code back otherwise than it stood, with no row that says so,** on a program built again from its
+  journal or after a crash that took edits no save held. A function can come back cut short, without a block that another one has
+  now, with one it had lost, or as a stub where it was an ordinary function: the replay makes the functions first and lays the
+  types behind them, and Ghidra ends a body at what stands decoded then. Code that a clear took can stand again where a function
+  made after the clear goes to it. And code that no line of the journal holds can be gone: what an analysis, a script, a refused
+  definition or a function lost in the crash had decoded. The decisions name the cases known. What a save holds is not played
+  again, so save as you go and keep the store. ([D276, D285, D286, D287](docs/mcp/decisions.md))
 - **A function made where code stands decoded can end with that code.** Ghidra does not decode on from an instruction that stands, so
   where an earlier decoding had stopped short, `define_function` makes the function that short and `decoding_stopped` does not name
   the place. The reply's `body` shows where it ends.

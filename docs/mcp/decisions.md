@@ -8143,6 +8143,11 @@ the pass after the one that had kept it.
   that goes to the routine decodes it whole, and the clear takes its instruction out of it, with a `conflict` row, as the function
   goes to a place no clear names. And what the first line of a place took is forgotten once a type of another place took that
   line: a type laid there again and cleared leaves the code that stands there, `existing`, with no row, where live it was gone.
+- **Known limit: a function made after a clear that goes to its place and had decoded nothing there.** So it was where the place
+  lies in the body of a function made before the clear, and where the later one's own code stood already when it was defined. Its
+  line does not say what its call decoded, so on a project built again the code that an earlier line's function or an analysis
+  brings to the place is read as the later one's: it stands again where the clear had left the place bare, the clear's line
+  `existing`, with no row.
 - **What holds it:** `ReplayIntegrationTests` types data, clears it and defines a function there, and replays on the program the
   session left, on a project built again and where the clear was saved and the function lost, with the clear made by `clear_data`
   and by the type `undefined`, under each `onConflict`: the code is whole, the clear's line `existing`, no row and nothing unsaved
