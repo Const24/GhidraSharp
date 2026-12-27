@@ -246,11 +246,11 @@ project (D129). That outcome is `ok`, `error`, or `caller_left`, which says only
 nothing stops the script. A save writes `save_attempt` before as well, because a missing `save` line does not merely
 omit: it reads as those edits being gone.
 
-`SessionManager` writes the import line, before the marker that makes the project count, `quarantine`, `jvm_death` and
-`writable_open`; `MarkupReplay` writes the lines of what a replay displaced, an edit's and a replaced layout's, all at once
-before its pass is kept, and rolls the pass back where the journal refuses them (D282); the tools write the rest. Holding the write's turn across its RPC and its line is what makes line order engine order,
-for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never sent. The RPC that
-writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
+`SessionManager` writes the import line, before the marker that makes the project count, `quarantine`, `jvm_death` and `writable_open`;
+`MarkupReplay` writes the lines of what a replay displaced, an edit's and a replaced layout's, all at once before its pass is kept, and
+rolls the pass back where the journal refuses them (D282); the tools write the rest. Holding the write's turn across its RPC and its line is
+what makes line order engine order, for edits, saves and script runs (D42). A write that gives up while it waits for the turn was never
+sent. The RPC that writes takes only the token of the session's closing, so a caller going away cannot cost the line of an edit the engine
 does anyway. A read takes the journal's lock and shares the file, so it refuses no append, and an append waits out a
 moment's refusal from another server on the directory or a tool reading the file (D41).
 

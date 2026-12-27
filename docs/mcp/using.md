@@ -799,16 +799,15 @@ its rows are the wet pass's, and then the program is as it was, `unsaved_changes
 program's write turn, waiting behind an edit or a script, other calls on the program wait until it ends, and on a rebuilt project,
 where it makes the functions the journal makes, it takes as long as the wet pass. A program opened read-only takes one too.
 
-- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it
-  never recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its
-  type's whole range: reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from
-  where, and `data_in_range` does the same to the defined data named in `current`. Data another `set_type` line of the journal placed is no
-  conflict, and
-  the later of the two lines stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes
-  and is no conflict, nor is code that a clear's line took where it starts at the line's place, since analysis decodes it
-  again at every import (D187). Code that a clear meets is no conflict either, and stays, the line `existing`, where the program
-  holds the clear, as the journal tells of its saves, and the code came since; where no call at its place took it; where a function
-  made by a later line holds it; or where such a function calls it or jumps to it directly (D286).
+- **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it never
+  recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its type's whole range:
+  reason `instruction_in_range` clears code if the journal's value is kept, and `detail` says from where, and `data_in_range` does the same
+  to the defined data named in `current`. Data another `set_type` line of the journal placed is no conflict, and the later of the two lines
+  stands. Data that gives only a size, `undefined4` and the like, claims nothing about its bytes and is no conflict, nor is code that a
+  clear's line took where it starts at the line's place, since analysis decodes it again at every import (D187). Code that a clear meets is
+  no conflict either, and stays, the line `existing`, where the program holds the clear, as the journal tells of its saves, and the code
+  came since; where no call at its place took it; where a function made by a later line holds it; or where such a function calls it or jumps
+  to it directly (D286).
 - **`define_struct` and `set_type` lines,** in a journal with a `define_struct` line, replay as a journal of their own, each line a
   step in the order the program took them, which is the order they were written in but for a line no save reached: the next session
   took its lines without that one, so it comes after them, and what a save holds of them stays. Where one of them was laid on the

@@ -7886,11 +7886,10 @@ the one Ghidra computes, or that of a label which stood there, and nothing said 
 
 ## D281 — a replay's pass is played on the engine, and a dry run is the wet pass rolled back
 
-**Accepted (amends D84 and D214, and D120's "dry or not", and ends a known limit of D279).** A dry run worked out what a wet pass would do from the program as
-it stood before the pass, and wrote nothing. But a line lands on what the lines before it left. So a line naming a type the
-replay had yet to make could not be asked about and was counted `applied` unchecked, a `define_function` could still be refused
-when tried, and a `set_type` the wet pass applies could come back `failed`, as the program held a length the lines ahead of it
-would have ended.
+**Accepted (amends D84 and D214, and D120's "dry or not", and ends a known limit of D279).** A dry run worked out what a wet pass would do
+from the program as it stood before the pass, and wrote nothing. But a line lands on what the lines before it left. So a line naming a type
+the replay had yet to make could not be asked about and was counted `applied` unchecked, a `define_function` could still be refused when
+tried, and a `set_type` the wet pass applies could come back `failed`, as the program held a length the lines ahead of it would have ended.
 
 - **One path.** `replay_markup` opens a pass on the program (B78) and compares and writes each line in it, dry as wet. A wet pass
   is kept at its end and a dry one rolled back. So a dry run's counts and rows are the wet pass's, for every kind of line, and
