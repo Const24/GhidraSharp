@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp;
 
@@ -136,7 +135,7 @@ internal static partial class ExportFiles
         {
             try
             {
-                return [.. new DirectoryInfo(ExportDir).EnumerateDirectories().Where(d => ProgramSession.IsProgramId(d.Name))];
+                return [.. new DirectoryInfo(ExportDir).EnumerateDirectories().Where(d => ProgramIds.IsOne(d.Name))];
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

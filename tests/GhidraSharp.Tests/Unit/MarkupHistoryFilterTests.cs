@@ -1,6 +1,6 @@
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using ModelContextProtocol;
 
@@ -104,8 +104,8 @@ public sealed class MarkupHistoryFilterTests : IDisposable
     [Fact]
     public async Task FromProgram_keeps_the_rows_a_transfer_wrote_from_that_program_by_its_id_or_by_the_key_a_row_gives()
     {
-        var byId = await HistoryAsync(fromProgram: ProgramSession.IdFor(Source));
-        var byCopyId = await HistoryAsync(fromProgram: ProgramSession.CopyIdFor(Source, 2));
+        var byId = await HistoryAsync(fromProgram: ProgramIds.For(Source));
+        var byCopyId = await HistoryAsync(fromProgram: ProgramIds.ForCopy(Source, 2));
         var byKey = await HistoryAsync(fromProgram: Source);
 
         Assert.All([byId, byCopyId, byKey], page =>
@@ -113,7 +113,7 @@ public sealed class MarkupHistoryFilterTests : IDisposable
             var row = Assert.Single(page.Items);
             Assert.Equal(("rename", "copied", Source), (row.Kind, row.New, row.Detail("from_program")));
         });
-        Assert.Empty((await HistoryAsync(fromProgram: ProgramSession.IdFor(Key))).Items);
+        Assert.Empty((await HistoryAsync(fromProgram: ProgramIds.For(Key))).Items);
     }
 
     [Fact]

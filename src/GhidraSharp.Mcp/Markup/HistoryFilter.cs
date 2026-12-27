@@ -1,7 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using Const24.GhidraSharp.Mcp.Session;
 using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
@@ -59,7 +58,7 @@ internal sealed partial record HistoryFilter(IReadOnlySet<string>? Kinds, DateTi
         }
         // A row names its source by store key, and a caller knows the program_id, which is made from the key (D149).
         return FromProgram is null
-            || (row.Detail("from_program") is { Length: >= 16 } key && (key == FromProgram || ProgramSession.IdFor(key) == FromProgram));
+            || (row.Detail("from_program") is { Length: >= 16 } key && (key == FromProgram || ProgramIds.For(key) == FromProgram));
     }
 
     private static DateTimeOffset? Instant(string? value, string option, bool throughItsDay)

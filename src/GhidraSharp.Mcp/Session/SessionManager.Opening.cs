@@ -228,7 +228,7 @@ public sealed partial class SessionManager
     {
         var session = new ProgramSession
         {
-            ProgramId = copyId ?? ProgramSession.IdFor(key),
+            ProgramId = copyId ?? ProgramIds.For(key),
             Sha256 = PersistStore.Sha256OfKey(key),
             ImportTag = PersistStore.ImportTagOfKey(key),
             SourcePath = sourcePath,

@@ -1,6 +1,5 @@
 using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
 using Grpc.Core;
@@ -245,7 +244,7 @@ public sealed class WholeProgramToolsTests : IDisposable
         await using var server = await FakeServer.StartAsync<ListedFunctionFake>();
         var options = new McpOptions { ExportDir = _folder, StoreDir = Path.Combine(_folder, "store"), JournalDir = Path.Combine(_folder, "journal") };
         var key = new string('a', 64) + "-94ebd35e";
-        var ids = new[] { ProgramSession.IdFor(key), ProgramSession.CopyIdFor(key, 12), ProgramSession.CopyIdFor(new string('b', 64), 1) };
+        var ids = new[] { ProgramIds.For(key), ProgramIds.ForCopy(key, 12), ProgramIds.ForCopy(new string('b', 64), 1) };
         var old = ids.Select(id => Aged("decompiled-20251225T030405006Z.c", days: 8, ExportFiles.FolderFor(options, id).Directory)).ToList();
 
         var reply = await GraphTools.FingerprintsToFileAsync(server.Client, Exports(), Ct);

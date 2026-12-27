@@ -259,7 +259,7 @@ public sealed partial class SessionManager
                 ? own.Value
                 : throw new McpException(
                     $"{agreeing.Count} imports of {Short(sha)} agree with what this open states: " +
-                    string.Join("; ", agreeing.Select(key => $"{ProgramSession.IdFor(key)} ({Placement(PlacedAs(key))})")) +
+                    string.Join("; ", agreeing.Select(key => $"{ProgramIds.For(key)} ({Placement(PlacedAs(key))})")) +
                     ". State what tells the one you mean apart; list_store lists how each was placed.");
         }
         // A store wiped by hand keeps an import after the first only in its journal (D86), and the placement stated again reaches that
@@ -281,7 +281,7 @@ public sealed partial class SessionManager
             return;
         }
         throw new McpException(
-            $"{ProgramSession.IdFor(key)} is already imported {differs}, and it is where this placement's import goes, as the " +
+            $"{ProgramIds.For(key)} is already imported {differs}, and it is where this placement's import goes, as the " +
             $"two placements' tags are the same. The processor, the base address, the entry point, the memory plan, the " +
             $"analyzer options, the seeds and the context are all fixed by the import, so reopening cannot change any of them. Whether the " +
             $"program in {store.DirectoryFor(key)} may leave the store is for whoever owns it to decide: it may hold saved markup.");
@@ -408,7 +408,7 @@ public sealed partial class SessionManager
     public (string Key, ImportSpec Placement, string? Language) PlacementOf(string programId)
     {
         var key = OpenSessions().FirstOrDefault(s => s.ProgramId == programId)?.StoreKey
-            ?? store.FinishedKeys().FirstOrDefault(k => ProgramSession.IdFor(k) == programId)
+            ?? store.FinishedKeys().FirstOrDefault(k => ProgramIds.For(k) == programId)
             ?? throw new McpException(
                 $"placementFrom names {programId}, which is no program open here and no entry of the store: list_programs " +
                 "and list_store give the ids there are");
@@ -438,7 +438,7 @@ public sealed partial class SessionManager
         }
         return new McpException(
             $"the store holds {imports.Count} import{(imports.Count == 1 ? "" : "s")} of {Short(sha)} " +
-            $"({string.Join(", ", imports.Select(ProgramSession.IdFor))}) and none placed as this open states, so this is a new " +
+            $"({string.Join(", ", imports.Select(ProgramIds.For))}) and none placed as this open states, so this is a new " +
             "import, which reads the binary again, and the store holds no copy of it: it keeps one at an " +
             "import, and at an open by path once that open has its program, so these imports were made before it kept " +
             "binaries, or its copy went." +

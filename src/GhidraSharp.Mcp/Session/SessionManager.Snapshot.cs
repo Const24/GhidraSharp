@@ -160,7 +160,7 @@ public sealed partial class SessionManager
                     }
                 }
                 // Keyed by its id, which no store key equals, so an open of the program never joins it and the slot is counted.
-                var copyId = ProgramSession.CopyIdFor(key, ++_separateCopies);
+                var copyId = ProgramIds.ForCopy(key, ++_separateCopies);
                 start = new SharedStart(stop => SnapshotAndRegisterAsync(key, sourcePath, spec, stop, copyId, asImported), _stopping.Token);
                 _opening[copyId] = start;
             }
@@ -311,7 +311,7 @@ public sealed partial class SessionManager
                       "start the server with --source-dir."
                     : "";
                 throw new McpException(
-                    $"'{ProgramSession.IdFor(key)}' has no copy as imported in this store: {PersistStore.NoAsImportedCause}. " +
+                    $"'{ProgramIds.For(key)}' has no copy as imported in this store: {PersistStore.NoAsImportedCause}. " +
                     "To read the analysis alone, import the binary again beside this program: open_program with the same " +
                     "placement and one more stated analyzer option, such as analyzerOptions {\"ASCII Strings\": true} where " +
                     "that analyzer is on already, which makes another import under an id of its own (import_tag) and takes as " +
@@ -329,7 +329,7 @@ public sealed partial class SessionManager
             ProjectSnapshot.DeleteNow(copy.Folder);
             if (attempt == AsImportedAttempts)
             {
-                throw new McpException($"'{ProgramSession.IdFor(key)}' was being saved for the first time while it was copied; retry shortly");
+                throw new McpException($"'{ProgramIds.For(key)}' was being saved for the first time while it was copied; retry shortly");
             }
         }
     }

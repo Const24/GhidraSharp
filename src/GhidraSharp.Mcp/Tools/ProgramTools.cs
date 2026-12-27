@@ -228,11 +228,11 @@ public sealed class ProgramTools
             s.StoreKey,
             s.Snapshot is { } readAs
                 ? new MarkupSummary.CopyOf(
-                    ProgramSession.IdFor(s.StoreKey),
+                    ProgramIds.For(s.StoreKey),
                     readAs.AsImported,
                     readAs.TakenUtc,
                     // A snapshot has the program_id the project would; separateCopy and asImported take one of their own.
-                    Snapshot: s.ProgramId == ProgramSession.IdFor(s.StoreKey),
+                    Snapshot: s.ProgramId == ProgramIds.For(s.StoreKey),
                     HeldByAnotherProcess: readAs.HeldByAnotherProcess)
                 : null);
         // Only to the first caller to hear of it, which this is if the open is what found the JVM dead, and
@@ -545,7 +545,7 @@ public sealed class ProgramTools
         Paginate.Of(
             [.. sessions.Store.Entries().Select(e => new
             {
-                program_id = ProgramSession.IdFor(e.Key),
+                program_id = ProgramIds.For(e.Key),
                 sha = e.Sha256,
                 import_tag = e.ImportTag,
                 program = e.ProgramName,
