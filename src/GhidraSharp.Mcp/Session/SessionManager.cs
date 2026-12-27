@@ -1,5 +1,4 @@
 using Const24.GhidraSharp.Mcp.Markup;
-using Const24.GhidraSharp.Mcp.Tools;
 using ModelContextProtocol;
 
 namespace Const24.GhidraSharp.Mcp.Session;

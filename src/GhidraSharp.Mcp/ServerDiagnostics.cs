@@ -3,7 +3,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Const24.GhidraSharp.Mcp.Tools;
+namespace Const24.GhidraSharp.Mcp;
 
 /// <summary>What can be told about this machine with no JVM: server_info's checks and the report at start.</summary>
 internal static class ServerDiagnostics
@@ -123,7 +123,7 @@ internal static class ServerDiagnostics
 
     private static string OwnServer(string setting, string lead = "Point") =>
         $"{lead} {setting} at the server of this version: the folder ghidrasharp-server beside the dll of the installed " +
-        $"Const24.GhidraSharp.Mcp {ServerInfoTools.Version} tool or of a copy 'dotnet publish' makes, or the one 'installDist' " +
+        $"Const24.GhidraSharp.Mcp {ThisBuild.Version} tool or of a copy 'dotnet publish' makes, or the one 'installDist' " +
         "builds from this version's source.";
 
     private static string Why(ServerSource source) => source switch

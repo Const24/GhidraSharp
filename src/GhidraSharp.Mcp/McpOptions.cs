@@ -100,7 +100,7 @@ public sealed record McpOptions
         ArgumentNullException.ThrowIfNull(args);
         return args.Contains("--help")
             ? "Usage: ghidrasharp-mcp [flags]\n" + string.Join('\n', Flags.Select(f => $"  {f.Name} {f.Value}".PadRight(36) + f.Meaning))
-            : args.Contains("--version") ? Tools.ServerInfoTools.Version : null;
+            : args.Contains("--version") ? ThisBuild.Version : null;
     }
 
     /// <summary>Parse <paramref name="args"/> into options, applying defaults for unset paths.</summary>
