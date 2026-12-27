@@ -8288,7 +8288,7 @@ things a replay has to know of a function stand on no line, and a journal writte
 
 ## D291 — the MCP project's folders stand in one order, and a test reads it from the sources
 
-**Proposed (amends D154's list of what `PersistStore` keeps, which `ImportSpec` leaves, and D155's words on a server too old to mask,
+**Accepted (amends D154's list of what `PersistStore` keeps, which `ImportSpec` leaves, and D155's words on a server too old to mask,
 which for `transfer_markup` the call filter puts to the agent).** `architecture.md` said that `Tools/`, `Session/` and `Markup/` use
 each other and that nothing holds their layering. The knot was `Session/` with `Markup/`: the manager writes the journal, and the
 journal took from the sessions the records of an import, the library's store by the name of `PersistStore`, the form of a `program_id`
@@ -8315,3 +8315,12 @@ and the session a replay runs on. Beside it four helpers of `Tools/` were used f
   files, so a later use of the manager in the journal would pass, and what the test promises is whole only for a strict order.
 - Rejected: `Markup/` over `Session/`. The manager would need an interface over seven of the journal's members, with the summary and the
   placement of an import between the two.
+- **What holds it:** `LayeringTests` reads each source of the project but `Program.cs` for the folders it names, and holds the folders on
+  disk to the ones the order lists: red on the code before the moves, with a replay's program written `Session.ProgramSession`, with a
+  folder the order lacks, and with a reading that finds nothing, as it has to find `Tools/` naming `Session/`, `Session/` naming
+  `Markup/` and `Markup/` naming `Payload/`. It holds what that reading rests on: each file declares its folder's namespace, and no
+  `global using`, no `<Using>` of the project file and no other name for the project's namespace hides a folder, red with each. Its
+  pattern is tried on planted lines: a plain, a static, an aliased and a global `using`, the folder before a type, by a part of the
+  full name and by the whole, and a `cref`, each red with its form out of the pattern; a member called `Session`, another namespace
+  and a comment are not seen. `StandInEngineTests` reads from the server's process what an agent is told by `transfer_markup` on a
+  server too old to mask: red with the call filter's mapping of the library's exception out.

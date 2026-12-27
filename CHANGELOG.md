@@ -386,8 +386,9 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   NuGet, and they change with the tool. A project that references its source meets more than the changes named here:
   `IdentityStamp` is gone, and so is `MarkupJournal.AppendAsync(sha256, actor, tool, action, ...)`; `MarkupEntry` has no
   `Tool`, `Action` or `Sha256` and no positional constructor; `ProgramSession.IsDirty` has no setter;
-  `SessionManager.CloseAsync` returns a death of the JVM where it returned nothing; and `ImportOutcome` takes more
-  arguments.
+  `SessionManager.CloseAsync` returns a death of the JVM where it returned nothing; `ImportOutcome` takes more arguments; and
+  it and `PersistStore.ImportSpec`, which is `ImportSpec` now, stand in the project's own namespace, `Const24.GhidraSharp.Mcp`.
+  ([D291](docs/mcp/decisions.md))
 - **`read_string` names encodings as `find_bytes` does.** Both schemas list `ascii`, `utf-8`, `utf-16le` and `utf-16be`, then
   the UTF names without their hyphen, `utf8`, `utf16le` and `utf16be`, and `utf-16` and `utf16`, which both tools read as
   `utf-16le`. So a 0.7.0 call with `utf8`, `utf16`, `utf16le` or `utf16be` still works, through a client that validates it
