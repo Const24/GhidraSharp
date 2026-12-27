@@ -798,6 +798,10 @@ A dry run is the wet pass, rolled back at its end: the same lines are written to
 its rows are the wet pass's, and then the program is as it was, `unsaved_changes` in `list_programs` with it (D281). So it takes the
 program's write turn, waiting behind an edit or a script, other calls on the program wait until it ends, and on a rebuilt project,
 where it makes the functions the journal makes, it takes as long as the wet pass. A program opened read-only takes one too.
+Each page of rows is a whole pass, so read the pages of one list with `dryRun` true: after a pass that wrote, the page at its
+`next_offset` finds what it wrote existing, which has no row. What such a pass replaced past its first page is read in
+`markup_history`: a conflict's value on a line of actor `replay`, and a `value_replaced` one among the old and new values of the
+journal's own lines at the place.
 
 - **`conflict`** means the place holds another value than the journal's line wants there, on a journal these tools wrote, one it never
   recorded. `onConflict` says whose stands: `keep_journal`, the default, or `keep_program`. A `set_type` reads its type's whole range:

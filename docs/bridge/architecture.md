@@ -119,11 +119,12 @@ was opened with, as a script can leave it, is refused a pass, since neither end 
 pass are the calls of any other time, through `mutate()`.
 
 `BeginPass` answers once, with the pass's id, on a stream that stays open as long as the pass, and a stream that ends
-without `EndPass`, as a client's that has gone, rolls the pass back. The pass's own calls carry the id in the metadata key
-`ghidrasharp-pass`. `PassTurn` holds the order, which `PassTurnInterceptor` asks of each call: others wait, a call of a pass
-that has ended is refused, and an end waits for the pass's calls on their way. A save, an open, an import, a close, an
-analysis, a script and a second begin are refused inside a pass. `GhidraPass` is the client's side: `Client` is a client on
-the same channel that sends the id, `KeepAsync` keeps, and a dispose without it rolls back.
+without `EndPass`, as a client's that has gone, rolls the pass back. The pass's own calls carry the id in the metadata
+key `ghidrasharp-pass`. `PassTurn` holds the order, which `PassTurnInterceptor` asks of each call: others wait, one
+canceled before its turn does not run, a call of a pass that has ended is refused, and an end waits for the pass's calls
+on their way. A save, an open, an import, a close, an analysis, a script and a second begin are refused inside a pass.
+`GhidraPass` is the client's side: `Client` is a client on the same channel that sends the id, `KeepAsync` keeps, and a
+dispose without it rolls back.
 
 Mutations report what they replaced. The prior value comes back in the mutation's own reply rather
 than from a read before or after, because the engine already holds it at the moment it writes.
