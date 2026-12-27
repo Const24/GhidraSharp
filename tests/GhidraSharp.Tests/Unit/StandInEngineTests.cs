@@ -4,6 +4,7 @@ using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
 using Const24.GhidraSharp.Mcp.Tools;
 using Const24.GhidraSharp.Protocol;
+using Const24.GhidraSharp.Tests.Integration;
 using Grpc.Core;
 using ModelContextProtocol;
 using ProtoSvc = Const24.GhidraSharp.Protocol.GhidraSharpService;
@@ -358,6 +359,42 @@ public sealed class StandInEngineTests
         Assert.Empty((IEnumerable<object>)ProgramTools.ListPrograms(bench.Sessions));
     }
 
+    // With no masked text every function of one length would hash alike. A transfer lets the library's refusal through, and
+    // the server's call filter gives it to the agent in the library's words, so the text is read from the server's process.
+    [Fact]
+    public async Task A_transfer_on_a_server_too_old_to_mask_tells_the_agent_which_server_to_use()
+    {
+        TestEngine.McpServer();
+        await using var engine = await FakeServer.StartAsync(new UnmaskingEngine());
+        var root = Directory.CreateTempSubdirectory("ghs_unmasked_").FullName;
+        var argFile = Path.Combine(root, "server.args");
+        await File.WriteAllTextAsync(argFile, "-cp\nnothing\nsome.Main\n", Ct);
+        var install = Path.Combine(root, "install");
+        Directory.CreateDirectory(Path.Combine(install, "Ghidra"));
+        await using var server = await RawMcpServer.StartAsync(root, argFile, install, "--java", FakeJava.Announcing(new Uri(engine.Url).Port));
+        var source = await OpenAsync("source.bin", 0x09);
+        var target = await OpenAsync("target.bin", 0x0B);
+
+        var reply = await server.CallAsync("transfer_markup", new() { ["sourceProgramId"] = source, ["targetProgramId"] = target }).WaitAsync(Bound, Ct);
+
+        Assert.True(McpReply.IsError(reply));
+        Assert.Equal(
+            "An error occurred invoking 'transfer_markup': the server gave instructions with no masked text: it is older than this client; " +
+            "use the server of this client's version, which the Const24.GhidraSharp.Server package of that version carries",
+            McpReply.Text(reply));
+
+        async Task<string> OpenAsync(string name, byte content)
+        {
+            var image = Path.Combine(root, name);
+            await File.WriteAllBytesAsync(image, [0x00, content], Ct);
+            var opened = await server.CallAsync("open_program", new() { ["program"] = image }).WaitAsync(Bound, Ct);
+            Assert.False(McpReply.IsError(opened), McpReply.Text(opened));
+            return JsonElement.Parse(McpReply.Text(opened)).GetProperty("program_id").GetString()!;
+        }
+    }
+
+    private static readonly TimeSpan Bound = TimeSpan.FromMinutes(1);
+
     private sealed class Bench : IAsyncDisposable
     {
         private readonly FakeServer _engine;
@@ -525,6 +562,16 @@ public sealed class StandInEngineTests
             ImageBase = 0,
             Analyzed = true,
         };
+    }
+
+    /// <summary>An engine whose program has one function, and which gives its instruction with no masked text, as a server from before the masking does.</summary>
+    private sealed class UnmaskingEngine : StandInEngine
+    {
+        public override Task<ListFunctionsReply> ListFunctions(ListFunctionsRequest request, ServerCallContext context) =>
+            Task.FromResult(new ListFunctionsReply { Success = true, Functions = { new FunctionInfo { Name = "made", EntryAddress = "00001000" } } });
+
+        public override Task<InstructionsReply> GetInstructions(InstructionsRequest request, ServerCallContext context) =>
+            Task.FromResult(new InstructionsReply { Success = true, Instructions = { new Protocol.Instruction { Address = "00001000", Representation = "RTS" } } });
     }
 
     /// <summary>

@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
-using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -649,13 +648,16 @@ internal sealed partial class MarkupReplay(
             Count(Applied, edit);
             return;
         }
-        if (AnnotationTools.DecodedBeforeRefusing(outcome))
+        if (DecodedBeforeRefusing(outcome))
         {
             NoteWrite();
         }
         var bucket = outcome.Refusal == "not_in_memory" ? Unmapped : Failed;
         Count(bucket, edit, new ReplayRow { Kind = edit.Kind, Outcome = bucket, Address = edit.Address, Reason = outcome.Refusal, Detail = outcome.Reason });
     }
+
+    /// <summary>Whether a refusal came after decoding, whose code stays in the program (D113).</summary>
+    internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
 
     // The line of what a function just made jumps to, where that line says the function was made before it: the function came back
     // a stub, its line says of no stub, and its target's stands below it and was not written by the call that made it (D285).

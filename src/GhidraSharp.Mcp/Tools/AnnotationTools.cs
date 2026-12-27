@@ -272,9 +272,6 @@ public sealed partial class AnnotationTools
         };
     }
 
-    /// <summary>Whether a refusal came after decoding, whose code stays in the program (D113).</summary>
-    internal static bool DecodedBeforeRefusing(DefineFunctionOutcome outcome) => outcome.Refusal == "not_a_function";
-
     internal static async Task<object> AnswerDefineFunctionAsync(
         ProgramSession s, MarkupJournal journal, DefineFunctionOutcome outcome, LineDetails details, string? given, CancellationToken ct)
     {
@@ -299,7 +296,7 @@ public sealed partial class AnnotationTools
                 notice = Joined(notice, unnamed);
             }
         }
-        else if (DecodedBeforeRefusing(outcome))
+        else if (MarkupReplay.DecodedBeforeRefusing(outcome))
         {
             // Unsaved like any edit, so a close asks for force and a suspension keeps the JVM.
             s.NoteEdit();

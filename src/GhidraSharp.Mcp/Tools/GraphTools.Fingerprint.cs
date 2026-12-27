@@ -232,6 +232,4 @@ public sealed partial class GraphTools
             throw new McpException(old.Message, old);
         }
     }
-
-    internal static bool IsRealName(string name) => CodeFingerprint.IsRealName(name);
 }

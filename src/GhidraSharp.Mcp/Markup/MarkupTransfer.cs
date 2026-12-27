@@ -1,6 +1,5 @@
 using System.Text.Json.Serialization;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Tools;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -200,7 +199,7 @@ internal sealed class MarkupTransfer(
         var byHash = new Dictionary<string, List<TransferFunction>>(StringComparer.Ordinal);
         foreach (var function in functions)
         {
-            var print = GraphTools.Fingerprint(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
+            var print = CodeFingerprint.Of(function, await client.GetInstructionsAsync(function.EntryPoint, 0, ct).ConfigureAwait(false));
             var one = new TransferFunction(function, print);
             printed.Add(one);
             byEntry[function.EntryPoint] = one;
@@ -258,7 +257,7 @@ internal sealed class MarkupTransfer(
         }
         foreach (var from in _source!.Functions.Skip(_reached))
         {
-            if (GraphTools.IsRealName(from.Function.Name) && _matching!.Of(from) is { IsMatch: true, To: { } to } && to.Function.Name != from.Function.Name)
+            if (CodeFingerprint.IsRealName(from.Function.Name) && _matching!.Of(from) is { IsMatch: true, To: { } to } && to.Function.Name != from.Function.Name)
             {
                 entries.Add(to.Function.EntryPoint);
             }
@@ -306,7 +305,7 @@ internal sealed class MarkupTransfer(
             _reached++;
             var match = _matching!.Of(from);
             _functions[match.CountedUnder]++;
-            var named = GraphTools.IsRealName(from.Function.Name);
+            var named = CodeFingerprint.IsRealName(from.Function.Name);
             var commented = commentsOf.GetValueOrDefault(from.Function.EntryPoint) ?? [];
             if (named || commented.Count > 0)
             {
@@ -396,7 +395,7 @@ internal sealed class MarkupTransfer(
     {
         Outcome = NotCarried,
         Reason = TransferReason.NameTaken,
-        TargetHolds = GraphTools.IsRealName(to.Function.Name) ? to.Function.Name : null,
+        TargetHolds = CodeFingerprint.IsRealName(to.Function.Name) ? to.Function.Name : null,
         NameHeldBy = OthersHolding(from.Function.Name, to),
     };
 
@@ -444,7 +443,7 @@ internal sealed class MarkupTransfer(
         var holds = to.Function.Name;
         var row = NameRow(from, to);
         // A name analysis gave says nothing, so the source's goes over it; a name somebody gave is a second opinion.
-        var conflict = GraphTools.IsRealName(holds);
+        var conflict = CodeFingerprint.IsRealName(holds);
         if (conflict)
         {
             row = row with { Outcome = Conflict, TargetHolds = holds };
