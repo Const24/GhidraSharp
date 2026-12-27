@@ -4,6 +4,7 @@ paths:
   - "CHANGELOG.md"
   - "SECURITY.md"
   - "docs/**"
+  - "**/AGENTS.md"
   - "**/CLAUDE.md"
   - ".claude/**"
 ---
@@ -21,7 +22,7 @@ Pick by what would force the text to change.
 | `docs/<subject>/using.md`        | how to do a thing that is too long for the README      | the surface changes                         |
 | `docs/<subject>/architecture.md` | how it is built: present tense, edited in place        | the shape changes                           |
 | `docs/<subject>/decisions.md`    | why: append-only, `Proposed` until code confirms it    | never; a later entry supersedes             |
-| `CLAUDE.md`, `server/CLAUDE.md`  | rules for whoever maintains it                         | a rule changes                              |
+| `AGENTS.md`, `server/AGENTS.md`  | rules for whoever maintains it                         | a rule changes                              |
 | `.claude/`                       | rules for whoever maintains it                         | a rule changes                              |
 
 Two subjects: [`docs/bridge/`](../../docs/bridge/) (client, wire, Java server) and

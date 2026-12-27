@@ -27,8 +27,8 @@ cmd.exe, below.
   either one missing: `(cd server && ./gradlew writeServerArgs installDist)`, because a fresh clone has
   neither the argfile nor the dist that `ToolPackageTests` packs into the tool, and
   `GHIDRASHARP_V070_SERVER_DIR` set to the unzipped `ghidrasharp-server` of release 0.7.0, the folder
-  holding `lib/`, which `ReleasedOlderServerTests` runs this client against (`CLAUDE.md`, on the silent skip).
-- The server jar's class files read major 65 (`server/CLAUDE.md`, on `options.release`).
+  holding `lib/`, which `ReleasedOlderServerTests` runs this client against (`AGENTS.md`, on the silent skip).
+- The server jar's class files read major 65 (`server/AGENTS.md`, on `options.release`).
 - `python bench/verify.py` has been re-run on **this** build: the README's correctness claim is about the
   code being published, and a report from the previous release does not support it.
 - The packed assembly says `/_/src/GhidraSharp/...`, not a machine path. The packable csprojs set

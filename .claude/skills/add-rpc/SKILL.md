@@ -18,13 +18,13 @@ Miss a layer and it either does not compile or silently does nothing in the test
    for each step that changes the proto, to the proto as the step leaves it.
 2. `GhidraEngine`, the Java interface, and any result records.
 3. `GhidraLibraryEngine`: the implementation against the Ghidra API, each call checked with `javap`
-   against the jars first (`server/CLAUDE.md`).
+   against the jars first (`server/AGENTS.md`).
 4. `StubEngine`: the no-Ghidra stub.
 5. `GhidraSharpServiceImpl`: proto to engine and back.
 6. C#: the public record in `Model.<subject>.cs` and the async method in `GhidraClient.<subject>.cs`,
    under the subject whose group the README lists the RPC in. A request field that names a file on disk is
    sent through `GhidraClient.OnDisk`, and gets its line in `RequestPathContractTests`: a started server's
-   java does not run in the caller's folder (`server/CLAUDE.md`).
+   java does not run in the caller's folder (`server/AGENTS.md`).
 7. `FakeEngine` and `FakeServer` in the tests: canned replies.
 8. Tests: a Java service test, a C# contract test against the fake, and an integration test if it
    touches real Ghidra behavior.
