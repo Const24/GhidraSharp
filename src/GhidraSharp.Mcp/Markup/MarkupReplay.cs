@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Const24.GhidraSharp.Mcp.Payload;
-using Const24.GhidraSharp.Mcp.Session;
 
 namespace Const24.GhidraSharp.Mcp.Markup;
 
@@ -83,7 +82,7 @@ internal static class ReplayReason
 /// on the engine, so each line meets what those before it left, and a dry run is the same, rolled back (D281).
 /// </summary>
 internal sealed partial class MarkupReplay(
-    ProgramSession session,
+    IReplayedProgram session,
     GhidraClient client,
     MarkupJournal journal,
     JournalFold fold,
@@ -209,7 +208,7 @@ internal sealed partial class MarkupReplay(
     /// engine, as the session's JVM goes with it.
     /// </summary>
     public static async Task<MarkupReplay> RunAsync(
-        ProgramSession session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
+        IReplayedProgram session, MarkupJournal journal, JournalFold fold, bool dryRun, bool keepJournal, CancellationToken closing, CancellationToken caller)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(closing, caller);
         // Each play shows one line more at least, so the plays end by themselves, and the cap is for time (D276).
@@ -1364,7 +1363,7 @@ internal sealed partial class MarkupReplay(
     /// place, and one offset in two spaces stays two (D218). A set_type line has with it where the last byte its data took
     /// lies. An address the engine refuses keeps its text, and so does a format 1 line's symbol name.
     /// </summary>
-    internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(ProgramSession session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
+    internal static async Task<IReadOnlyList<MarkupEntry>> ResolvedAsync(IReplayedProgram session, IReadOnlyList<MarkupEntry> entries, CancellationToken ct)
     {
         var printed = new Dictionary<(string Address, int Length), (string Address, string? Last)>();
         var resolved = new List<MarkupEntry>(entries.Count);

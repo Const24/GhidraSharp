@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Const24.GhidraSharp.Mcp.Markup;
 
 namespace Const24.GhidraSharp.Mcp.Session;
 
@@ -11,7 +12,7 @@ namespace Const24.GhidraSharp.Mcp.Session;
 /// </summary>
 [SuppressMessage("Design", "CA1001", Justification =
     "Its write turn and closing token hold no timer and no wait handle, and disposing them would race the end of a script its caller left, which can outlive the session.")]
-public sealed class ProgramSession
+public sealed class ProgramSession : IReplayedProgram
 {
     /// <summary>
     /// The handle the agent passes on every call. It comes from the binary's content, so one kept over a restart means that
@@ -130,6 +131,8 @@ public sealed class ProgramSession
 
     /// <summary>An edit landed in this JVM, or the several of a replay's pass at once. Called under the write turn, as the next two are.</summary>
     internal void NoteEdit(int edits = 1) => Interlocked.Add(ref _unsavedEdits, edits);
+
+    void IReplayedProgram.NoteEdit(int edits) => NoteEdit(edits);
 
     /// <summary>A script is going to run in this JVM, and what it changes is not known.</summary>
     internal void NoteScriptRun() => Interlocked.Increment(ref _unsavedScripts);

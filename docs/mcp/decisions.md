@@ -8299,7 +8299,7 @@ and the session a replay runs on. Beside it four helpers of `Tools/` were used f
   them all and uses any. A new folder gets its place before it gets a file.
 - **The journal stands under the sessions.** The manager writes four kinds of the journal's lines, at an import, a quarantine, a
   writable open and a death of a JVM, and reads an import's placement back from it. The journal needs nothing of a session, only what
-  an import stated and came to. A transfer already works on two clients and no session, and a replay takes five members of one, which
+  an import stated and came to. A transfer already works on two clients and no session, and a replay takes six members of one, which
   `IReplayedProgram` names in `Markup/` and `ProgramSession` implements.
 - **What every layer takes stands at the top,** as the options do: `ImportSpec`, `ContextEntry`, `MemoryPlanEntry` and `ImportOutcome`,
   what an import stated and came to; `ProgramIds`, the form of a `program_id`; and `ServerDiagnostics`, which tells of this machine and
