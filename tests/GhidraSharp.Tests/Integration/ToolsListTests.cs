@@ -427,6 +427,21 @@ public sealed class ToolsListTests
             StringComparison.Ordinal);
     }
 
+    // Its next_offset read as the rest of the report, and after a pass that wrote it led to none of that pass's rows.
+    [Fact]
+    public async Task Replay_markup_says_to_page_a_dry_run_and_where_what_a_wet_one_replaced_is_read()
+    {
+        var description = (await ToolsAsync()).Single(t => t.Name == "replay_markup").Description;
+
+        Assert.Contains(
+            "Read the rows of a dry run, a page at a time: every page is a whole pass, and after one that wrote, a later page finds " +
+            "its writes existing, which has no row. What that one replaced past its first page is then read in markup_history: a " +
+            "conflict's value on a line with actor replay, and a value_replaced one, which the journal held already, among the old " +
+            "and new values of its lines there.",
+            description,
+            StringComparison.Ordinal);
+    }
+
     // A field on a row alone tells a reader nothing of why it is there (D274).
     [Theory]
     [InlineData("function")]

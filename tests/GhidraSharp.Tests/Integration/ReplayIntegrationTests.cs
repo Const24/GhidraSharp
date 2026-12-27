@@ -1,4 +1,5 @@
 using System.Text;
+using Const24.GhidraSharp.Mcp;
 using Const24.GhidraSharp.Mcp.Markup;
 using Const24.GhidraSharp.Mcp.Payload;
 using Const24.GhidraSharp.Mcp.Session;
@@ -60,8 +61,8 @@ public sealed class ReplayIntegrationTests : IEngineGated
             await OpenAsync();
         }
 
-        public Task<object> ReplayAsync(bool dryRun, string onConflict = "keep_journal") =>
-            AnnotationTools.ReplayMarkup(Sessions, Journal, ProgramId, dryRun, onConflict, ct: Ct);
+        public Task<object> ReplayAsync(bool dryRun, string onConflict = "keep_journal", int offset = 0, int limit = 100) =>
+            AnnotationTools.ReplayMarkup(Sessions, Journal, ProgramId, dryRun, onConflict, offset, limit, Ct);
 
         public async Task<T> WithClientAsync<T>(Func<GhidraClient, Task<T>> read)
         {
@@ -586,6 +587,41 @@ public sealed class ReplayIntegrationTests : IEngineGated
             Assert.Contains(Counted, (string)ToolReply.Field(report, "note")!, StringComparison.Ordinal);
         }
         Assert.DoesNotContain("value_replaced", (string)ToolReply.Field(await bench.ReplayAsync(dryRun: true), "note")!, StringComparison.Ordinal);
+    }
+
+    // Each page is a pass of its own, so the offset a pass that wrote gives leads to a page with none of its rows: a dry run's
+    // pages hold them, and once it has written, the journal's lines there hold the values.
+    [Fact]
+    public async Task What_a_wet_pass_replaced_past_its_first_page_is_on_no_later_page_and_on_the_journals_own_lines()
+    {
+        await using var bench = new Bench();
+        await bench.OpenAsync();
+        string[] places = [Sh2Image.LeafOne, Sh2Image.LeafTwo];
+        async Task CommentEachAsync(string words)
+        {
+            foreach (var at in places)
+            {
+                await AnnotationTools.Comment(bench.Sessions, bench.Journal, bench.ProgramId, at, $"{words} at {at}", "Pre", Ct);
+            }
+        }
+        await CommentEachAsync("saved");
+        await AnnotationTools.SaveProgram(bench.Sessions, bench.Journal, bench.ProgramId, Ct);
+        await CommentEachAsync("later");
+        await bench.Sessions.CloseAsync(bench.ProgramId, force: true, Ct);
+        await bench.OpenAsync();
+
+        var dry = await bench.ReplayAsync(dryRun: true, limit: 1);
+        var dryNext = await bench.ReplayAsync(dryRun: true, offset: 1, limit: 1);
+        var wet = await bench.ReplayAsync(dryRun: false, limit: 1);
+        var wetNext = await bench.ReplayAsync(dryRun: false, offset: 1, limit: 1);
+
+        Assert.Equal(places.Select(at => $"saved at {at}"), Rows(dry).Concat(Rows(dryNext)).Select(row => row.Current));
+        Assert.Equal(("value_replaced", $"saved at {places[0]}"), (Assert.Single(Rows(wet)).Reason, Rows(wet)[0].Current));
+        Assert.Equal(1, ((Page<ReplayRow>)ToolReply.Field(wet, "rows")!).NextOffset);
+        Assert.Equal("existing comment 2", ToolReply.Replayed(wetNext));
+        var history = (Page<MarkupEntry>)await AnnotationTools.MarkupHistory(bench.Sessions, bench.Journal, bench.ProgramId, kinds: ["comment"], ct: Ct);
+        Assert.All(places, at => Assert.Contains(
+            history.Items, line => (line.Address, line.Old, line.New) == (AddressForm.Normalize(at), $"saved at {at}", $"later at {at}")));
     }
 
     // The engine's words for what a type takes name eight items and count the rest, and a row made of them left the ninth saved

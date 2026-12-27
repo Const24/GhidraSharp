@@ -790,7 +790,11 @@ public sealed partial class AnnotationTools
         "with actor replay holding what it displaced. A second replay " +
         "writes nothing. run_script lines are refused and never run; their rows name calls the text mentions, which is " +
         "a hint and not proof. Writing needs a writable program, and save_program keeps it. A dry run takes the program's write " +
-        "turn and plays the pass whole, rolled back at its end, so it says what a wet one does. A journal that refuses a line " +
+        "turn and plays the pass whole, rolled back at its end, so it says what a wet one does. Read the rows of a dry run, a " +
+        "page at a time: every page is a whole pass, and after one that wrote, a later page finds its writes existing, which " +
+        "has no row. What that one replaced past its first page is then read in markup_history: a conflict's value on a line " +
+        "with actor replay, and a value_replaced one, which the journal held already, among the old and new values of its " +
+        "lines there. A journal that refuses a line " +
         "does not make the reply a failure: notice says what the journal lacks, and where it refuses the lines holding what " +
         "the pass displaced, the pass is rolled back, with completed false.")]
     public static async Task<object> ReplayMarkup(
