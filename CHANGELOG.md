@@ -1469,6 +1469,20 @@ below says what an older server answers, it is one that reports this client's wi
   loaded from, where `read_bytes` gives its value. ([D263, D278](docs/mcp/decisions.md))
 - **A call through a table that analysis resolved into data counts as resolved:** `unresolved_call_sites` leaves it
   out. Two builds of the same code can differ there, which `transfer_markup` then reports as `shape_differs`.
+- **`replay_markup` can bring a function back otherwise than it stood, with no row that says so,** on a program built again from its
+  journal or after a crash that took edits no save held: cut short, without a block that another function has now, or a stub where an
+  ordinary function was. It makes the functions first and lays the types behind them, and Ghidra ends a body at what stands decoded
+  then. Code that no line of the journal holds can be gone too: what an analysis, a script, a refused definition or a function lost in
+  the crash had decoded. The decisions name each case. What a save holds is not played again, so save as you go and keep the store.
+  ([D276, D285, D286, D287](docs/mcp/decisions.md))
+- **A function made where code stands decoded can end with that code.** Ghidra does not decode on from an instruction that stands, so
+  where an earlier decoding had stopped short, `define_function` makes the function that short and `decoding_stopped` does not name
+  the place. The reply's `body` shows where it ends.
+- **`decoding_stopped` is of the function asked for alone:** what a stub jumps to, made by the same call, can end short with no word
+  of it. `also_made` names that function, and `function` at its entry gives its body.
+- **`transfer_markup` holds a match to the calls of the two functions and not to a jump to an import,** a tail call to one among them.
+- **`define_struct` can answer that it replaced a type twice before it answers unchanged:** where the C source states a type again that
+  another type of the program holds, together with a new type around that other one. The layout is right from the first call on.
 
 ## 0.7.0 — 2026-08-04
 
