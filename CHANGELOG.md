@@ -148,6 +148,10 @@ for a library, and inside `Const24.GhidraSharp.Mcp` for the tool.
   change. ([B63](docs/bridge/decisions.md))
 - **`CreateProjectAsync` takes `plan` before its `CancellationToken`,** so a token passed by position has to be named. The
   signature of 0.7.0 is gone, so code compiled against 0.7.0 that calls it has to be rebuilt.
+- **`ListLanguagesAsync` has a second overload, so the compiler no longer infers a delegate from its name alone:**
+  `var list = client.ListLanguagesAsync;` fails with `CS8917`. State the type,
+  `Func<string?, CancellationToken, Task<IReadOnlyList<GhidraLanguage>>> list = client.ListLanguagesAsync;`, or write a
+  lambda. Its calls compile as they did, and code compiled against 0.7.0 that uses it needs no rebuild for it.
 - **New `required` members break code that constructs these records:** `GhidraInstruction.MaskedRepresentation`;
   `GhidraFunction.CallEntries`, `ThunkTargetName`, `ThunkTargetEntry` and `Body`; `FunctionDetail.ThunkTargetEntry`;
   `ProgramInfo.CompilerSpec`; `AppliedDataType.ResolvedPath` and `Displaced`.
@@ -1248,8 +1252,9 @@ below says what an older server answers, it is one that reports this client's wi
 
 - `DecompileManyAsync` read slower than the decompiler produced left the rest of the sweep's output in the server's heap. The
   server decompiles the next function once the reader can take the last. ([B45](docs/bridge/decisions.md))
-- `ReadBytesAsync` on a target whose addresses count words could splice a later block onto a read stopped by a gap.
-  ([B17](docs/bridge/decisions.md))
+- `ReadBytesAsync` on a target whose addresses count words could splice a later block onto a read stopped by a gap. The
+  server now says where a read goes on, and only a client of this version reads that: a 0.7.0 client goes on from its own sum
+  against a 0.8.0 server too, so the client is what has to be upgraded. ([B17](docs/bridge/decisions.md))
 - `ApplyDataType` cleared the listing before refusing a type that ran past memory or had no length, and a type whose length the
   bytes decide cleared one byte and failed. It refuses before clearing, and clears all of that length.
 - `ApplyDataType` over a unit that held the data before it short of its type's length, as after that type grew, cleared
