@@ -19,8 +19,25 @@ the whole conversation, and never sees a JVM, a project directory or a port.
                                     │
                                     └── GhidraServer + GhidraClient (the bridge)
 
-The drawing is who serves whom, not a rule: `Tools/`, `Session/` and `Markup/` use each other today, and nothing holds
-their layering.
+The drawing is who serves whom. What may use what is one order of the project's folders (D291):
+
+    Program.cs     wires them, and uses any
+    Tools/         the verbs an agent calls
+    Session/       a program_id, its JVM and the persist store
+    Markup/        the journal, and what folds, replays and transfers it
+    Payload/       the shape of a reply
+    the top        what all of them take: options, addresses, ids, what an import stated, this machine
+
+A folder uses only what stands below it in this drawing, however far below. The files at the top, in no folder, are the
+lowest and use no folder, and `Program.cs` alone stands above all. A new folder gets its place in the order before it gets
+a file.
+
+The top is the project's own folder and namespace: the launch options (`McpOptions`), the form of an address (`AddressForm`)
+and of a `program_id` (`ProgramIds`), what an import stated and came to (`ImportSpec`, `ContextEntry`, `MemoryPlanEntry`,
+`ImportOutcome`), a tool's files (`ExportFiles`), this build and this machine (`ThisBuild`, `ServerDiagnostics`), and what
+`Program.cs` makes the host and its filters of (`ServerHost`, `ToolOptions`, `CallProgress`, `LoneSurrogate`). The build
+holds each file's namespace to its folder (IDE0130), so the order is told by folder and read by namespace: `LayeringTests`
+reads each source for the folders it names.
 
 stdout carries the protocol framing, so **every** log line goes to stderr. A stray `Console.Write`
 corrupts the session. So `Program.cs` writes to stdout only for `--help` and `--version`, which exit before the

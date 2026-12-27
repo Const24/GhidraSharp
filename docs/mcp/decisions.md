@@ -8285,3 +8285,33 @@ things a replay has to know of a function stand on no line, and a journal writte
   own lines alone. `StandInEngineTests` has the engine refuse to list the functions behind a call that made two: the lines are
   written, the second without the field, red with the refusal let through. `SessionReplayTests` has a pass that makes one function,
   is refused another and leaves a third its own name: `left` is the second alone, red with none named and with the third named too.
+
+## D291 — the MCP project's folders stand in one order, and a test reads it from the sources
+
+**Proposed (amends D154's list of what `PersistStore` keeps, which `ImportSpec` leaves, and D155's words on a server too old to mask,
+which for `transfer_markup` the call filter puts to the agent).** `architecture.md` said that `Tools/`, `Session/` and `Markup/` use
+each other and that nothing holds their layering. The knot was `Session/` with `Markup/`: the manager writes the journal, and the
+journal took from the sessions the records of an import, the library's store by the name of `PersistStore`, the form of a `program_id`
+and the session a replay runs on. Beside it four helpers of `Tools/` were used from below, and two files at the top used a folder.
+
+- **One order, from the highest:** `Program.cs`, `Tools/`, `Session/`, `Markup/`, `Payload/`, and the files at the top of the project,
+  in no folder. A folder uses only what stands below it, however far below; the files at the top use no folder; `Program.cs` wires
+  them all and uses any. A new folder gets its place before it gets a file.
+- **The journal stands under the sessions.** The manager writes four kinds of the journal's lines, at an import, a quarantine, a
+  writable open and a death of a JVM, and reads an import's placement back from it. The journal needs nothing of a session, only what
+  an import stated and came to. A transfer already works on two clients and no session, and a replay takes five members of one, which
+  `IReplayedProgram` names in `Markup/` and `ProgramSession` implements.
+- **What every layer takes stands at the top,** as the options do: `ImportSpec`, `ContextEntry`, `MemoryPlanEntry` and `ImportOutcome`,
+  what an import stated and came to; `ProgramIds`, the form of a `program_id`; and `ServerDiagnostics`, which tells of this machine and
+  runs before a session exists.
+- **A transfer calls the library's `CodeFingerprint` itself.** Its refusal of a server too old is then the library's exception, and the
+  call filter gives the agent the text that the tools' wrapper gave.
+- **The test reads the names in the sources, and not the assembly.** The build holds a file's namespace to its folder (IDE0130), so a
+  type of another folder cannot be named without its folder. A file can use a type it does not name, one that a member gives out; in a
+  strict order that member stands below, so its own file would name the folder above and be refused. In the assembly, signatures show no
+  call in a method's body, where every use of `Tools/` from below stood, and a walk over the methods' code misses what the compiler
+  folds away, a constant and a `nameof`.
+- Rejected: the same order with `ImportLines` and `MarkupJournal` excepted, for the records of an import. The exception is two whole
+  files, so a later use of the manager in the journal would pass, and what the test promises is whole only for a strict order.
+- Rejected: `Markup/` over `Session/`. The manager would need an interface over seven of the journal's members, with the summary and the
+  placement of an import between the two.
