@@ -67,7 +67,8 @@ public sealed partial class ReplaySweepIntegrationTests
                 nameof(MarkupEntry.Version), nameof(MarkupEntry.Kind), nameof(MarkupEntry.Actor), nameof(MarkupEntry.Address), nameof(MarkupEntry.Old),
                 nameof(MarkupEntry.New), nameof(MarkupEntry.ScriptSource), nameof(MarkupEntry.Details),
             ],
-            [nameof(MarkupEntry.Timestamp), nameof(MarkupEntry.SourceRevision)],
+            // LastAddress is no field of a line: a replay asks the engine for it, and an entry read from the journal has none.
+            [nameof(MarkupEntry.Timestamp), nameof(MarkupEntry.SourceRevision), nameof(MarkupEntry.LastAddress)],
             [nameof(MarkupEntry.IsEdit)])
         {
             OutsideKeys = new() { [nameof(MarkupEntry.Details)] = ["journalSha256", "reportSha256"] },
