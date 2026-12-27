@@ -2135,6 +2135,10 @@ the first of them.
   `ghidrasharp-pass`. A call without it waits until the pass ends, and a begin waits until the calls ahead of it are through and
   goes before those that come after it. `Ping` never waits. A decompile sweep, which lets the engine's lock go between two
   functions (B45), takes its turn for one function at a time too.
+- **A call canceled before its turn does not run.** Its caller has left, and a close run for it once the pass was kept would take
+  the pass's unsaved writes with it. So the server asks whether a call is canceled once its turn has come, a begin and a sweep
+  among them, and gives the turn on. A call that is inside already is not taken back, and one that waits at the engine's lock
+  behind a call of no pass still runs, as in 0.7.0.
 - **A pass's call that arrives after its end is refused,** and an end waits for those already on their way, so no write sent in a
   pass lands outside it. It is told that the pass has ended, whatever call it is: a save sent after a keep was told to keep the
   pass, or roll it back, first.
@@ -2165,7 +2169,9 @@ the first of them.
   told that it has, red with the refused calls refused by their name first. `PassTurnTest` holds the order of the turns with
   no Ghidra, `GhidraSharpServiceImplTest` the stream, its cancel and what an end carries, `MappingContractTests` and
   `ErrorContractTests` what the client sends and throws, and `CallLimitContractTests` a pass held open past the limit and a
-  stuck call inside one.
+  stuck call inside one. `CanceledBehindAPassTest`, over the server's own transport, cancels a close, a rename, a sweep and a
+  begin that wait behind a pass: none reaches the engine, red with the question out, and the next pass begins, red with the turn
+  not given on. A close nobody canceled reaches it once, after the pass.
 
 ## B79 — a preview gives each item it would take, and the data that holds a type back
 

@@ -248,6 +248,9 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
         boolean[] hasTheTurn = {turn.enter(pass)};
         if (hasTheTurn[0]) {
             try {
+                if (observer.isCancelled()) {
+                    return;
+                }
                 // The engine calls the sink with its lock released, so the wait in it holds up this sweep alone (B45). The
                 // sweep gives its turn up for as long: a pass can open between two functions, and waits for no reader.
                 engine.decompileMany(
@@ -1463,11 +1466,15 @@ public final class GhidraSharpServiceImpl extends GhidraSharpServiceGrpc.GhidraS
     }
 
     // The stream is the pass's life: it is answered once and left open, and gRPC tells its cancel handler when the client
-    // goes, after this method has returned where it went while the begin waited.
+    // goes, after this method has returned where it went since the turn came.
     @Override
     public void beginPass(BeginPassRequest request, StreamObserver<BeginPassReply> responseObserver) {
         ServerCallStreamObserver<BeginPassReply> stream = (ServerCallStreamObserver<BeginPassReply>) responseObserver;
         String pass = turn.begin();
+        if (stream.isCancelled()) {
+            turn.end(pass, () -> { });
+            return;
+        }
         stream.setOnCancelHandler(() -> turn.end(pass, () -> {
             passStream = null;
             engine.endPass(false);

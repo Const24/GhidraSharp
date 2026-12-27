@@ -72,7 +72,10 @@ final class PassTurnInterceptor implements ServerInterceptor {
                 return;
             }
             try {
-                super.onHalfClose();
+                // Its caller can have left while it waited, and a close run for nobody takes what the pass kept with it.
+                if (!call.isCancelled()) {
+                    super.onHalfClose();
+                }
             } finally {
                 turn.leave();
             }
