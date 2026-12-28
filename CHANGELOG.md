@@ -3,7 +3,7 @@
 What changed in each release, and what you have to do about it. The reasoning behind a change lives
 in [`docs/`](docs/) — this file states, and links.
 
-## 0.8.0 — not published
+## 0.8.0 — 2026-12-28
 
 The client, the server and the MCP tool move together in this release: a client of this version refuses a server that speaks
 an older wire at its first call other than `Ping`, so update the server with the client. The MCP tool carries its own server
