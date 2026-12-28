@@ -32,7 +32,7 @@ back — from C#, with no Python in the chain.
 ```
 
 **Why it exists.** Ghidra has no first-party C# binding. The community route is the Python
-[`ghidra_bridge`](https://github.com/justfoxing/ghidra_bridge), and Ghidra's own cross-language protocol,
+[ghidra_bridge](https://github.com/justfoxing/ghidra_bridge), and Ghidra's own cross-language protocol,
 TraceRmi, is scoped to debugging rather than static analysis. GhidraSharp fills that gap with a small typed
 surface over the core reverse-engineering operations.
 
@@ -273,7 +273,7 @@ GhidraSharp and [pyghidra][pyghidra] drive the same Ghidra with the same calls, 
 agree byte for byte; anything else is a bridge bug. One exception is made, per function and by name:
 where Ghidra's decompiler is nondeterministic, a function is excused only when two pyghidra runs differ at
 it and the bridge's text equals one of them, with the same functions in all three dumps, and the report
-lists each such address. [`bench/`](https://github.com/Const24/GhidraSharp/tree/main/bench) is that
+lists each such address. [bench/](https://github.com/Const24/GhidraSharp/tree/main/bench) is that
 comparison, over eight capabilities and six instruction sets, on targets it builds from tools you already
 have — nothing to obtain, no private data, one command:
 
@@ -282,7 +282,7 @@ python bench/verify.py
 ```
 
 The latest run is in
-[`bench/REPORT.md`](https://github.com/Const24/GhidraSharp/blob/main/bench/REPORT.md).
+[bench/REPORT.md](https://github.com/Const24/GhidraSharp/blob/main/bench/REPORT.md).
 
 ## Security
 
@@ -302,7 +302,7 @@ cd server && ./gradlew test
 The integration tier needs a real Ghidra, and one class of it the 0.7.0 server besides, and is gated: a
 test skips without what it needs, and fails instead with `GHIDRASHARP_REQUIRE_INTEGRATION=1`. The server's
 Gradle build needs `GHIDRA_INSTALL_DIR` for every task, `test` included.
-[`AGENTS.md`](https://github.com/Const24/GhidraSharp/blob/main/AGENTS.md) is the maintainer's guide and
+[AGENTS.md](https://github.com/Const24/GhidraSharp/blob/main/AGENTS.md) is the maintainer's guide and
 covers each of these, and the rest of the build.
 
 ## License
