@@ -5833,8 +5833,8 @@ version's lines alone: a line in another form is named and never applied, and pl
 - **The sweep's size.** A sequence takes a bench of its own, opened and rebuilt. At the fixed seed the tiers take 5,317
   sequences: named 25, enumerated 3,407, held 595, held-reaching 300, retyped 249, regression 401, random 190, and
   random with bookmarks or comments 150; the sequences taken beside a refused call come on top. The last whole runs took
-  a tier of older releases' lines the cut removed, 9,621 sequences in all: 10 hours 52 minutes at e174d19 and 3
-  benches, 4.0 seconds a row, and 16 hours at 06cde5a on a machine other work loaded, 5.9 seconds a row.
+  a tier of older releases' lines the cut removed, 9,621 sequences in all: 10 hours 52 minutes at 8eb96d5 and 3
+  benches, 4.0 seconds a row, and 16 hours at ef449b6 on a machine other work loaded, 5.9 seconds a row.
 - **The seed is fixed for done.** The held-reaching sample and the random tiers are drawn from a seed the log's first
   line names. A change to the replay is done when the sweep at seed 288317948 breaks no property; a fresh seed
   explores, and a sequence it finds breaking one goes to the regression list before it is fixed, so that every later
@@ -5891,7 +5891,7 @@ bears out. 0.7.0's `rename` and `set_type` read the name and the data they repla
 
 **Proposed (amends an address kept in the caller's spelling, as `MarkupJournal` had it).** D216's sweep, widened
 with addresses spelled with their space's name (`ram:20a0`) and with `0x`, uppercase digits and leading zeros, broke a
-property on 803 of its 9,743 rows at e174d19, at its fixed seed and 3 benches, in 10 hours 52 minutes. Of the 803, 568
+property on 803 of its 9,743 rows at 8eb96d5, at its fixed seed and 3 benches, in 10 hours 52 minutes. Of the 803, 568
 came of a line keeping its caller's spelling, so `0x20e0` and `ram:000020e0` were two places: a later line in one
 spelling never replaced an earlier one in the other (`B rBc`), one mark called twice was planned twice dry and found
 done wet (`I4 rI4`), and a type's range missed one at another spelling (`rI4 N0`). The rest came of correction lines,
@@ -5904,12 +5904,12 @@ which 0.8.0's cut names and never applies (D219).
   revision are unchanged.
 - Rejected: meeting spellings by their text, dropping a space's name. On a program with several spaces, or with an
   overlay, the same offset in two spaces is two places, and only the program says which space a bare offset reads in.
-- **What the run showed.** The 803 rows that broke a property at e174d19, run alone at the fixed seed and 3 benches,
-  579 at 4b66aef and the 224 left at 6469449, whose code differs only in its comments and tool descriptions, broke none.
-  The whole sweep at 06cde5a, its 9,621 sequences and the 122 taken beside a refused call, at the fixed seed and 3
+- **What the run showed.** The 803 rows that broke a property at 8eb96d5, run alone at the fixed seed and 3 benches,
+  579 at 7d19da4 and the 224 left at 393e8d2, whose code differs only in its comments and tool descriptions, broke none.
+  The whole sweep at ef449b6, its 9,621 sequences and the 122 taken beside a refused call, at the fixed seed and 3
   benches, broke none: 9,741 rows ran in 16 hours on a machine other work loaded, two of them ending in an error of a
   bench and judging nothing, and two never ended once no Java process was left on the machine. Those four, run as a list
-  at 06cde5a, broke none. None of its 958 P0 checks failed.
+  at ef449b6, broke none. None of its 958 P0 checks failed.
 - **What holds it:** `ReplaySpellingIntegrationTests`, for one address in two spellings, comments and a type, on the
   program that carries the journal and on a rebuilt one; `AddressSpaceEdgeTests`, for one address in two spellings on a
   program that prints every address with its space, and the same offset in another space; `ReplaySweepIntegrationTests`,
@@ -5942,7 +5942,7 @@ user had; the markup lives in the program, and `transfer_markup` moves it betwee
   release candidates' lines in their caller's spelling among them.
 - **No migration.** A journal is never rewritten (D84): a line in another form stays as written, and `markup_history`
   reads it.
-- **The release candidates' lines, from their writers read side by side.** rc.1 (7cca90c) and rc.2 (9d99ba9) have the
+- **The release candidates' lines, from their writers read side by side.** rc.1 (56a413d) and rc.2 (f9ecd94) have the
   same `MarkupJournal.cs`, byte for byte. Their `rename`, `comment` and `bookmark` lines have this version's shape, and
   so does their `define_function` line, to which this version adds `instruction_set_bit` only where it is true; they
   write no `define_struct`. Their `set_type` lines, rc.2's `clear_data` lines among them, give no `length`, and are
@@ -6272,7 +6272,7 @@ as the sweep of record, which waits on a release check's comparison of a cold an
   comment into the next program after its import, on either JVM, failed 72 and 71 of 72 inline twins and changed 75 rows, the row
   taken alone agreed with cold, and its pair's history replayed on a fresh pair gave its kept record again. Product
   mutants, one for each of P0 to P3, P4 and P5, P6 and the model's misread, and a revert of both halves of the program's print an edit
-  line and a replay take an address in (P7), each turned named, regression or e174d19's red rows red cold, and kept gave
+  line and a replay take an address in (P7), each turned named, regression or 8eb96d5's red rows red cold, and kept gave
   the same records for every row, served at indexes 3 to 6 of pairs recycled every 4 rows.
 - **The comparison a release check runs.** It runs the cold and the kept whole sweeps at one commit and sample seed and
   compares their records: `GHIDRASHARP_REPLAY_SWEEP_COMPARE` names the cold run's record file and the kept run's, the path
@@ -6436,7 +6436,7 @@ rebuild ran the tests on the classes from before it.
   tree's; a skip would read as green. A tree with no argfile skips as before.
 - **No test runs Gradle** (D231): the tests read the record a build wrote, on a copy of the sources, so none rewrites
   `server/build` or the dist `ToolPackageTests` and `PublishedCopyTests` read.
-- **The row's other half is closed by `5d1ba96`:** `installDist` installs over its own last install, and refuses a
+- **The row's other half is closed by `e9996fe`:** `installDist` installs over its own last install, and refuses a
   non-empty folder with no `lib/`, as `server/CLAUDE.md` says under the dist; Gradle's `installDist` takes no folder of its
   own on its command line.
 - Rejected: file times against the build's (a fresh build after a checkout read as stale), and the commit the jar names,
@@ -6505,12 +6505,12 @@ would have answered that no such program was open.
 - **Every entry point looks under the gate** and throws `ObjectDisposedException` naming the manager: the opens, the copies,
   a lease, a close, `OpenSessions` and with it `PlacementOf`, `ExplainDeath`, and `LanguagesAsync`, which makes its fetch
   under the gate too, so that an end that has begun waits for every fetch made before it.
-- **Two error rows of a sweep closed by this, with no code of their own.** A whole replay sweep (D216) at `e7a0b65` gave 4
+- **Two error rows of a sweep closed by this, with no code of their own.** A whole replay sweep (D216) at `19970c0` gave 4
   error rows among 4019, and two of them, `C0 PB` and `C0 C8`, ended in that `SemaphoreSlim` exception; taken alone both
   passed. The bench's rebuild at that commit disposed the session manager, deleted the store entry and then made the next
   manager, and the bench's own end disposed the current one: a delete that threw left the old manager current, so the end
   disposed it a second time, and that exception took the place of the delete's. What the delete met is not known from these
-  rows. The bench ends each manager once since `e206e95`, and with this entry a second dispose ends as the first.
+  rows. The bench ends each manager once since `a9048df`, and with this entry a second dispose ends as the first.
 - **What holds it:** `SessionManagerDisposalTests`, with no JVM: a manager disposed twice, and by eight callers at once,
   each dispose returning; and ten entry points after the end each refused naming the manager. Red on the code before this
   with the `SemaphoreSlim` and token exceptions above, and with `CloseAsync`'s look alone taken out, its refusal that no
@@ -6988,7 +6988,7 @@ if ((!cacheDir.exists() && !cacheDir.mkdirs()) || (!newDir.exists() && !newDir.m
 
 `File.mkdirs` answers false for a folder that exists, so a JVM whose check finds no folder and whose make finds the one
 another JVM made in between throws, and its project's creation fails with `RuntimeException: Failed to init global cache
-<home>\ghidra\fscache2`, the error inside it naming the same folder. rc.3's release check at fd544d56 met it in its cold
+<home>\ghidra\fscache2`, the error inside it naming the same folder. rc.3's release check at 9be8902c met it in its cold
 whole sweep: the first row, as six benches made their first projects at once on the empty home, was an error row in
 those words. Ghidra makes the `ghidra` folder above the two, and its `packed-db-cache` beside them, so that a folder
 another process made passes.
@@ -7032,7 +7032,7 @@ another process made passes.
 the default and the judge until the maintainer's word on kept as the sweep of record, which waits on a release check's
 comparison of a cold and a kept whole run" and its "Rejected: kept as the default now"; the record's `servers` field,
 `GHIDRASHARP_REPLAY_SWEEP_COMPARE` and `GHIDRASHARP_REPLAY_SWEEP_RETAKE` stand as they are).** The maintainer's word,
-2026-12-19, after rc.3's release check compared a cold and a kept whole sweep at fd544d56 and one sample seed on six
+2026-12-19, after rc.3's release check compared a cold and a kept whole sweep at 9be8902c and one sample seed on six
 benches: 5,432 rows in each, one differing, which was taken again three times cold and three times kept, all six clean,
 and ruled cold noise, D259's race; the cold run took 3 h 03 min and the kept one 1 h 04 min.
 

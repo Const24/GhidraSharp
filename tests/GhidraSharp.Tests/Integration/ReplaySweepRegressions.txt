@@ -624,7 +624,7 @@ X8 N0 X8 C8 Q4 C8
 # A2's fourth piece: the third check's finding F3 in the sweep's letters, one address in two spellings.
 Ed rEa
 
-# The widened sweep at e174d19: a row of each class it showed failing in this version's lines that no row above or named
+# The widened sweep at 8eb96d5: a row of each class it showed failing in this version's lines that no row above or named
 # row stands for: a line in one spelling never replacing one in another, one mark twice, and a type's range across
 # spellings (D218).
 B rBc
