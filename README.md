@@ -8,8 +8,8 @@
 [![Const24.GhidraSharp.Mcp](https://img.shields.io/nuget/v/Const24.GhidraSharp.Mcp?label=Const24.GhidraSharp.Mcp)](https://www.nuget.org/packages/Const24.GhidraSharp.Mcp)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Const24/GhidraSharp/blob/main/LICENSE)
 
-Import a binary, let Ghidra analyze it, then decompile, walk cross-references and write your findings
-back — from C#, with no Python in the chain.
+Import a binary, let [Ghidra](https://github.com/NationalSecurityAgency/ghidra) analyze it, then decompile,
+walk cross-references and write your findings back — from C#, with no Python in the chain.
 
 - **Typed all the way.** Structured results are hand-written, documented .NET records, never generated
   wire types, and their XML docs explain the Ghidra concepts they carry to someone who has never opened
