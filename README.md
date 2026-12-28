@@ -19,7 +19,7 @@ back — from C#, with no Python in the chain.
 - **Built for agents too.** A stdio MCP server with 53 tools, 54 with scripts allowed: several programs
   open at once, analysis cached by content hash, every rename and comment a typed tool makes journaled,
   and `replay_markup` puts them back after a cache wipe.
-- **Checked against pyghidra.** The same Ghidra, the same calls, compared byte for byte over eight
+- **Checked against [pyghidra][pyghidra].** The same Ghidra, the same calls, compared byte for byte over eight
   capabilities and six instruction sets; one command reproduces it.
 - **The server comes in a package.** `Const24.GhidraSharp.Server` copies it into your build output, and
   `StartAsync` finds it, runs it and stops it. You bring a JDK and a Ghidra install.
@@ -32,9 +32,9 @@ back — from C#, with no Python in the chain.
 ```
 
 **Why it exists.** Ghidra has no first-party C# binding. The community route is the Python
-`ghidra_bridge`, and Ghidra's own cross-language protocol, TraceRmi, is scoped to debugging rather than
-static analysis. GhidraSharp fills that gap with a small typed surface over the core reverse-engineering
-operations.
+[`ghidra_bridge`](https://github.com/justfoxing/ghidra_bridge), and Ghidra's own cross-language protocol,
+TraceRmi, is scoped to debugging rather than static analysis. GhidraSharp fills that gap with a small typed
+surface over the core reverse-engineering operations.
 
 ## Requirements
 
@@ -44,7 +44,9 @@ operations.
   `GhidraServer.LocateJava` says which, with its version and architecture, without running it.
 - **Ghidra 12.1 or later**, with `GHIDRA_INSTALL_DIR` pointing at it.
 
-The JDK and Ghidra are not shipped with the packages.
+The JDK and Ghidra are not shipped with the packages: take the JDK from
+[Eclipse Temurin](https://adoptium.net/temurin/releases/), for one, and Ghidra from
+[its releases](https://github.com/NationalSecurityAgency/ghidra/releases).
 
 ## Install
 
@@ -239,6 +241,7 @@ Links are absolute so they work from nuget.org as well as from the repository.
 [mcp-using]: https://github.com/Const24/GhidraSharp/blob/main/docs/mcp/using.md
 [changelog]: https://github.com/Const24/GhidraSharp/blob/main/CHANGELOG.md
 [docs]: https://github.com/Const24/GhidraSharp/tree/main/docs
+[pyghidra]: https://github.com/NationalSecurityAgency/ghidra/blob/master/Ghidra/Features/PyGhidra/README.md
 
 ## For agents
 
@@ -266,7 +269,7 @@ name. The rest — flags, headerless images, what each tool is for — is in
 
 ## Correctness
 
-GhidraSharp and pyghidra drive the same Ghidra with the same calls, so for any operation the two must
+GhidraSharp and [pyghidra][pyghidra] drive the same Ghidra with the same calls, so for any operation the two must
 agree byte for byte; anything else is a bridge bug. One exception is made, per function and by name:
 where Ghidra's decompiler is nondeterministic, a function is excused only when two pyghidra runs differ at
 it and the bridge's text equals one of them, with the same functions in all three dumps, and the report
