@@ -3,9 +3,9 @@
 **Ghidra's reverse-engineering engine as a typed .NET library — and as an MCP server for your agent.**
 
 [![Const24.GhidraSharp](https://img.shields.io/nuget/v/Const24.GhidraSharp?label=Const24.GhidraSharp)](https://www.nuget.org/packages/Const24.GhidraSharp)
-[![Const24.GhidraSharp.Mcp](https://img.shields.io/nuget/v/Const24.GhidraSharp.Mcp?label=Const24.GhidraSharp.Mcp)](https://www.nuget.org/packages/Const24.GhidraSharp.Mcp)
 ![.NET 10+](https://img.shields.io/badge/.NET-10%2B-512BD4)
-![Ghidra 12.1+](https://img.shields.io/badge/Ghidra-12.1%2B-D22128)
+[![Ghidra 12.1+](https://img.shields.io/badge/Ghidra-12.1%2B-D22128)](https://github.com/NationalSecurityAgency/ghidra)\
+[![Const24.GhidraSharp.Mcp](https://img.shields.io/nuget/v/Const24.GhidraSharp.Mcp?label=Const24.GhidraSharp.Mcp)](https://www.nuget.org/packages/Const24.GhidraSharp.Mcp)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/Const24/GhidraSharp/blob/main/LICENSE)
 
 Import a binary, let Ghidra analyze it, then decompile, walk cross-references and write your findings
